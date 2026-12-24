@@ -1,0 +1,12 @@
+# macOS
+.DS_Store
+
+# build output
+build/
+dist/
+*.dmg
+AppIcon.iconset/
+
+# editor
+.vscode/
+*.xcuserstate
