@@ -58,6 +58,42 @@ import Testing
         #expect(c.status == .ready)
     }
 
+    /// A chat whose turn is over while an agent goes on in the background.
+    private func chatWithBackgroundAgent() -> (LiveChat, FakeTransport) {
+        let (c, t) = world.readyChat()
+        c.send("vai")
+        t.onEvents([.assistant([.toolUse(id: "a", name: "Agent", input: [:]), .toolUse(id: "b", name: "Bash", input: [:])], failure: nil),
+                    .agent(AgentUpdate(taskID: "k", toolUseID: "a", change: .started)),
+                    .agent(AgentUpdate(taskID: "shell", toolUseID: "b", change: .started)),
+                    .toolResults([ToolResult(toolUseID: "a", text: "avviato", isError: false, isLaunch: true)]),
+                    .toolResults([ToolResult(toolUseID: "b", text: "", isError: false)]),
+                    .turnEnded(isError: false, message: nil)])
+        return (c, t)
+    }
+
+    @Test func backgroundAgentsKeepTheChatBusyUntilTheyEnd() {
+        let (c, t) = chatWithBackgroundAgent()
+        #expect(c.agents.map(\.shownOutcome) == [.running] && c.isBusy && c.canSend)
+        c.suspend()
+        #expect(!t.isClosed)
+        t.onEvents([.agent(AgentUpdate(taskID: "k", toolUseID: nil, change: .ended(.failed)))])
+        #expect(c.agents.map(\.shownOutcome) == [.failed] && !c.isBusy)
+    }
+
+    @Test func backgroundAgentsEndWithTheProcess() {
+        let (c, t) = chatWithBackgroundAgent()
+        t.exit(1)
+        #expect(c.agents.map(\.shownOutcome) == [.interrupted] && !c.isBusy)
+    }
+
+    @Test func finishedAgentsLeaveAtTheNextMessage() {
+        let (c, t) = chatWithBackgroundAgent()
+        c.send("altro")
+        #expect(c.agents.map(\.id) == ["a"])
+        t.onEvents([.agent(AgentUpdate(taskID: "k", toolUseID: "a", change: .ended(.succeeded)))])
+        #expect(c.agents.isEmpty)
+    }
+
     @Test func answersEachRequestOnce() {
         let (c, t) = world.readyChat()
         c.send("vai")
@@ -208,6 +244,70 @@ import Testing
         t.exit()
         c.prepare()
         #expect(world.starts.last?.mode == nil)
+    }
+
+    private static let models = [
+        ClaudeModel(value: "default", resolved: "claude-opus-5-6", name: "Default"),
+        ClaudeModel(value: "opus", resolved: "claude-opus-5-6", name: "Opus 5.6"),
+        ClaudeModel(value: "haiku", resolved: "claude-haiku-5-5", name: "Haiku 5.5"),
+    ]
+
+    /// A ready chat that uses Opus, without touching the real preferences.
+    private func chatWithModels() async -> (LiveChat, FakeTransport) {
+        let c = LiveChat(id: "c1", projectPath: "/tmp", backend: world.backend, defaults: temporaryDefaults())
+        c.prepare()
+        let t = world.transports.last!
+        t.onEvents([.models(Self.models)])
+        t.becomeReady()
+        #expect(await eventually { t.asked.count == 1 })
+        t.onEvents([.answered(id: t.asked[0].id, ["totalTokens": 1, "maxTokens": 100, "model": "claude-opus-5-6"])])
+        #expect(await eventually { c.modelName == "Opus 5.6" })
+        return (c, t)
+    }
+
+    @Test func chosenModelSurvivesARestart() async {
+        let (c, t) = await chatWithModels()
+        c.setModel(Self.models[2])
+        #expect(t.modelChanges.map(\.model) == ["haiku"])
+        t.onEvents([.answered(id: t.modelChanges[0].id, ["model": "claude-haiku-5-5"])])
+        c.suspend()
+        t.exit()
+        c.prepare()
+        #expect(world.starts.map(\.model) == [nil, "haiku"])
+        world.transports[1].becomeReady()
+        #expect(world.transports[1].modelChanges.isEmpty) // it started with it
+    }
+
+    @Test func modelChosenWhileStartingIsSentBeforeTheMessage() {
+        let c = LiveChat(id: "c1", projectPath: "/tmp", backend: world.backend, defaults: temporaryDefaults())
+        c.send("ciao")
+        c.setModel(Self.models[2])
+        let t = world.transports[0]
+        t.becomeReady()
+        let order = t.sent.compactMap { if case .setModel = $0 { "model" } else if case .message = $0 { "message" } else { nil } }
+        #expect(order == ["model", "message"])
+    }
+
+    @Test func refusedModelGoesBackToTheRealOne() async {
+        let (c, t) = await chatWithModels()
+        c.setModel(Self.models[2])
+        t.onEvents([.controlFailed("not found", id: t.modelChanges[0].id)])
+        #expect(c.modelName == "Opus 5.6")
+        guard case .notice(let n)? = c.items.last?.content else { Issue.record("no notice"); return }
+        #expect(n.text.contains("Haiku 5.5"))
+    }
+
+    /// The context asked before the change still names the old model.
+    @Test func lateContextDoesNotUndoTheChosenModel() async {
+        let (c, t) = await chatWithModels()
+        c.send("ciao")
+        t.onEvents([.turnEnded(isError: false, message: nil)])
+        #expect(await eventually { t.asked.count == 2 })
+        c.setModel(Self.models[2])
+        t.onEvents([.answered(id: t.asked[1].id, ["totalTokens": 50, "maxTokens": 100, "model": "claude-opus-5-6"]),
+                    .answered(id: t.modelChanges[0].id, ["model": "claude-haiku-5-5"])])
+        #expect(await eventually { c.context?.used == 50 })
+        #expect(c.modelName == "Haiku 5.5")
     }
 
     @Test func neverRunsTwoProcesses() {

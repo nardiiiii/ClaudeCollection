@@ -55,6 +55,31 @@ import Testing
         #expect(all(url, minimum: 80, chunk: 1000) == ["azione:Write:\(outcome)", "claude:ok"])
     }
 
+    @Test(arguments: [("completed", ToolCall.Outcome.succeeded), ("killed", .interrupted), (nil, .interrupted)] as [(String?, ToolCall.Outcome)])
+    func backgroundAgentsShowHowTheyEnded(status: String?, outcome: ToolCall.Outcome) throws {
+        let url = try write([
+            #"{"type":"assistant","uuid":"a","message":{"content":[{"type":"tool_use","id":"t1","name":"Agent","input":{}}]}}"#,
+            #"{"type":"user","uuid":"b","toolUseResult":{"status":"async_launched"},"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}"#,
+        ] + (status.map { [#"{"type":"queue-operation","operation":"enqueue","content":"<task-notification>\n<tool-use-id>t1</tool-use-id>\n<status>\#($0)</status>"}"#] } ?? []))
+        let items = try #require(TranscriptReader(url: url)).previousPage().items
+        guard case .tool(let call)? = items.first?.content else { Issue.record("no action"); return }
+        #expect(call.shownOutcome == outcome)
+    }
+
+    @Test func findsAndReadsTheConversationOfAnAgent() throws {
+        let session = temporaryFolder().appendingPathComponent("s.jsonl")
+        let folder = session.deletingPathExtension().appendingPathComponent("subagents")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, id) in [("agent-1", "t1"), ("agent-2", "t2")] {
+            try Data(#"{"toolUseId":"\#(id)"}"#.utf8).write(to: folder.appendingPathComponent("\(name).meta.json"))
+            try Data(#"{"type":"assistant","uuid":"x","isSidechain":true,"message":{"content":[{"type":"tool_use","id":"h","name":"SubagentHandback","input":{"message":"rapporto di \#(name)"}}]}}"#.utf8)
+                .write(to: folder.appendingPathComponent("\(name).jsonl"))
+        }
+        let url = try #require(TranscriptReader.agentURL(startedBy: "t2", session: session))
+        #expect(TranscriptReader(url: url, isAgent: true)?.previousPage().items.map(\.summary) == ["claude:rapporto di agent-2"])
+        #expect(TranscriptReader.agentURL(startedBy: "t3", session: session) == nil)
+    }
+
     @Test func ignoresWhatIsAddedLater() throws {
         let url = try write([user("uno")])
         let r = TranscriptReader(url: url)!

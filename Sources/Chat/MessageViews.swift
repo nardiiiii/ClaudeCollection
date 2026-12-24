@@ -67,6 +67,8 @@ private struct CopyAnswerButton: View {
 extension EnvironmentValues {
     /// Project of the chat on screen: its files are shown with their relative path.
     @Entry var projectPath = ""
+    /// The chat on screen, to find the conversations of its agents.
+    @Entry var liveChat: LiveChat?
 }
 
 /// What an action does, in one line and in full.
@@ -128,13 +130,20 @@ struct ToolCallView: View {
     let call: ToolCall
     @Environment(\.projectPath) private var projectPath
     @State private var isExpanded = false
+    @State private var showsAgent = false
 
     var body: some View {
         let d = ToolDescription(name: call.name, input: call.input, project: projectPath)
         // With a diff the file content is already on screen, so details are only the result.
         let hasDetails = call.diff == nil || !call.result.isEmpty
         VStack(alignment: .leading, spacing: 8) {
-            if hasDetails {
+            if call.isAgent {
+                Button { showsAgent = true } label: { header(d, showsChevron: true) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(accessibilityLabel(d))
+                    .accessibilityHint("Mostra la conversazione dell'agente")
+                    .popover(isPresented: $showsAgent, arrowEdge: .bottom) { AgentDetail(call: call) }
+            } else if hasDetails {
                 Button { withAnimation(.snappy(duration: 0.2)) { isExpanded.toggle() } } label: {
                     header(d, showsChevron: true)
                 }
@@ -212,7 +221,7 @@ struct ToolCallView: View {
     }
 
     private var outcomeLabel: String {
-        switch call.outcome {
+        switch call.shownOutcome {
         case .running: "in corso"
         case .succeeded: "riuscita"
         case .failed: "non riuscita"
@@ -222,7 +231,7 @@ struct ToolCallView: View {
     }
 
     @ViewBuilder private var outcome: some View {
-        switch call.outcome {
+        switch call.shownOutcome {
         case .running: ProgressView().controlSize(.small)
         case .succeeded: Image(systemName: "checkmark").foregroundStyle(.green)
         case .failed: Text("Non riuscita").font(.caption).foregroundStyle(.red)

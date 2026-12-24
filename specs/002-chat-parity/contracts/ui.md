@@ -31,6 +31,8 @@ Un clic apre un popover con: un titolo per limite ("La settimana arriverà all'8
 | Elemento | Posizione | Comportamento |
 |----------|-----------|---------------|
 | Contesto | riga del campo di testo, accanto alla modalità | "Contesto 34%"; popover con quantità, capienza, modello, "Compatta la conversazione", "Nuova chat". Assente se il valore è ignoto. Da 80% cambia colore e simbolo |
+| Modello | riga del campo di testo, a destra, tra permessi e invio | nome del modello in uso; menu con l'elenco di Claude Code e i meno recenti in "Altri modelli". Vale per questa chat, anche quando riprende; un rifiuto riporta al modello reale con un avviso |
+| Subagenti | sopra il campo di testo | un pulsante per agente con stato e descrizione: quelli avviati dall'ultimo messaggio e i precedenti ancora al lavoro. Un clic apre la conversazione dell'agente, aggiornata ogni secondo; lo stesso dall'azione "Agente" nella conversazione |
 | Indicatore di attesa | in fondo alla conversazione | "Sta pensando… 12 s", "Sta scrivendo…", "Comando in corso…", "Compatta la conversazione…", seguito da "Esc per interrompere" |
 | Diff | azione e richiesta di consenso | percorso, "+12 −3", righe con numeri e segno `+`/`−`; "Mostra tutte le 180 righe"; si chiude e si riapre |
 | Controllo remoto | intestazione della chat | pulsante con simbolo; popover con stato, collegamento, codice da inquadrare, "Copia collegamento", "Disattiva" |

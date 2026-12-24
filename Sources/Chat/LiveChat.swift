@@ -22,13 +22,27 @@ struct ToolCall {
     var result = ""
     /// The proposed change, then the real one. After a failure or a refusal it is what did not happen.
     var diff: FileDiff?
+    /// Only for an action that started an agent.
+    var agent: AgentRun?
+
+    var isAgent: Bool { ["Task", "Agent"].contains(name) }
+    /// An agent in the background goes on after the action that launched it has succeeded.
+    var shownOutcome: Outcome { outcome == .succeeded ? agent?.outcome ?? outcome : outcome }
 
     mutating func finish(_ r: ToolResult) {
         result = r.text
         if outcome != .denied { outcome = r.isDenied ? .denied : r.isError ? .failed : .succeeded }
+        if r.isLaunch { agent = agent ?? AgentRun() } else { agent?.outcome = outcome }
         if let applied = r.diff, outcome == .succeeded { diff = applied }
         if diff == nil, outcome != .succeeded { diff = FileDiff.unplaced(tool: name, input: input) }
     }
+}
+
+struct AgentRun {
+    var taskID: String?
+    var outcome = ToolCall.Outcome.running
+    /// How many actions it has carried out; nil until Claude Code says it.
+    var actions: Int?
 }
 
 struct ChatNotice: Equatable {
@@ -164,6 +178,27 @@ enum PermissionMode: Equatable {
     var skipsEveryRequest: Bool { rawValue == "bypassPermissions" }
 }
 
+/// A model the user can pick. The list comes from Claude Code.
+struct ClaudeModel: Identifiable, Equatable, Codable {
+    static let defaultValue = "default"
+
+    /// What Claude Code accepts: a short name such as "opus", or a full one.
+    let value: String
+    /// The full name behind it, as Claude Code reports the model in use.
+    let resolved: String
+    let name: String
+    /// Older models, which Claude Code keeps apart.
+    var isSecondary = false
+    var id: String { value }
+    var isDefault: Bool { value == Self.defaultValue }
+
+    /// The mark of the longer context is not always reported.
+    static func isSame(_ a: String, _ b: String) -> Bool {
+        func base(_ s: String) -> String { s.hasSuffix("[1m]") ? String(s.dropLast(4)) : s }
+        return base(a) == base(b)
+    }
+}
+
 enum ChatState {
     case starting, ready, working, waiting, switching, failed, closed
     /// No process is running; the next message starts one. The user sees it as ready.
@@ -182,10 +217,10 @@ protocol TerminalSession: AnyObject {
 /// How a chat reaches the outside world; tests provide their own.
 @MainActor
 struct ChatBackend {
-    var start: (_ start: SessionStart, _ mode: PermissionMode?,
+    var start: (_ start: SessionStart, _ mode: PermissionMode?, _ model: String?,
                 _ onEvents: @escaping @MainActor ([ClaudeEvent]) -> Void,
                 _ onExit: @escaping @MainActor (ProcessExit) -> Void) throws -> ClaudeTransport
-    var openTerminal: (_ start: SessionStart, _ mode: PermissionMode?,
+    var openTerminal: (_ start: SessionStart, _ mode: PermissionMode?, _ model: String?,
                        _ onChange: @escaping @MainActor () -> Void,
                        _ onExit: @escaping @MainActor () -> Void) -> TerminalSession
     var transcript: () -> URL?
@@ -208,6 +243,12 @@ final class LiveChat: ObservableObject, Identifiable {
     /// What the configuration says, to show until then.
     private let configuredMode: PermissionMode
     var shownMode: PermissionMode { mode ?? configuredMode }
+    /// The models on offer: the last known list until Claude sends its own.
+    @Published private(set) var models: [ClaudeModel]
+    /// `ClaudeModel.value` picked here, to use again when the process restarts. Nil leaves the choice to the configuration.
+    @Published private var chosenModel: String?
+    /// Full name of the model Claude is really using.
+    @Published private var reportedModel: String?
     @Published private(set) var surface = ChatSurface.chat
     @Published private(set) var pending: [PendingRequest] = []
     @Published private(set) var hasOlderItems = false
@@ -243,11 +284,18 @@ final class LiveChat: ObservableObject, Identifiable {
     private var chosenMode: PermissionMode?
     /// The mode Claude is really in, to go back to when it refuses the chosen one.
     private var reportedMode: PermissionMode?
+    /// Ids of the model changes Claude has not answered yet, oldest first.
+    private var modelRequests: [String] = []
+    /// The one the current process was started with.
+    private var startedModel: String?
+    /// Grows at every change of model, to recognize what was asked before it.
+    private var modelChanges = 0
     private var streamedText = ""
     private var flushTask: Task<Void, Never>?
     private var questions: [String: CheckedContinuation<JSONObject?, Never>] = [:]
     private let defaults: UserDefaults
     private static let terminalOnlyKey = "terminalOnlyCommands"
+    private static let modelsKey = "claudeModels"
 
     static let untitled = "Nuova chat"
 
@@ -258,15 +306,37 @@ final class LiveChat: ObservableObject, Identifiable {
         self.title = title ?? Self.untitled
         self.backend = backend
         self.defaults = defaults
+        models = defaults.data(forKey: Self.modelsKey).flatMap { try? JSONDecoder().decode([ClaudeModel].self, from: $0) } ?? []
         state = .suspended
     }
 
-    var hasTranscript: Bool { backend.transcript() != nil }
+    var transcriptURL: URL? { backend.transcript() }
+    var hasTranscript: Bool { transcriptURL != nil }
     private var sessionStart: SessionStart { hasTranscript ? .resume(id) : .new(id) }
 
     var isBusy: Bool {
         if let terminal { return terminal.isWorking || terminal.isWaiting }
-        return state == .working || state == .waiting || !queued.isEmpty
+        return isAnswering || !queued.isEmpty || hasRunningAgents
+    }
+    /// Claude itself is at work, not only its agents.
+    var isAnswering: Bool { state == .working || state == .waiting }
+
+    private var hasRunningAgents: Bool {
+        items.contains { if case .tool(let t) = $0.content { t.isAgent && t.shownOutcome == .running } else { false } }
+    }
+
+    /// The agents started since the last message of the user, and the older ones still running.
+    var agents: [ToolCall] {
+        var found: [ToolCall] = [], isRecent = true
+        for item in items.reversed() {
+            switch item.content {
+            case .user: isRecent = false
+            case .tool(let t) where t.isAgent:
+                if t.shownOutcome == .running || isRecent && t.shownOutcome != .denied { found.append(t) }
+            default: break
+            }
+        }
+        return found.reversed()
     }
     var isWaiting: Bool { terminal?.isWaiting ?? (state == .waiting) }
     var canSend: Bool { surface == .chat && [.ready, .suspended, .starting, .failed].contains(state) && queued.isEmpty }
@@ -335,8 +405,10 @@ final class LiveChat: ObservableObject, Identifiable {
         guard !isStopping else { onStopped.append { [weak self] in self?.start() }; return }
         generation += 1
         let g = generation
+        modelRequests = []
+        startedModel = chosenModel
         do {
-            let t = try backend.start(sessionStart, chosenMode,
+            let t = try backend.start(sessionStart, chosenMode, chosenModel,
                 { [weak self] events in if let self, self.generation == g { events.forEach(self.handle) } },
                 { [weak self] exit in if let self, self.generation == g { self.exited(exit) } })
             transport = t
@@ -386,8 +458,11 @@ final class LiveChat: ObservableObject, Identifiable {
     private func refreshContext() {
         Task { [weak self] in
             guard let self, canAnswer else { return }
+            let changes = modelChanges
             let answer = await ask(.context)
-            if let usage = ClaudeProtocol.contextUsage(answer) { context = usage }
+            guard let usage = ClaudeProtocol.contextUsage(answer) else { return }
+            context = usage
+            if changes == modelChanges, modelRequests.isEmpty, !usage.model.isEmpty { modelReported(usage.model) }
         }
     }
 
@@ -396,6 +471,7 @@ final class LiveChat: ObservableObject, Identifiable {
         flushStreamedText()
         transport = nil
         settleTurn()
+        settleAgents()
         wasInterrupted = false
         if isStopping {
             isStopping = false
@@ -419,7 +495,7 @@ final class LiveChat: ObservableObject, Identifiable {
 
     /// Frees the process of an idle chat. The next message resumes the conversation.
     func suspend() {
-        guard state == .ready, surface == .chat, pending.isEmpty else { return }
+        guard state == .ready, surface == .chat, pending.isEmpty, !hasRunningAgents else { return }
         set(.suspended)
         stop {}
     }
@@ -506,6 +582,63 @@ final class LiveChat: ObservableObject, Identifiable {
         }
     }
 
+    /// The entry of `models` in use, if known.
+    var shownModel: ClaudeModel? {
+        if let chosenModel, let m = models.first(where: { $0.value == chosenModel }) { return m }
+        guard let current = chosenModel ?? reportedModel else { return nil }
+        return models.first { !$0.isDefault && $0.resolved == current }
+            ?? models.first { !$0.isDefault && ClaudeModel.isSame($0.resolved, current) }
+    }
+
+    /// Nil while unknown.
+    var modelName: String? { shownModel.map(name(of:)) ?? chosenModel ?? reportedModel }
+
+    /// The default entry is named after the model it stands for.
+    func name(of model: ClaudeModel) -> String {
+        guard model.isDefault else { return model.name }
+        return models.first { !$0.isDefault && $0.resolved == model.resolved }?.name ?? model.resolved
+    }
+
+    /// During an answer it applies from the next step.
+    func setModel(_ new: ClaudeModel) {
+        guard surface == .chat, state != .switching, state != .closed, new != shownModel else { return }
+        chosenModel = new.value
+        modelChanges += 1
+        // While Claude starts, `ready` takes care of it.
+        if transport != nil, !isStopping, state != .starting { sendModel(new.value) }
+    }
+
+    private func sendModel(_ model: String) {
+        let id = UUID().uuidString
+        modelRequests.append(id)
+        transport?.send(.setModel(model, id: id))
+    }
+
+    /// The model can also change elsewhere, for example with "/model": what Claude says wins.
+    private func modelReported(_ model: String) {
+        reportedModel = model
+        guard let chosenModel else { return }
+        let expected = models.first { $0.value == chosenModel }?.resolved ?? chosenModel
+        if !ClaudeModel.isSame(expected, model) { self.chosenModel = model }
+    }
+
+    /// False if the answer is not about a change of model. `failure` is nil when Claude accepted it.
+    private func modelAnswered(_ id: String, model: String? = nil, failure: String? = nil) -> Bool {
+        guard let i = modelRequests.firstIndex(of: id) else { return false }
+        let isLatest = i == modelRequests.count - 1
+        modelRequests.remove(at: i)
+        if let model { reportedModel = model }
+        guard isLatest else { return true } // a later choice is on its way
+        if let failure {
+            let refused = modelName ?? ""
+            chosenModel = reportedModel
+            let kept = modelName.map { " Resta \($0)." } ?? ""
+            append(.notice(ChatNotice(kind: .error, text: "Claude non ha attivato il modello \(refused).\(kept) \(failure)")))
+        }
+        refreshContext() // each model has its own capacity
+        return true
+    }
+
     func respond(to request: PendingRequest, _ decision: RequestDecision) {
         guard let i = pending.firstIndex(where: { $0.id == request.id }) else { return }
         // From the request, which showed it until now, to the action.
@@ -561,6 +694,7 @@ final class LiveChat: ObservableObject, Identifiable {
             if let reportedMode, chosenMode == nil { mode = reportedMode }
             set(.ready)
             if let chosenMode, let reported, chosenMode.rawValue != reported { transport?.send(.setMode(chosenMode.rawValue)) }
+            if let chosenModel, chosenModel != startedModel { sendModel(chosenModel) }
             refreshContext()
             flushQueue()
         case .modeChanged(let raw):
@@ -588,6 +722,8 @@ final class LiveChat: ObservableObject, Identifiable {
                 }
             }
             phase = .thinking
+        case .agent(let update):
+            updateAgent(update)
         case .request(let request):
             guard !wasInterrupted else { transport?.send(.deny(requestId: request.id, message: "Interrotto dall'utente")); return }
             pending.append(request)
@@ -600,7 +736,7 @@ final class LiveChat: ObservableObject, Identifiable {
         case .unsupportedRequest(let requestID):
             transport?.send(.reject(requestId: requestID))
         case .answered(let id, let answer):
-            resolve(id, with: answer)
+            if !modelAnswered(id, model: answer["model"] as? String) { resolve(id, with: answer) }
         case .commands(let list):
             let terminalOnly = Set(defaults.stringArray(forKey: Self.terminalOnlyKey) ?? [])
             commands = list.map { var c = $0; c.isTerminalOnly = terminalOnly.contains(c.name); return c }
@@ -608,6 +744,10 @@ final class LiveChat: ObservableObject, Identifiable {
             // Known only from the first turn on: remembered for the next chats.
             defaults.set(names, forKey: Self.terminalOnlyKey)
             commands = commands?.map { var c = $0; c.isTerminalOnly = names.contains(c.name); return c }
+        case .models(let list):
+            guard !list.isEmpty, list != models else { return }
+            models = list
+            defaults.set(try? JSONEncoder().encode(list), forKey: Self.modelsKey)
         case .account(let new):
             account = new
         case .limits(let snapshot):
@@ -618,7 +758,7 @@ final class LiveChat: ObservableObject, Identifiable {
             append(.notice(.compacted))
             refreshContext()
         case .controlFailed(let message, let id):
-            if let id, resolve(id, with: nil) { return }
+            if let id, modelAnswered(id, failure: message) || resolve(id, with: nil) { return }
             if state == .starting { fail("Claude Code non si è avviato correttamente. \(message)", action: .reopen) }
             else if let refused = chosenMode, let reportedMode, refused != reportedMode {
                 // For example, some models do not have the automatic mode.
@@ -674,6 +814,37 @@ final class LiveChat: ObservableObject, Identifiable {
                 items[i].content = .tool(t)
             }
         }
+    }
+
+    /// Agents in the background outlive the turn, but not the process.
+    private func settleAgents() {
+        for i in items.indices {
+            guard case .tool(var t) = items[i].content, t.agent?.outcome == .running else { continue }
+            t.agent?.outcome = .interrupted
+            items[i].content = .tool(t)
+        }
+    }
+
+    private func updateAgent(_ update: AgentUpdate) {
+        // An agent woken up again keeps its task, but reports another action.
+        let index = items.lastIndex {
+            guard case .tool(let t) = $0.content, t.isAgent else { return false }
+            return t.agent?.taskID == update.taskID || t.id == update.toolUseID
+        }
+        guard let index, case .tool(var t) = items[index].content else { return }
+        switch update.change {
+        case .started:
+            t.agent = AgentRun(taskID: update.taskID, actions: t.agent?.actions)
+        case .progress(let actions):
+            t.agent?.actions = actions
+        case .ended(let outcome):
+            guard t.agent?.outcome == .running else { return }
+            t.agent?.outcome = outcome
+        }
+        items[index].content = .tool(t)
+        lastActive = .now
+        if case .progress = update.change { return }
+        onEvent(self, .changed)
     }
 
     // MARK: Items
@@ -767,7 +938,7 @@ final class LiveChat: ObservableObject, Identifiable {
     func loadHistory() {
         items = []
         hasOlderItems = false
-        reader = backend.transcript().flatMap(TranscriptReader.init(url:))
+        reader = backend.transcript().flatMap { TranscriptReader(url: $0) }
         loadOlderItems()
     }
 
@@ -796,7 +967,7 @@ final class LiveChat: ObservableObject, Identifiable {
             surface = .embeddedTerminal
             context = nil // it changes there, unseen
             var ended = false
-            let t = backend.openTerminal(sessionStart, chosenMode,
+            let t = backend.openTerminal(sessionStart, chosenMode, chosenModel,
                 { [weak self] in if let self { objectWillChange.send(); lastActive = .now; onEvent(self, .changed) } },
                 { [weak self] in ended = true; self?.terminalEnded() })
             // It may fail to start and report it right away.

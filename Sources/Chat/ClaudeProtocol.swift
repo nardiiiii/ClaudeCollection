@@ -19,8 +19,19 @@ struct ToolResult {
     let isError: Bool
     /// Refused by the user, a rule or the automatic mode: it never ran.
     var isDenied = false
+    /// The action only launched an agent, which goes on in the background.
+    var isLaunch = false
     /// The change made to a file, when the action was one.
     var diff: FileDiff?
+}
+
+/// News about an agent started by Claude. Shell commands in the background send the same messages.
+struct AgentUpdate {
+    enum Change: Equatable { case started, progress(actions: Int), ended(ToolCall.Outcome) }
+    let taskID: String
+    /// The action that started it, or that woke it up again.
+    let toolUseID: String?
+    let change: Change
 }
 
 enum TurnFailure: Equatable {
@@ -37,6 +48,7 @@ enum ClaudeEvent {
     case textDelta(String)
     case assistant([AssistantBlock], failure: TurnFailure?)
     case toolResults([ToolResult])
+    case agent(AgentUpdate)
     case request(PendingRequest)
     /// Claude no longer needs an answer to this request.
     case requestCancelled(String)
@@ -49,6 +61,8 @@ enum ClaudeEvent {
     case commands([SlashCommand])
     /// Names of the commands that only work in Claude Code's own interface.
     case terminalOnlyCommands([String])
+    /// The models the account can use, in Claude Code's order.
+    case models([ClaudeModel])
     /// Fingerprint of the account in use.
     case account(String)
     case phase(TurnPhase)
@@ -116,6 +130,7 @@ enum ClaudeProtocol {
             guard id == initializeID else { return id.map { [.answered(id: $0, body)] } ?? [] }
             // `ready` comes last: what follows from it can rely on the rest.
             return [account(body).map(ClaudeEvent.account), (body["commands"] as? [JSONObject]).map { .commands(commands($0)) },
+                    (body["models"] as? [JSONObject]).map { .models(models($0)) },
                     .ready(mode: body["current_permission_mode"] as? String, version: body["claude_code_version"] as? String)].compactMap { $0 }
         case "result":
             let isError = o["is_error"] as? Bool ?? false
@@ -140,9 +155,31 @@ enum ClaudeProtocol {
             if let status = o["status"] { events.append(.phase(status as? String == "compacting" ? .compacting : .thinking)) }
         case "compact_boundary":
             events.append(.compacted)
+        case "task_started", "task_progress", "task_updated", "task_notification":
+            if let update = agentUpdate(o) { events.append(.agent(update)) }
         default: break
         }
         return events
+    }
+
+    private static func agentUpdate(_ o: JSONObject) -> AgentUpdate? {
+        guard let id = o["task_id"] as? String else { return nil }
+        let change: AgentUpdate.Change? = switch o["subtype"] as? String {
+        case "task_started": .started
+        case "task_progress": ((o["usage"] as? JSONObject)?["tool_uses"] as? Int).map { .progress(actions: $0) }
+        default: agentOutcome(o["status"] ?? (o["patch"] as? JSONObject)?["status"]).map { .ended($0) }
+        }
+        return change.map { AgentUpdate(taskID: id, toolUseID: o["tool_use_id"] as? String, change: $0) }
+    }
+
+    /// Nil while the agent is not over.
+    static func agentOutcome(_ status: Any?) -> ToolCall.Outcome? {
+        switch status as? String {
+        case "completed": .succeeded
+        case "failed": .failed
+        case "stopped", "killed": .interrupted
+        default: nil
+        }
     }
 
     private static func commands(_ list: [JSONObject]) -> [SlashCommand] {
@@ -164,6 +201,14 @@ enum ClaudeProtocol {
             }
             return SlashCommand(name: name, description: description, argumentHint: c["argumentHint"] as? String ?? "",
                                 aliases: c["aliases"] as? [String] ?? [], origin: origin)
+        }
+    }
+
+    private static func models(_ list: [JSONObject]) -> [ClaudeModel] {
+        list.compactMap { m in
+            guard let value = m["value"] as? String, !value.isEmpty else { return nil }
+            return ClaudeModel(value: value, resolved: m["resolvedModel"] as? String ?? value,
+                               name: m["displayName"] as? String ?? value, isSecondary: m["overflow"] as? Bool ?? false)
         }
     }
 
@@ -238,6 +283,8 @@ enum ClaudeProtocol {
                 return .text(t)
             case "tool_use":
                 guard let id = b["id"] as? String, let name = b["name"] as? String else { return nil }
+                // How an agent delivers its final answer.
+                if name == "SubagentHandback", let report = (b["input"] as? JSONObject)?["message"] as? String { return .text(report) }
                 return .toolUse(id: id, name: name, input: b["input"] as? JSONObject ?? [:])
             default: return nil
             }
@@ -250,6 +297,7 @@ enum ClaudeProtocol {
         return content.compactMap { b in
             guard b["type"] as? String == "tool_result", let id = b["tool_use_id"] as? String else { return nil }
             return ToolResult(toolUseID: id, text: plainText(b["content"]), isError: b["is_error"] as? Bool ?? false, isDenied: denials.contains(id),
+                              isLaunch: (details as? JSONObject)?["status"] as? String == "async_launched",
                               diff: content.count == 1 ? fileDiff(details) : nil)
         }
     }
@@ -298,6 +346,8 @@ enum ClaudeCommand {
     case initialize
     case message(String)
     case setMode(String)
+    /// Answered by `ClaudeEvent.answered` with the same id and the full name of the model, or by `controlFailed`.
+    case setModel(String, id: String)
     case interrupt
     /// Answered by `ClaudeEvent.answered` with the same id, or by `controlFailed`.
     case ask(ClaudeQuestion, id: String)
@@ -316,6 +366,7 @@ enum ClaudeCommand {
         switch self {
         case .initialize: Self.control(["subtype": "initialize"], id: ClaudeProtocol.initializeID)
         case .setMode(let mode): Self.control(["subtype": "set_permission_mode", "mode": mode])
+        case .setModel(let model, let id): Self.control(["subtype": "set_model", "model": model], id: id)
         case .interrupt: Self.control(["subtype": "interrupt"])
         case .ask(.limits, let id): Self.control(["subtype": "get_usage", "skip_behaviors": true], id: id)
         case .ask(.context, let id): Self.control(["subtype": "get_context_usage", "detail": "summary"], id: id)
@@ -360,15 +411,20 @@ extension ClaudeProtocol {
     static let limitArguments = ["-p", "--safe-mode", "--no-session-persistence",
                                  "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
 
-    static func streamArguments(_ start: SessionStart, mode: PermissionMode?, extra: [String]) -> [String] {
+    static func streamArguments(_ start: SessionStart, mode: PermissionMode?, model: String?, extra: [String]) -> [String] {
         ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
          "--include-partial-messages", "--permission-prompt-tool", "stdio"]
-            + interactiveArguments(start, mode: mode, extra: extra)
+            + interactiveArguments(start, mode: mode, model: model, extra: extra)
     }
 
-    /// The mode picked in the chat wins over the one in the user's extra options.
-    static func interactiveArguments(_ start: SessionStart, mode: PermissionMode?, extra: [String]) -> [String] {
-        guard let mode else { return start.arguments + extra }
-        return start.arguments + ["--permission-mode", mode.rawValue] + ExtraOptions.removing("--permission-mode", from: extra)
+    /// The mode and the model picked in the chat win over those in the user's extra options.
+    static func interactiveArguments(_ start: SessionStart, mode: PermissionMode?, model: String?, extra: [String]) -> [String] {
+        var chosen: [String] = [], extra = extra
+        for (option, value) in [("--permission-mode", mode?.rawValue), ("--model", model)] {
+            guard let value else { continue }
+            chosen += [option, value]
+            extra = ExtraOptions.removing(option, from: extra)
+        }
+        return start.arguments + chosen + extra
     }
 }

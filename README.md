@@ -6,9 +6,11 @@ App per macOS che raccoglie tutti i tuoi progetti di [Claude Code](https://claud
 - Permette di aprire chat anche sulle cartelle che contengono più progetti, per lavorare su tutti insieme
 - Apre con un clic una **nuova chat** con Claude dentro l'app, nel Terminale o in iTerm, a scelta nelle Impostazioni
 - Nelle chat dentro l'app mostra le azioni di Claude, chiede i consensi con pulsanti e può passare al **terminale incorporato** sulla stessa conversazione
+- Mostra sopra il campo di testo i **subagenti** al lavoro: con un clic si apre la conversazione di ognuno, che si aggiorna mentre lavora
 - Mostra il **diff** di ogni modifica ai file, prima del consenso e dopo, e il codice a colori
 - Mostra in alto a sinistra i **limiti dell'abbonamento**, con una previsione di quando finiranno, e per ogni chat quanto **contesto** è occupato
 - Scrivendo `/` elenca comandi e skill disponibili; con ↑ e ↓ richiama i messaggi già inviati
+- Permette di scegliere il **modello** di Claude per ogni chat, anche a conversazione iniziata
 - **Allega file** ai messaggi con la graffetta, trascinandoli o incollandoli, screenshot compresi, con anteprima per le immagini
 - Tiene al lavoro **più chat insieme**, con indicatori nell'elenco dei progetti, notifiche e un riquadro in basso nella barra laterale con tutte le chat aperte e il loro stato
 - Elenca le **chat precedenti** di ogni progetto e le riprende, anche se iniziate nel terminale

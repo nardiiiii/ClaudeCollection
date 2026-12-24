@@ -36,6 +36,9 @@ final class FakeTransport: ClaudeTransport {
     var messages: [String] {
         sent.compactMap { if case .message(let t) = $0 { t } else { nil } }
     }
+    var modelChanges: [(model: String, id: String)] {
+        sent.compactMap { if case .setModel(let m, let id) = $0 { (m, id) } else { nil } }
+    }
     func becomeReady(mode: String = "default") { onEvents([.ready(mode: mode, version: "2.1.358")]) }
 }
 
@@ -55,20 +58,20 @@ final class FakeTerminal: TerminalSession {
 final class FakeWorld {
     var transports: [FakeTransport] = []
     var terminals: [FakeTerminal] = []
-    var starts: [(arguments: [String], mode: PermissionMode?)] = []
+    var starts: [(arguments: [String], mode: PermissionMode?, model: String?)] = []
     var transcript: URL?
     var terminalFails = false
 
     var backend: ChatBackend {
         ChatBackend(
-            start: { start, mode, onEvents, onExit in
-                self.starts.append((start.arguments, mode))
+            start: { start, mode, model, onEvents, onExit in
+                self.starts.append((start.arguments, mode, model))
                 let t = FakeTransport(onEvents: onEvents, onExit: onExit)
                 self.transports.append(t)
                 return t
             },
-            openTerminal: { start, mode, onChange, onExit in
-                self.starts.append((start.arguments, mode))
+            openTerminal: { start, mode, model, onChange, onExit in
+                self.starts.append((start.arguments, mode, model))
                 let t = FakeTerminal(onChange: onChange, onExit: onExit)
                 self.terminals.append(t)
                 if self.terminalFails { onExit() }

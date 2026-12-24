@@ -14,6 +14,19 @@ import Testing
         manager = ChatManager(defaults: defaults, locate: { nil }, makeBackend: { _, _, _, _ in world.backend })
     }
 
+    @Test func rememberedInstallationIsUsedUntilTheShellAnswers() async {
+        let cache = InstallationCache(url: temporaryFolder().appendingPathComponent("env.json"))
+        cache.save(ClaudeInstallation(binary: "/bin/echo", environment: ["A": "old"], version: "2.1.358"))
+        let (answers, shell) = AsyncStream.makeStream(of: ClaudeInstallation.self)
+        let m = ChatManager(defaults: defaults, cache: cache, locate: { await answers.first { _ in true } },
+                            makeBackend: { [world] _, _, _, _ in world.backend })
+        #expect(await m.installation()?.environment["A"] == "old")
+        shell.yield(ClaudeInstallation(binary: "/bin/echo", environment: ["A": "new"], version: "2.1.358"))
+        for _ in 0..<200 where cache.load()?.environment["A"] != "new" { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(await m.installation()?.environment["A"] == "new")
+        #expect(cache.load()?.environment["A"] == "new")
+    }
+
     @Test func opensEachConversationOnce() {
         let a = manager.open(path: "/tmp/a", session: "s1", installation: claude)
         let b = manager.open(path: "/tmp/a", session: nil, installation: claude)

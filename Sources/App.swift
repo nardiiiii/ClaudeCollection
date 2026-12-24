@@ -281,7 +281,7 @@ final class Store: ObservableObject {
     @Published var showNewProject = false
     @Published var wantsSettings = false
 
-    let chats = ChatManager()
+    let chats = ChatManager(cache: .standard)
     let limits: LimitStore
     let notifier = Notifier()
     /// Set by a view, the only place where SwiftUI provides it.

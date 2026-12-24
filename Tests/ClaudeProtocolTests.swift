@@ -19,11 +19,13 @@ import Testing
         case .turnEnded(let isError, _): "end:\(isError)"
         case .commands(let c): "commands:\(c.count)"
         case .terminalOnlyCommands(let n): "terminalOnly:\(n.joined(separator: ","))"
+        case .models(let m): "models:\(m.count)"
         case .phase(let p): "phase:\(p)"
         case .compacted: "compacted"
         case .limits: "limits"
         case .answered(let id, _): "answered:\(id)"
         case .account: "account"
+        case .agent(let u): "agent:\(u.taskID):\(u.toolUseID ?? "-"):\(u.change)"
         }
     }
     private func described(_ name: String) throws -> [String] { try fixture(name).map(describe) }
@@ -54,6 +56,17 @@ import Testing
 
     @Test func ignoresWhatItDoesNotKnow() throws {
         #expect(try described("sconosciuti") == ["unsupported:u1"])
+    }
+
+    @Test func decodesTheLifeOfAnAgent() {
+        func decode(_ rest: String) -> [String] {
+            ClaudeProtocol.decode(line: Data(#"{"type":"system","task_id":"k",\#(rest)}"#.utf8)).map(describe)
+        }
+        #expect(decode(#""subtype":"task_started","tool_use_id":"t","is_backgrounded":true"#) == ["agent:k:t:started"])
+        #expect(decode(#""subtype":"task_progress","tool_use_id":"t","usage":{"tool_uses":3}"#) == ["agent:k:t:progress(actions: 3)"])
+        #expect(decode(#""subtype":"task_notification","tool_use_id":"t","status":"failed""#) == ["agent:k:t:ended(ClaudeProjects.ToolCall.Outcome.failed)"])
+        #expect(decode(#""subtype":"task_updated","patch":{"status":"killed"}"#) == ["agent:k:-:ended(ClaudeProjects.ToolCall.Outcome.interrupted)"])
+        #expect(decode(#""subtype":"task_updated","patch":{"is_backgrounded":true}"#) == [])
     }
 
     @Test func encodesCommands() {
@@ -90,10 +103,10 @@ import Testing
 
     @Test func buildsArguments() {
         let extra = ["--model", "opus", "--permission-mode", "plan"]
-        let inherited = ClaudeProtocol.streamArguments(.new("x"), mode: nil, extra: extra)
+        let inherited = ClaudeProtocol.streamArguments(.new("x"), mode: nil, model: nil, extra: extra)
         #expect(inherited.contains("--session-id") && inherited.suffix(4) == extra[...])
-        let chosen = ClaudeProtocol.interactiveArguments(.resume("x"), mode: .acceptEdits, extra: extra)
-        #expect(chosen == ["--resume", "x", "--permission-mode", "acceptEdits", "--model", "opus"])
+        let chosen = ClaudeProtocol.interactiveArguments(.resume("x"), mode: .acceptEdits, model: "haiku", extra: extra)
+        #expect(chosen == ["--resume", "x", "--permission-mode", "acceptEdits", "--model", "haiku"])
     }
 
     @Test func splitsLinesAcrossChunks() {

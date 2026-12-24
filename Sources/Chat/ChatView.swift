@@ -32,10 +32,18 @@ struct ChatView: View {
                     ProgressView("Cambio vista…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     // The messages scroll under the composer and blur progressively as they reach it.
-                    Conversation(chat: chat, onAction: perform).id(chat.id).environment(\.projectPath, project.path)
+                    Conversation(chat: chat, onAction: perform).id(chat.id)
                         .safeAreaInset(edge: .bottom, spacing: 0) {
-                            Composer(chat: chat) { store.newChat(project) }.frame(maxWidth: .infinity).background { ProgressiveBlur() }
+                            // The agents sit in the space the composer leaves above its box for the blur.
+                            VStack(spacing: -36) {
+                                AgentStrip(agents: chat.agents).padding(.top, 36)
+                                Composer(chat: chat) { store.newChat(project) }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .background { ProgressiveBlur() }
                         }
+                        .environment(\.projectPath, project.path)
+                        .environment(\.liveChat, chat)
                         .overlay {
                             if isDropTarget {
                                 RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.tint, lineWidth: 2).padding(6).allowsHitTesting(false)
@@ -285,7 +293,7 @@ private struct Conversation: View {
                 default: endsTurn = true
                 }
             } else {
-                endsTurn = !chat.isBusy
+                endsTurn = !chat.isAnswering
             }
             if endsTurn { ids.insert(item.id) }
         }

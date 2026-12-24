@@ -33,25 +33,40 @@ final class ChatManager: ObservableObject {
     private let makeBackend: @MainActor (_ id: String, _ path: String, ClaudeInstallation, _ extra: [String]) -> ChatBackend
     private let locate: () async -> ClaudeInstallation?
     private var location: Task<ClaudeInstallation?, Never>?
+    private let cache: InstallationCache?
+    /// The last answer of the shell, used while a new one is on its way.
+    private var remembered: ClaudeInstallation?
     /// Closed chats whose process is still ending.
     private var closing: [String: LiveChat] = [:]
     private var idleTimer: Timer?
 
-    init(defaults: UserDefaults = .standard,
+    init(defaults: UserDefaults = .standard, cache: InstallationCache? = nil,
          locate: @escaping () async -> ClaudeInstallation? = ClaudeLocator.locate,
          makeBackend: @escaping @MainActor (String, String, ClaudeInstallation, [String]) -> ChatBackend = ChatBackend.live) {
         self.defaults = defaults
         self.locate = locate
+        self.cache = cache
+        remembered = cache?.load()
         self.makeBackend = makeBackend
     }
 
     // MARK: Opening
 
-    /// Asking the login shell takes a second, so it is done once and ahead of time.
+    /// Asking the login shell takes a second or more, so it is done once per launch and ahead of time.
+    /// Until it answers, the previous launch's answer is used.
     func installation() async -> ClaudeInstallation? {
-        let task = location ?? Task { await locate() }
+        let task = location ?? Task { await refreshInstallation() }
         location = task
-        let found = await task.value
+        // An old version may have been updated since: better to wait than to warn for nothing.
+        if let remembered, !remembered.isOutdated { return remembered }
+        return await task.value
+    }
+
+    private func refreshInstallation() async -> ClaudeInstallation? {
+        var found = await locate()
+        if let f = found, f.isFromShell { cache?.save(f) }
+        else if found != nil, let remembered { found = remembered } // more complete than the app's own environment
+        remembered = found
         if found == nil { location = nil } // Claude may be installed later
         return found
     }
@@ -194,14 +209,14 @@ final class ChatManager: ObservableObject {
 extension ChatBackend {
     static func live(id: String, path: String, installation: ClaudeInstallation, extra: [String]) -> ChatBackend {
         ChatBackend(
-            start: { start, mode, onEvents, onExit in
+            start: { start, mode, model, onEvents, onExit in
                 try ClaudeProcess(installation: installation,
-                                  arguments: ClaudeProtocol.streamArguments(start, mode: mode, extra: extra),
+                                  arguments: ClaudeProtocol.streamArguments(start, mode: mode, model: model, extra: extra),
                                   directory: path, onEvents: onEvents, onExit: onExit)
             },
-            openTerminal: { start, mode, onChange, onExit in
+            openTerminal: { start, mode, model, onChange, onExit in
                 ClaudeTerminal(installation: installation,
-                               arguments: ClaudeProtocol.interactiveArguments(start, mode: mode, extra: extra),
+                               arguments: ClaudeProtocol.interactiveArguments(start, mode: mode, model: model, extra: extra),
                                directory: path, onChange: onChange, onExit: onExit)
             },
             transcript: { TranscriptReader.url(session: id, project: path) })

@@ -63,6 +63,7 @@ struct Composer: View {
                 }
                 Spacer()
                 modePicker
+                if !chat.models.isEmpty { modelPicker }
                 if isRunning {
                     // Esc only while Claude works: while it waits, Esc would throw away the answer being typed.
                     // With the list open, Esc closes the list.
@@ -258,6 +259,29 @@ struct Composer: View {
         .accessibilityLabel("Modalità di consenso: \(modeLabel)")
     }
 
+    private var modelPicker: some View {
+        Menu {
+            ForEach(chat.models.filter { !$0.isSecondary }) { modelToggle($0) }
+            let others = chat.models.filter(\.isSecondary)
+            if !others.isEmpty {
+                Menu("Altri modelli") { ForEach(others) { modelToggle($0) } }
+            }
+        } label: {
+            Text(chat.modelName ?? "Modello")
+        }
+        .menuStyle(.button)
+        .buttonStyle(SquircleButtonStyle(isText: true))
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Modello di Claude per questa chat")
+        .accessibilityLabel("Modello: \(chat.modelName ?? "dalla tua configurazione")")
+    }
+
+    private func modelToggle(_ model: ClaudeModel) -> some View {
+        Toggle(model.isDefault ? "Predefinito (\(chat.name(of: model)))" : model.name,
+               isOn: Binding { chat.shownModel == model } set: { _ in chat.setModel(model) })
+    }
+
     private var modeLabel: String {
         if case .configured = chat.shownMode { return chat.shownMode.label + " (dalla tua configurazione)" }
         return chat.shownMode.label
@@ -272,9 +296,10 @@ extension Color {
     }
 }
 
-/// A square icon button with continuous corners. The system styles are always wider than tall.
+/// A square icon button with continuous corners, as wide as its text with `isText`. The system styles are always wider than tall.
 private struct SquircleButtonStyle: ButtonStyle {
     var isProminent = false
+    var isText = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.self) private var environment
 
@@ -284,7 +309,8 @@ private struct SquircleButtonStyle: ButtonStyle {
             .labelStyle(.iconOnly)
             .foregroundStyle(isFilled ? AnyShapeStyle(Color.onAccent(in: environment)) : AnyShapeStyle(.primary))
             .opacity(isEnabled ? 1 : 0.35)
-            .frame(width: 28, height: 28)
+            .padding(.horizontal, isText ? 9 : 0)
+            .frame(width: isText ? nil : 28, height: 28)
             .background(isFilled ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .brightness(configuration.isPressed ? -0.1 : 0)
             .contentShape(Rectangle())

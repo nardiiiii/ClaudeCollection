@@ -14,6 +14,7 @@ Tutte `control_request`, abbinate alla risposta per `request_id`.
 |-------|-----------|----------|
 | Limiti | `{"subtype":"get_usage","skip_behaviors":true}` | `subscription_type`, `rate_limits_available`, `rate_limits` (anche `null`) |
 | Contesto | `{"subtype":"get_context_usage","detail":"summary"}` | `totalTokens`, `maxTokens`, `autoWindowAhead`, `model`. La capienza è il minore tra `maxTokens` e `autoWindowAhead`; `percentage` non va usata, perché ignora il secondo |
+| Modello | `{"subtype":"set_model","model":"<value>"}` | `model`, il nome completo di quello in uso; errore se non esiste. Vale anche `default` |
 | Attiva controllo remoto | `{"subtype":"remote_control","enabled":true,"name":"<titolo>"}` | `session_url`, `bridge_epoch` |
 | Disattiva | `{"subtype":"remote_control","enabled":false}` | esito |
 
@@ -24,11 +25,13 @@ I messaggi dell'utente portano un `uuid` scelto dall'app. Un comando "/" si invi
 | Messaggio | Uso |
 |-----------|-----|
 | risposta a `initialize`: `commands` | elenco "/": `name`, `description`, `argumentHint`, `aliases`, `source`, `builtin` |
+| risposta a `initialize`: `models` | modelli disponibili: `value`, `resolvedModel`, `displayName`, `overflow` (modelli meno recenti) |
 | risposta a `initialize`: `account`, `remote_control_available` | account delle letture; disponibilità del controllo remoto |
 | `system` / `commands_changed` | sostituisce l'elenco "/" |
 | `system` / `init`: `terminal_slash_commands` | comandi solo da terminale; arriva dal primo turno |
 | `system` / `status`: `status` | `requesting`, `compacting` o `null` |
 | `system` / `compact_boundary` | conversazione compattata |
+| `system` / `task_started`, `task_progress`, `task_updated`, `task_notification` | vita di un agente: `task_id`, `tool_use_id`, `usage.tool_uses`, `status` (`completed`, `failed`, `stopped`) o `patch.status` (anche `killed`). Arrivano anche per i comandi in background |
 | `system` / `bridge_state` | controllo remoto: `state` (`ready`, `connected`, `failed`, `policy_disabled`), `bridge_epoch` |
 | `stream_event` / `content_block_start` | fase: `content_block.type` è `thinking`, `text` o `tool_use` |
 | `rate_limit_event` | `rate_limit_info.unifiedWindows.five_hour` e `.seven_day`: `utilization` da 0 a 1, `resetsAt` in secondi |
@@ -53,6 +56,12 @@ Un'azione rifiutata non è un errore: nel flusso lo dice `tool_result_meta[].non
 | `content` | testo del file, per `create`, dove `structuredPatch` è vuoto |
 
 `originalFile` può essere molto grande e non va conservato.
+
+### Subagenti
+
+L'azione `Agent` che avvia un agente in background riesce subito, con `tool_use_result.status: "async_launched"`; la fine arriva con `task_notification`. Nella cronologia salvata la fine è una riga `queue-operation` il cui `content` inizia con `<task-notification>` e contiene `<tool-use-id>` e `<status>`.
+
+La conversazione di ogni agente è in `<session-id>/subagents/agent-<id>.jsonl`, con lo stesso formato della chat; `agent-<id>.meta.json` la collega all'azione con `toolUseId`. Il rapporto finale può essere l'argomento `message` di un'azione `SubagentHandback`.
 
 ## Lettura dei limiti senza chat
 

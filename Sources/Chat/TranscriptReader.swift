@@ -9,9 +9,16 @@ final class TranscriptReader: @unchecked Sendable {
     private var orphanResults: [String: ToolResult] = [:]
     /// The next message read, going backwards, is the one the user interrupted.
     private var precedesInterruption = false
+    /// How the agents in the background ended, by the action that started them.
+    private var agentOutcomes: [String: ToolCall.Outcome] = [:]
+    private let isAgent: Bool
+    private let isRunning: Bool
     private let lock = NSLock()
 
-    init?(url: URL) {
+    /// `isAgent` for the file of an agent, `isRunning` if it is still being written.
+    init?(url: URL, isAgent: Bool = false, isRunning: Bool = false) {
+        self.isAgent = isAgent
+        self.isRunning = isRunning
         guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? UInt64 else { return nil }
         self.url = url
         offset = size
@@ -20,6 +27,20 @@ final class TranscriptReader: @unchecked Sendable {
     static func url(session id: String, project path: String) -> URL? {
         let url = SessionScanner.claudeProjectsDir.appendingPathComponent(SessionScanner.encode(realPath(path))).appendingPathComponent("\(id).jsonl")
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// Claude Code keeps the conversation of each agent in its own file, next to a small one that names the action that started it.
+    static func agentURL(startedBy toolUseID: String, session: URL) -> URL? {
+        let folder = session.deletingPathExtension().appendingPathComponent("subagents")
+        let suffix = ".meta.json"
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasSuffix(suffix) {
+            guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
+                  let meta = (try? JSONSerialization.jsonObject(with: data)) as? JSONObject,
+                  meta["toolUseId"] as? String == toolUseID else { continue }
+            let url = folder.appendingPathComponent(name.dropLast(suffix.count) + ".jsonl")
+            return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        }
+        return nil
     }
 
     /// The next older items, oldest first. `hasMore` is false once the beginning is reached.
@@ -56,10 +77,16 @@ final class TranscriptReader: @unchecked Sendable {
     private func read(line: Data, into newestFirst: inout [ChatItem]) {
         // Most of a file is bookkeeping: skip it before parsing.
         guard line.range(of: Data("\"user\"".utf8)) != nil || line.range(of: Data("\"assistant\"".utf8)) != nil
-                || line.range(of: Data("compact_boundary".utf8)) != nil,
+                || line.range(of: Data("compact_boundary".utf8)) != nil || line.range(of: Data("<task-notification>".utf8)) != nil,
               let o = (try? JSONSerialization.jsonObject(with: line)) as? JSONObject,
               let type = o["type"] as? String,
-              o["isSidechain"] as? Bool != true else { return }
+              isAgent || o["isSidechain"] as? Bool != true else { return }
+        if type == "queue-operation" {
+            // Every notification passes through here, also those Claude receives in the middle of an answer.
+            if let text = o["content"] as? String, text.hasPrefix("<task-notification>"), let id = Self.tagValue("tool-use-id", in: text),
+               agentOutcomes[id] == nil { agentOutcomes[id] = ClaudeProtocol.agentOutcome(Self.tagValue("status", in: text)) }
+            return
+        }
         let id = o["uuid"] as? String ?? UUID().uuidString
         if type == "system" {
             // Shown even when marked as meta: it says the conversation was summarized.
@@ -75,7 +102,8 @@ final class TranscriptReader: @unchecked Sendable {
                 case .toolUse(let toolID, let name, let input):
                     var tool = ToolCall(id: toolID, name: name, input: input)
                     // Without a result the session ended while the action was running.
-                    if let r = orphanResults.removeValue(forKey: toolID) { tool.finish(r) } else { tool.outcome = .failed }
+                    if let r = orphanResults.removeValue(forKey: toolID) { tool.finish(r) } else { tool.outcome = isRunning ? .running : .failed }
+                    if tool.agent != nil { tool.agent?.outcome = agentOutcomes[toolID] ?? (isRunning ? .running : .interrupted) }
                     if precedesInterruption, tool.outcome == .failed || tool.outcome == .denied { tool.outcome = .interrupted }
                     newestFirst.append(ChatItem(id: toolID, content: .tool(tool)))
                 }
