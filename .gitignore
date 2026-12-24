@@ -3,6 +3,8 @@
 
 # build output
 build/
+.build/
+.dev/
 dist/
 *.dmg
 AppIcon.iconset/

@@ -1,0 +1,55 @@
+name: Build e release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      - run: ./scripts/make_dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+      - name: Pubblica il DMG
+        shell: bash
+        run: |
+          version="$(python3 -c "import plistlib; print(plistlib.load(open('Info.plist', 'rb'))['CFBundleShortVersionString'])")"
+          tag="v${version}-build.${GITHUB_RUN_NUMBER}"
+          installer="installers/macos-arm64/ClaudeProjects-${version}-arm64.dmg"
+          test -s "$installer"
+
+          git push origin "${GITHUB_SHA}:refs/tags/${tag}"
+          if draft="$(gh release view "$tag" --json isDraft --jq .isDraft)"; then
+            if [[ "$draft" == "true" ]]; then
+              gh release upload "$tag" "$installer" --clobber
+              gh release edit "$tag" --draft=false
+            fi
+          else
+            gh release create "$tag" "$installer" --verify-tag --generate-notes \
+              --title "Claude Projects ${version} · build ${GITHUB_RUN_NUMBER}"
+          fi

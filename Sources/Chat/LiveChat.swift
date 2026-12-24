@@ -1,0 +1,824 @@
+import Foundation
+
+// MARK: - Values
+
+struct ChatItem: Identifiable {
+    enum Content {
+        case user(text: String, date: Date)
+        case assistant(text: String, isStreaming: Bool)
+        case tool(ToolCall)
+        case notice(ChatNotice)
+    }
+    let id: String
+    var content: Content
+}
+
+struct ToolCall {
+    enum Outcome { case running, succeeded, failed, denied, interrupted }
+    let id: String
+    let name: String
+    let input: JSONObject
+    var outcome = Outcome.running
+    var result = ""
+    /// The proposed change, then the real one. After a failure or a refusal it is what did not happen.
+    var diff: FileDiff?
+
+    mutating func finish(_ r: ToolResult) {
+        result = r.text
+        if outcome != .denied { outcome = r.isDenied ? .denied : r.isError ? .failed : .succeeded }
+        if let applied = r.diff, outcome == .succeeded { diff = applied }
+        if diff == nil, outcome != .succeeded { diff = FileDiff.unplaced(tool: name, input: input) }
+    }
+}
+
+struct ChatNotice: Equatable {
+    enum Kind { case interruption, error, limit, compaction }
+    enum Action { case retry, reopen, login, openSettings }
+    var kind: Kind
+    var text: String
+    var action: Action?
+
+    static let interrupted = ChatNotice(kind: .interruption, text: "Risposta interrotta")
+    static let compacted = ChatNotice(kind: .compaction, text: "Conversazione compattata: Claude prosegue da un riassunto")
+}
+
+/// What to show while the user waits for Claude.
+struct ChatActivity: Equatable {
+    enum Phase: Equatable {
+        case thinking, writing, compacting
+        /// The latest action still running, and how many others are.
+        case running(ToolSummary, others: Int)
+    }
+    struct ToolSummary: Equatable { let id: String; let name: String }
+    var phase: Phase
+    /// When the message was sent.
+    var startedAt: Date
+}
+
+struct ContextUsage: Equatable {
+    var used: Int
+    /// What Claude Code really fills before compacting.
+    var capacity: Int
+    var model: String
+    var percentage: Int { min(100, Int((Double(used) / Double(capacity) * 100).rounded())) }
+    var isNearlyFull: Bool { percentage >= 80 }
+}
+
+struct PendingRequest: Identifiable {
+    enum Kind { case permission, question, plan }
+    let requestId: String
+    let kind: Kind
+    let toolName: String
+    let input: JSONObject
+    let suggestions: [JSONObject]
+    /// Nil for actions that don't change a file, and until `isDiffPending` is false.
+    var diff: FileDiff?
+    var isDiffPending = false
+    var id: String { requestId }
+
+    /// What "Approva simili" would grant, always limited to this chat.
+    enum Similar {
+        /// Allow these rules from now on.
+        case rules([JSONObject], description: String)
+        /// Claude Code only offers to accept every file change.
+        case acceptEdits([JSONObject])
+    }
+
+    var similar: Similar? {
+        let inSession = suggestions.map { $0.merging(["destination": "session"]) { $1 } }
+        // A mode change offered next to a rule is much broader than the rule: leave it out.
+        let narrow = inSession.filter { $0["type"] as? String != "setMode" }
+        let rules = narrow.filter { $0["type"] as? String == "addRules" && $0["behavior"] as? String == "allow" }
+            .flatMap { $0["rules"] as? [JSONObject] ?? [] }
+        if !rules.isEmpty {
+            let names = rules.map { r in
+                let tool = r["toolName"] as? String ?? toolName
+                return (r["ruleContent"] as? String).map { "\(tool): \($0)" } ?? tool
+            }
+            return .rules(narrow, description: names.joined(separator: "\n"))
+        }
+        let modes = inSession.filter { $0["type"] as? String == "setMode" && $0["mode"] as? String == PermissionMode.acceptEdits.rawValue }
+        return modes.isEmpty ? nil : .acceptEdits(modes)
+    }
+}
+
+enum RequestDecision {
+    case allow
+    case allowSimilar
+    /// Question text → chosen labels.
+    case answer([String: String])
+    case deny(String)
+}
+
+enum PermissionMode: Equatable {
+    case ask, acceptEdits, auto, plan
+    /// Set by the user's Claude Code configuration; shown but never offered.
+    case configured(String)
+
+    static let selectable: [PermissionMode] = [.ask, .acceptEdits, .auto, .plan]
+
+    init(rawValue: String) {
+        self = switch rawValue {
+        case "default", "manual": .ask
+        case "acceptEdits": .acceptEdits
+        case "auto": .auto
+        case "plan": .plan
+        default: .configured(rawValue)
+        }
+    }
+
+    var rawValue: String {
+        switch self {
+        case .ask: "default"
+        case .acceptEdits: "acceptEdits"
+        case .auto: "auto"
+        case .plan: "plan"
+        case .configured(let raw): raw
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .ask: "Chiedi sempre"
+        case .acceptEdits: "Accetta le modifiche ai file"
+        case .auto: "Automatica"
+        case .plan: "Pianificazione"
+        case .configured("dontAsk"): "Solo azioni già permesse"
+        case .configured("bypassPermissions"): "Nessuna richiesta"
+        case .configured(let raw): raw
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .ask: "hand.raised"
+        case .acceptEdits: "square.and.pencil"
+        case .auto: "bolt"
+        case .plan: "list.bullet.clipboard"
+        case .configured("dontAsk"): "hand.raised.slash"
+        case .configured("bypassPermissions"): "exclamationmark.triangle"
+        case .configured: "gearshape"
+        }
+    }
+
+    var skipsEveryRequest: Bool { rawValue == "bypassPermissions" }
+}
+
+enum ChatState {
+    case starting, ready, working, waiting, switching, failed, closed
+    /// No process is running; the next message starts one. The user sees it as ready.
+    case suspended
+}
+
+enum ChatSurface { case chat, embeddedTerminal }
+
+@MainActor
+protocol TerminalSession: AnyObject {
+    var isWorking: Bool { get }
+    var isWaiting: Bool { get }
+    func terminate()
+}
+
+/// How a chat reaches the outside world; tests provide their own.
+@MainActor
+struct ChatBackend {
+    var start: (_ start: SessionStart, _ mode: PermissionMode?,
+                _ onEvents: @escaping @MainActor ([ClaudeEvent]) -> Void,
+                _ onExit: @escaping @MainActor (ProcessExit) -> Void) throws -> ClaudeTransport
+    var openTerminal: (_ start: SessionStart, _ mode: PermissionMode?,
+                       _ onChange: @escaping @MainActor () -> Void,
+                       _ onExit: @escaping @MainActor () -> Void) -> TerminalSession
+    var transcript: () -> URL?
+}
+
+// MARK: - Chat
+
+/// A conversation open in the app. The saved copy belongs to Claude Code; this is only its live state.
+@MainActor
+final class LiveChat: ObservableObject, Identifiable {
+    enum Event { case changed, finished, needsAnswer, failed }
+
+    let id: String
+    let projectPath: String
+    @Published private(set) var title: String
+    @Published private(set) var items: [ChatItem] = []
+    @Published private(set) var state: ChatState
+    /// Nil until Claude reports it.
+    @Published private(set) var mode: PermissionMode?
+    /// What the configuration says, to show until then.
+    private let configuredMode: PermissionMode
+    var shownMode: PermissionMode { mode ?? configuredMode }
+    @Published private(set) var surface = ChatSurface.chat
+    @Published private(set) var pending: [PendingRequest] = []
+    @Published private(set) var hasOlderItems = false
+    @Published private(set) var isLoadingHistory = false
+    @Published var draft = ""
+    /// Files that will go with the draft.
+    @Published private(set) var attachments: [URL] = []
+    /// Nil while unknown.
+    @Published private(set) var context: ContextUsage?
+    /// What "/" offers; nil until Claude sends the list.
+    @Published private(set) var commands: [SlashCommand]?
+    @Published private var phase = TurnPhase.thinking
+    private var turnStartedAt = Date.now
+    /// Fingerprint of the account, for the limits.
+    private(set) var account: String?
+    var onLimits: (LimitSnapshot, String?) -> Void = { _, _ in }
+    private(set) var terminal: TerminalSession?
+    /// Last time the chat was on screen or did something.
+    var lastActive = Date.now
+    var onEvent: (LiveChat, Event) -> Void = { _, _ in }
+
+    private let backend: ChatBackend
+    private var transport: ClaudeTransport?
+    private var generation = 0
+    private var onStopped: [() -> Void] = []
+    private var isStopping = false
+    private var queued: [String] = []
+    private var lastPrompt: String?
+    @Published private var wasInterrupted = false
+    private var turnFailure: TurnFailure?
+    private var reader: TranscriptReader?
+    /// The mode to use again when the process restarts: only one that differs from the configured one.
+    private var chosenMode: PermissionMode?
+    /// The mode Claude is really in, to go back to when it refuses the chosen one.
+    private var reportedMode: PermissionMode?
+    private var streamedText = ""
+    private var flushTask: Task<Void, Never>?
+    private var questions: [String: CheckedContinuation<JSONObject?, Never>] = [:]
+    private let defaults: UserDefaults
+    private static let terminalOnlyKey = "terminalOnlyCommands"
+
+    static let untitled = "Nuova chat"
+
+    init(id: String, projectPath: String, title: String? = nil, configuredMode: PermissionMode = .ask, backend: ChatBackend, defaults: UserDefaults = .standard) {
+        self.configuredMode = configuredMode
+        self.id = id
+        self.projectPath = projectPath
+        self.title = title ?? Self.untitled
+        self.backend = backend
+        self.defaults = defaults
+        state = .suspended
+    }
+
+    var hasTranscript: Bool { backend.transcript() != nil }
+    private var sessionStart: SessionStart { hasTranscript ? .resume(id) : .new(id) }
+
+    var isBusy: Bool {
+        if let terminal { return terminal.isWorking || terminal.isWaiting }
+        return state == .working || state == .waiting || !queued.isEmpty
+    }
+    var isWaiting: Bool { terminal?.isWaiting ?? (state == .waiting) }
+    var canSend: Bool { surface == .chat && [.ready, .suspended, .starting, .failed].contains(state) && queued.isEmpty }
+    var canSendDraft: Bool { canSend && hasDraft }
+    var hasDraft: Bool { !attachments.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// A process is running and can answer questions.
+    var canAnswer: Bool { transport != nil && !isStopping && [.ready, .working, .waiting].contains(state) }
+
+    /// Nil when Claude is idle or waits for the user.
+    var activity: ChatActivity? {
+        guard surface == .chat, state == .working || state == .starting && !queued.isEmpty else { return nil }
+        var running: [ToolCall] = []
+        for item in items.reversed() {
+            if case .user = item.content { break }
+            if case .tool(let t) = item.content, t.outcome == .running { running.append(t) }
+        }
+        let shown: ChatActivity.Phase = if let latest = running.first {
+            .running(.init(id: latest.id, name: latest.name), others: running.count - 1)
+        } else {
+            switch phase {
+            case .thinking: .thinking
+            case .writing: .writing
+            case .compacting: .compacting
+            }
+        }
+        return ChatActivity(phase: shown, startedAt: turnStartedAt)
+    }
+
+    /// What the list of open chats shows about it.
+    enum Status { case empty, ready, working, waiting, failed }
+    var status: Status {
+        if isWaiting { return .waiting }
+        if isBusy { return .working }
+        if state == .failed { return .failed }
+        guard surface == .chat else { return .ready }
+        guard let last = items.last else { return isLoadingHistory ? .ready : .empty }
+        // After a failed turn the process is ready again: only the notice, with its way out, tells.
+        if case .notice(let n) = last.content, n.kind == .error || n.kind == .limit, n.action != nil { return .failed }
+        return .ready
+    }
+
+    /// Interrupting is over once the turn ends.
+    var isInterrupting: Bool { wasInterrupted && state == .working }
+
+    /// The id of the last item when it is a notice whose action would work now.
+    var actionableNoticeID: String? {
+        guard let last = items.last, case .notice(let notice) = last.content, let action = notice.action else { return nil }
+        let works = switch action {
+        case .retry: canSend && lastPrompt != nil
+        case .reopen: state == .failed
+        case .login: surface == .chat
+        case .openSettings: true
+        }
+        return works ? last.id : nil
+    }
+
+    // MARK: Process
+
+    /// Starts Claude ahead of the first message, so that the answer comes sooner.
+    func prepare() {
+        if state == .suspended, surface == .chat { start() }
+    }
+
+    private func start() {
+        set(.starting)
+        guard !isStopping else { onStopped.append { [weak self] in self?.start() }; return }
+        generation += 1
+        let g = generation
+        do {
+            let t = try backend.start(sessionStart, chosenMode,
+                { [weak self] events in if let self, self.generation == g { events.forEach(self.handle) } },
+                { [weak self] exit in if let self, self.generation == g { self.exited(exit) } })
+            transport = t
+            t.send(.initialize)
+        } catch {
+            fail(error.localizedDescription, action: .reopen)
+        }
+    }
+
+    /// Runs `then` once no process is attached to the conversation any more.
+    private func stop(then: @escaping () -> Void) {
+        guard let transport else { then(); return }
+        onStopped.append(then)
+        guard !isStopping else { return }
+        isStopping = true
+        dropQuestions()
+        transport.close()
+    }
+
+    // MARK: Questions
+
+    /// Nil if Claude does not answer in time, refuses or ends. Never affects the conversation.
+    func ask(_ question: ClaudeQuestion, timeout: Duration = .seconds(10)) async -> JSONObject? {
+        guard canAnswer, let transport else { return nil }
+        let id = UUID().uuidString
+        return await withCheckedContinuation { continuation in
+            questions[id] = continuation
+            transport.send(.ask(question, id: id))
+            Task { [weak self] in
+                try? await Task.sleep(for: timeout)
+                self?.resolve(id, with: nil)
+            }
+        }
+    }
+
+    @discardableResult
+    private func resolve(_ id: String, with answer: JSONObject?) -> Bool {
+        guard let continuation = questions.removeValue(forKey: id) else { return false }
+        continuation.resume(returning: answer)
+        return true
+    }
+
+    private func dropQuestions() {
+        questions.keys.forEach { resolve($0, with: nil) }
+    }
+
+    private func refreshContext() {
+        Task { [weak self] in
+            guard let self, canAnswer else { return }
+            let answer = await ask(.context)
+            if let usage = ClaudeProtocol.contextUsage(answer) { context = usage }
+        }
+    }
+
+    private func exited(_ exit: ProcessExit) {
+        dropQuestions()
+        flushStreamedText()
+        transport = nil
+        settleTurn()
+        wasInterrupted = false
+        if isStopping {
+            isStopping = false
+            let actions = onStopped
+            onStopped = []
+            actions.forEach { $0() }
+        } else if exit.errorOutput.contains("unknown option") || exit.errorOutput.contains("argument") && state == .starting {
+            fail("Claude Code non accetta le opzioni extra: \(exit.errorOutput)", action: .openSettings)
+        } else {
+            let detail = exit.errorOutput.isEmpty ? "" : "\n\(exit.errorOutput)"
+            fail("Claude si è chiuso in modo inatteso.\(detail)", action: .reopen)
+        }
+    }
+
+    private func fail(_ text: String, action: ChatNotice.Action) {
+        queued = []
+        append(.notice(ChatNotice(kind: .error, text: text, action: action)))
+        set(.failed)
+        onEvent(self, .failed)
+    }
+
+    /// Frees the process of an idle chat. The next message resumes the conversation.
+    func suspend() {
+        guard state == .ready, surface == .chat, pending.isEmpty else { return }
+        set(.suspended)
+        stop {}
+    }
+
+    /// Stops everything, for closing the chat or quitting.
+    func shutDown(then: @escaping () -> Void = {}) {
+        queued = []
+        set(.closed)
+        if let terminal {
+            onStopped.append(then)
+            terminal.terminate()
+        } else {
+            stop(then: then)
+        }
+    }
+
+    /// The chat was reopened while its old process was still ending.
+    func revive() {
+        if state == .closed { set(.suspended) }
+    }
+
+    // MARK: User actions
+
+    func send(_ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canSend, !text.isEmpty else { return }
+        if title == Self.untitled { title = String(MessageAttachments.title(of: text).replacingOccurrences(of: "\n", with: " ").prefix(80)) }
+        append(.user(text: text, date: .now))
+        submit(text)
+    }
+
+    func sendDraft() {
+        guard canSendDraft else { return }
+        let text = MessageAttachments.compose(text: draft, files: attachments)
+        draft = ""
+        attachments = []
+        send(text)
+    }
+
+    func attach(_ files: [URL]) {
+        for file in files where !attachments.contains(file) { attachments.append(file) }
+        if !attachments.isEmpty { prepare() }
+    }
+
+    func removeAttachment(_ file: URL) {
+        attachments.removeAll { $0 == file }
+    }
+
+    private func submit(_ text: String) {
+        lastPrompt = text
+        turnStartedAt = .now
+        phase = .thinking
+        queued.append(text)
+        switch state {
+        case .ready: flushQueue()
+        case .suspended, .failed: start()
+        default: break
+        }
+    }
+
+    private func flushQueue() {
+        guard state == .ready, let transport, !queued.isEmpty else { return }
+        turnFailure = nil
+        wasInterrupted = false
+        transport.send(.message(queued.removeFirst()))
+        set(.working)
+    }
+
+    func interrupt() {
+        guard state == .working || state == .waiting, !wasInterrupted else { return }
+        wasInterrupted = true
+        pending = []
+        transport?.send(.interrupt)
+        set(.working)
+    }
+
+    func setMode(_ new: PermissionMode) {
+        guard surface == .chat, new != mode else { return }
+        chosenMode = new
+        if let transport, !isStopping, state != .starting {
+            transport.send(.setMode(new.rawValue)) // `mode` follows when Claude confirms
+        } else {
+            mode = new
+        }
+    }
+
+    func respond(to request: PendingRequest, _ decision: RequestDecision) {
+        guard let i = pending.firstIndex(where: { $0.id == request.id }) else { return }
+        // From the request, which showed it until now, to the action.
+        if let diff = pending[i].diff, let item = askedItem(request) { updateTool(item.id) { $0.diff = diff } }
+        pending.remove(at: i)
+        switch decision {
+        case .allow:
+            transport?.send(.allow(requestId: request.id, input: request.input, permissions: []))
+        case .allowSimilar:
+            let permissions: [JSONObject] = switch request.similar {
+            case .rules(let p, _), .acceptEdits(let p): p
+            case nil: []
+            }
+            transport?.send(.allow(requestId: request.id, input: request.input, permissions: permissions))
+        case .answer(let answers):
+            transport?.send(.allow(requestId: request.id, input: request.input.merging(["answers": answers]) { $1 }, permissions: []))
+        case .deny(let message):
+            markDenied(request)
+            transport?.send(.deny(requestId: request.id, message: message))
+        }
+        phase = .thinking
+        set(pending.isEmpty ? .working : .waiting)
+    }
+
+    func perform(_ action: ChatNotice.Action) {
+        switch action {
+        case .retry: if canSend, let lastPrompt { submit(lastPrompt) }
+        case .reopen: if state == .failed { start() }
+        case .login: switchToTerminal()
+        case .openSettings: break // handled by the view
+        }
+    }
+
+    // MARK: Events
+
+    func handle(_ event: ClaudeEvent) {
+        guard !isStopping else { return } // the saved conversation has the rest
+        if case .textDelta(let text) = event {
+            streamedText += text
+            // Redrawing at every token would be wasted work.
+            flushTask = flushTask ?? Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(50))
+                if !Task.isCancelled { self?.flushStreamedText() }
+            }
+            return
+        }
+        flushStreamedText()
+        switch event {
+        case .textDelta: break
+        case .ready(let reported, _):
+            guard state == .starting else { return }
+            reportedMode = reported.map(PermissionMode.init(rawValue:))
+            if let reportedMode, chosenMode == nil { mode = reportedMode }
+            set(.ready)
+            if let chosenMode, let reported, chosenMode.rawValue != reported { transport?.send(.setMode(chosenMode.rawValue)) }
+            refreshContext()
+            flushQueue()
+        case .modeChanged(let raw):
+            let new = PermissionMode(rawValue: raw)
+            reportedMode = new
+            guard new != mode else { return }
+            if mode != nil { chosenMode = new }
+            mode = new
+        case .assistant(let blocks, let failure):
+            if let failure { turnFailure = failure; discardStreamingItem(); return }
+            for b in blocks {
+                switch b {
+                case .text(let text): finishStreaming(with: text)
+                case .toolUse(let toolID, let name, let input):
+                    finishStreaming(with: nil)
+                    items.append(ChatItem(id: toolID, content: .tool(ToolCall(id: toolID, name: name, input: input))))
+                }
+            }
+        case .toolResults(let results):
+            for r in results {
+                updateTool(r.toolUseID) {
+                    let wasRefused = $0.outcome == .denied
+                    $0.finish(r)
+                    if wasInterrupted, !wasRefused, $0.outcome != .succeeded { $0.outcome = .interrupted }
+                }
+            }
+            phase = .thinking
+        case .request(let request):
+            guard !wasInterrupted else { transport?.send(.deny(requestId: request.id, message: "Interrotto dall'utente")); return }
+            pending.append(request)
+            loadDiff(for: request)
+            set(.waiting)
+            onEvent(self, .needsAnswer)
+        case .requestCancelled(let requestID):
+            pending.removeAll { $0.id == requestID }
+            if state == .waiting, pending.isEmpty { set(.working) }
+        case .unsupportedRequest(let requestID):
+            transport?.send(.reject(requestId: requestID))
+        case .answered(let id, let answer):
+            resolve(id, with: answer)
+        case .commands(let list):
+            let terminalOnly = Set(defaults.stringArray(forKey: Self.terminalOnlyKey) ?? [])
+            commands = list.map { var c = $0; c.isTerminalOnly = terminalOnly.contains(c.name); return c }
+        case .terminalOnlyCommands(let names):
+            // Known only from the first turn on: remembered for the next chats.
+            defaults.set(names, forKey: Self.terminalOnlyKey)
+            commands = commands?.map { var c = $0; c.isTerminalOnly = names.contains(c.name); return c }
+        case .account(let new):
+            account = new
+        case .limits(let snapshot):
+            onLimits(snapshot, account)
+        case .phase(let new):
+            if phase != new { phase = new }
+        case .compacted:
+            append(.notice(.compacted))
+            refreshContext()
+        case .controlFailed(let message, let id):
+            if let id, resolve(id, with: nil) { return }
+            if state == .starting { fail("Claude Code non si è avviato correttamente. \(message)", action: .reopen) }
+            else if let refused = chosenMode, let reportedMode, refused != reportedMode {
+                // For example, some models do not have the automatic mode.
+                chosenMode = reportedMode
+                mode = reportedMode
+                append(.notice(ChatNotice(kind: .error, text: "Claude non ha attivato la modalità \"\(refused.label)\": resta \"\(reportedMode.label)\". \(message)")))
+            }
+        case .turnEnded(let isError, let message):
+            endTurn(isError: isError, message: message)
+        }
+    }
+
+    private func endTurn(isError: Bool, message: String?) {
+        settleTurn()
+        let interrupted = wasInterrupted
+        wasInterrupted = false
+        if interrupted {
+            append(.notice(.interrupted))
+        } else if isError {
+            append(.notice(notice(for: message ?? "")))
+        }
+        turnFailure = nil
+        if state != .closed, state != .switching { set(.ready) }
+        if !interrupted { onEvent(self, isError ? .failed : .finished) }
+        refreshContext()
+        flushQueue()
+    }
+
+    private func notice(for message: String) -> ChatNotice {
+        let text = message.isEmpty ? "Claude non ha completato la risposta." : message
+        switch turnFailure {
+        case .authentication:
+            return ChatNotice(kind: .error, text: "Serve l'accesso a Claude. Completalo nel terminale, poi torna alla chat.", action: .login)
+        case .limit:
+            return ChatNotice(kind: .limit, text: text, action: .retry)
+        default:
+            return ChatNotice(kind: .error, text: text, action: .retry)
+        }
+    }
+
+    /// Nothing can be running or waiting for an answer once a turn is over.
+    private func settleTurn() {
+        finishStreaming(with: nil)
+        pending = []
+        for i in items.indices.reversed() {
+            guard case .tool(var t) = items[i].content else {
+                if case .user = items[i].content { break }
+                continue
+            }
+            if t.outcome == .running {
+                t.outcome = wasInterrupted || isStopping ? .interrupted : .failed
+                if t.diff == nil { t.diff = FileDiff.unplaced(tool: t.name, input: t.input) }
+                items[i].content = .tool(t)
+            }
+        }
+    }
+
+    // MARK: Items
+
+    private func append(_ content: ChatItem.Content) {
+        items.append(ChatItem(id: UUID().uuidString, content: content))
+    }
+
+    private var streamingIndex: Int? {
+        guard let i = items.indices.last, case .assistant(_, true) = items[i].content else { return nil }
+        return i
+    }
+
+    func flushStreamedText() {
+        flushTask?.cancel()
+        flushTask = nil
+        guard !streamedText.isEmpty else { return }
+        if let i = streamingIndex, case .assistant(let old, _) = items[i].content {
+            items[i].content = .assistant(text: old + streamedText, isStreaming: true)
+        } else {
+            append(.assistant(text: streamedText, isStreaming: true))
+        }
+        streamedText = ""
+    }
+
+    /// The complete text replaces what was streamed, so nothing appears twice.
+    private func finishStreaming(with text: String?) {
+        if let i = streamingIndex, case .assistant(let partial, _) = items[i].content {
+            items[i].content = .assistant(text: text ?? partial, isStreaming: false)
+        } else if let text {
+            append(.assistant(text: text, isStreaming: false))
+        }
+    }
+
+    private func discardStreamingItem() {
+        if let i = streamingIndex { items.remove(at: i) }
+    }
+
+    private func updateTool(_ toolID: String, _ change: (inout ToolCall) -> Void) {
+        guard let i = items.lastIndex(where: { $0.id == toolID }), case .tool(var t) = items[i].content else { return }
+        change(&t)
+        items[i].content = .tool(t)
+    }
+
+    /// The file is read off the main thread; the request stays usable meanwhile.
+    private func loadDiff(for request: PendingRequest) {
+        guard FileDiff.isFileChange(request.toolName), let i = pending.firstIndex(where: { $0.id == request.id }) else { return }
+        pending[i].isDiffPending = true
+        let tool = request.toolName, input = SendableInput(value: request.input)
+        Task { [weak self] in
+            let diff = await Task.detached(priority: .userInitiated) { FileDiff.proposed(tool: tool, input: input.value) }.value
+            guard let self, let i = pending.firstIndex(where: { $0.id == request.id }) else { return }
+            pending[i].diff = diff
+            pending[i].isDiffPending = false
+        }
+    }
+
+    /// JSON read once and never changed.
+    private struct SendableInput: @unchecked Sendable { let value: JSONObject }
+
+    private func markDenied(_ request: PendingRequest) {
+        guard let item = askedItem(request) else { return }
+        updateTool(item.id) {
+            $0.outcome = .denied
+            if $0.diff == nil { $0.diff = FileDiff.unplaced(tool: $0.name, input: $0.input) }
+        }
+    }
+
+    /// The unfinished call being asked about: the one with the same input, or the most recent of that tool.
+    private func askedItem(_ request: PendingRequest) -> ChatItem? {
+        let candidates = items.reversed().filter {
+            if case .tool(let t) = $0.content { return t.name == request.toolName && t.outcome == .running }
+            return false
+        }
+        return candidates.first {
+            if case .tool(let t) = $0.content { return (t.input as NSDictionary).isEqual(to: request.input) }
+            return false
+        } ?? candidates.first
+    }
+
+    private func set(_ new: ChatState) {
+        guard state != new else { return }
+        state = new
+        lastActive = .now
+        onEvent(self, .changed)
+    }
+
+    // MARK: History
+
+    /// Replaces the conversation with the saved one, starting from its latest messages.
+    func loadHistory() {
+        items = []
+        hasOlderItems = false
+        reader = backend.transcript().flatMap(TranscriptReader.init(url:))
+        loadOlderItems()
+    }
+
+    func loadOlderItems() {
+        guard let reader, !isLoadingHistory else { return }
+        isLoadingHistory = true
+        Task { [weak self] in
+            let page = await Task.detached(priority: .userInitiated) { reader.previousPage() }.value
+            guard let self else { return }
+            isLoadingHistory = false
+            guard self.reader === reader else { loadOlderItems(); return } // the history was reloaded meanwhile
+            items = page.items + items
+            hasOlderItems = page.hasMore
+        }
+    }
+
+    // MARK: Embedded terminal
+
+    /// The same conversation goes on in Claude Code's own interface, never in both at once.
+    func switchToTerminal() {
+        guard surface == .chat, state != .switching, state != .closed else { return }
+        queued = []
+        set(.switching)
+        stop { [weak self] in
+            guard let self, state == .switching else { return }
+            surface = .embeddedTerminal
+            context = nil // it changes there, unseen
+            var ended = false
+            let t = backend.openTerminal(sessionStart, chosenMode,
+                { [weak self] in if let self { objectWillChange.send(); lastActive = .now; onEvent(self, .changed) } },
+                { [weak self] in ended = true; self?.terminalEnded() })
+            // It may fail to start and report it right away.
+            if !ended { terminal = t; set(.ready) }
+        }
+    }
+
+    func switchToChat() {
+        guard let terminal, state != .switching else { return }
+        set(.switching)
+        terminal.terminate()
+    }
+
+    private func terminalEnded() {
+        terminal = nil
+        surface = .chat
+        if state != .closed {
+            loadHistory()
+            set(.suspended)
+        }
+        let actions = onStopped
+        onStopped = []
+        actions.forEach { $0() }
+    }
+}

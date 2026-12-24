@@ -1,0 +1,2 @@
+{"type": "system", "subtype": "hook_started", "hook_name": "SessionStart:startup", "session_id": "00000000-0000-4000-8000-000000000001"}
+{"type": "control_response", "response": {"subtype": "success", "request_id": "init", "response": {"current_permission_mode": "auto", "claude_code_version": "2.1.358", "commands": []}}}

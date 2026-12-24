@@ -1,0 +1,78 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+"Claude Projects" is a native macOS SwiftUI app that finds the projects nested at any depth under one or more chosen root folders, shows their past Claude Code chats, and starts or resumes chats inside the app, in Terminal or in iTerm. It requires Apple Silicon, macOS 26+, and Xcode or the Command Line Tools.
+
+It is a Swift package (`Package.swift`) with one dependency, SwiftTerm, pinned to an exact version. There is no Xcode project or linter.
+
+## Commands
+
+```sh
+swift build     # fastest check, no side effects
+swift test      # only at the end of a feature, see Testing; never runs Claude; one suite: swift test --filter LiveChatTests
+CLAUDE_LIVE_TESTS=1 swift test --filter LiveClaudeTests   # talks to the real Claude: uses the subscription
+
+./scripts/dev.sh        # watch loop: rebuilds and relaunches on every save, until Ctrl+C
+./scripts/build.sh      # release build, installed in /Applications
+./scripts/make_dmg.sh   # creates dist/ClaudeProjects-<version>-arm64.dmg (version comes from Info.plist)
+```
+
+- `build.sh` quits the running app and replaces the installed copy. Use `swift build` or `dev.sh` to verify a change without touching it.
+- `dev.sh` never exits on its own, so run it in the background. It builds a separate app in `.dev/` with bundle ID `local.claudeprojects.dev`, so its settings are separate from the installed app's. It also defines `DEBUG`.
+- `scripts/make_icon.swift` only writes `AppIcon.iconset/`; converting it to `AppIcon.icns` is a separate `iconutil` step. Run it from the repo root.
+- `.github/workflows/release.yml` builds the DMG on pull requests and pushes to `main`; each push to `main` also publishes a release tagged `v<version>-build.<run number>`. Installed apps are offered it only if `CFBundleShortVersionString` in `Info.plist` went up; keep it `X.Y.Z`.
+
+## Architecture
+
+`Sources/App.swift` holds everything except the file browser (`Sources/Files.swift`), the chats inside the app (`Sources/Chat/`), the subscription limits (`Sources/Limits/`) and the updater (`Sources/Updates.swift`).
+
+- **State**: `Store` is a single `@MainActor` `ObservableObject`, created in `ClaudeProjectsApp` and shared through `environmentObject` by the main window, Settings and the menu bar extra. Preferences are persisted with `@AppStorage`; lists of paths (favorites, collapsed folders, root folders) are newline-separated strings. The roots are stored under the key `rootPath`, which used to hold a single path.
+- **Refresh**: there is no file watching. `Store.reload()` rescans the root folders and lists the chat files, without reading them, in a detached task (cancelling the previous one), on launch, whenever the app becomes active, and on ⌘R. `FileBrowser` reloads itself on activation too.
+- **Finding projects**: `ProjectScanner` descends from each root and stops at each folder containing a marker (`CLAUDE.md`, `AGENTS.md`, `README.md`, `.git`, `.claude` or a build manifest; the full list is in `markers`). A root's own markers don't stop it. Every folder above a project, root included, is a `Project` too, with `isContainer` set, so chats can be opened on it for work across projects. A folder with only existing chats is listed, but the search continues inside it. Other folders are not shown, which is why `Store.createProject` writes a `CLAUDE.md`. Keep the definition in `README.md` in sync with `markers`.
+- **Sidebar**: `SidebarNode.tree` rebuilds the levels from each project's `root` and `location`, and `SidebarNode.visible` flattens them into indented rows. Favorites are a flat list above the tree and are left out of it; a favorite container stays in the tree only as a level. With `flatSidebar` there is no tree, and containers without chats are hidden (`showsInFlatLists`, also used by the menu bar).
+- **Reading chats**: `SessionScanner` reads Claude Code's own files at `~/.claude/projects/<encoded-path>/<session-id>.jsonl`, where every character of the project path other than ASCII letters and digits becomes `-`. These files can be huge, so it reads only the last 512 KB for title and last prompt, then falls back to the first 256 KB for the first real user message. Files that yield neither are skipped. Reading every chat takes seconds, so `Store.loadChats()` reads only those of the selected project, when it is selected and after each reload. `Project.chats` holds the listed files (date, count), `Store.sessions` the chats read so far. `chatMeta` remembers in memory what was read until a file's date or size changes. Until a project is opened its count may include files that are not chats, and the menu bar shows its chats by date instead of title.
+- **Launching chats**: every chat action (window, menus, menu bar, new project sheet) goes through `Store.launch`, which asks for the destination the first time (`terminal` preference empty), then calls `openInApp` or `Launcher.open`. The latter builds a shell command and runs it in Terminal or iTerm via AppleScript. Values are quoted for the shell with `shellQuote`, then the whole command for AppleScript with `asQuote`. The user's "Opzioni extra" flags are deliberately appended unquoted there; for chats in the app `ExtraOptions` splits them and rejects those that would break the chat. Resume by id, never with `--continue`: it skips chats started inside the app.
+- **Chats in the app** (`Sources/Chat/`): `ChatManager` owns the open chats, at most one per session id, because Claude Code accepts two processes on the same conversation without complaint. `LiveChat` is the state of one chat and drives either a `claude -p` process with stream-json on stdin and stdout (`ClaudeProcess`) or Claude Code's own interface in SwiftTerm (`ClaudeTerminal`), never both: it waits for one to exit before starting the other. Only `ClaudeProtocol.swift` knows the message format, which is partly undocumented; see `specs/001-in-app-chat/contracts/claude-stream.md`. `ChatBackend` is what the tests replace. Idle hidden chats lose their process after 30 minutes and get it back with the next message (`idleMinutes` in the defaults of a debug build shortens it).
+- **Diffs**: `FileDiff` computes the proposed change from the file on disk before consent, and reads the applied one from the patch Claude Code attaches to the result, also in saved chats. It never uses git. Above 5,000 lines it aligns on unique lines instead of a full comparison.
+- **Composer**: `Composer` shares ↑/↓, Enter, Tab and Esc between the "/" list (`SlashCommands`) and the sent messages (`PromptHistory`); arrows move the cursor unless it is on the first or last visible row. The command list comes from Claude Code for each chat, never hardcode it.
+- **Attachments**: a file is linked, not uploaded: `MessageAttachments` appends `@"/path"` references to the message text and splits them off again wherever a message or title is shown, so saved chats need no extra data. Only pasted images are copied, to `Application Support/<bundle id>/Allegati`, and never deleted.
+- **Limits**: `LimitStore` takes readings from running chats and from `get_usage`, sent to a ready chat or to a short `claude` process in an empty folder, only in the foreground and at most every 5 minutes (longer after a refusal). `Forecast` is pure calculation. `get_usage` and `get_context_usage` are undocumented: see `specs/002-chat-parity/contracts/claude-stream.md`.
+- **Trust**: `claude -p` skips Claude Code's folder trust question, so the app asks it itself (`FolderTrust`). It reads `~/.claude.json` but never writes it.
+- **Finding `claude`**: `ClaudeLocator` runs the login shell once to get the user's `PATH` and environment, for chats in the app. `Launcher.claudeBinary`, for external terminals, checks a fixed list of paths before falling back to `claude`.
+- **File browser**: `FileNode` loads and caches children the first time a folder is expanded, so mutations must be followed by `reload()`, which rebuilds the tree. Disk operations live in `FileOps`, which picks a free name instead of overwriting on copy and move, and deletes to the Trash.
+- **Updates**: `Updater` checks the latest GitHub release at launch and every 15 minutes, without authentication, so it finds nothing while the repository is private. Installing downloads the `-arm64.dmg` asset, then runs a temporary copy of the bundled `scripts/update-mac.sh`, which waits for the app to quit, swaps the bundle and reopens it. Debug builds only open the releases page. The system is ported from `mtg-proxy-builder`.
+
+## Testing
+
+Tests exist to catch regressions, not to drive the implementation. These rules override the test-first and per-phase validation steps of the `speckit-*` skills and templates, and any task in a `tasks.md` that asks for them.
+
+**What to test**
+
+- One test checks one behavior, and its name states the rule it protects. Several `#expect` are fine if they describe the same rule.
+- Write a test only if you can name a plausible bug it would catch. Good candidates break silently: protocol, state transitions, concurrency, saved data, quoting, the user's files.
+- Check each rule once, at the lowest level where it exists. A test at a higher level does not check it again.
+- Do not test SwiftUI layout, fixed texts, constants or system functions.
+- Before adding a test, look for one that already covers the rule and update that instead.
+- A fixed bug gets a test only if no existing test should have caught it.
+
+**When to run them**
+
+- During the implementation, check only that the code compiles (`swift build`). Exception: a single targeted test (`swift test --filter <name>`) for logic that is hard to verify by reading, such as parsers or concurrency.
+- Write the other tests and run the full suite once at the end of the whole feature, not after each task, phase or user story.
+- If something fails, fix it and rerun only the failed tests, then run the full suite one last time.
+- Fix or remove an unstable test; never rerun it until it passes.
+- `LiveClaudeTests` uses the user's Claude subscription: run it only when the user asks.
+- CI runs `swift test` on every pull request and push to `main`.
+
+## Conventions
+
+- UI text, README, script output and specs are in Italian. UI strings are hardcoded, with no localization files.
+- Never invent or draw icons. Use SF Symbols, or existing human-made icons found online.
+- Contributions go through a branch and a pull request.
+
+## Specs
+
+Features are specified with Spec Kit (`speckit-*` skills in `.claude/skills/`). `.specify/feature.json` points to the active feature directory under `specs/`. `specs/001-in-app-chat` covers chatting with Claude inside the app instead of in an external terminal; read its `spec.md` before changing how chats are launched or listed. `specs/002-chat-parity` covers diffs, limits, context, code colours, the "/" list and message recall; dictation is postponed (Claude Code refuses it to other apps) and remote control is not built yet. `.specify/memory/constitution.md` is still the unfilled template, so it defines no project rules yet.

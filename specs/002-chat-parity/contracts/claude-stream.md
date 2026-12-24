@@ -1,0 +1,70 @@
+# Contract: app ↔ Claude Code (aggiunte)
+
+Completa [claude-stream.md di 001](../../001-in-app-chat/contracts/claude-stream.md). Osservato con la versione 2.1.358, salvo dove indicato. Queste richieste non sono documentate ufficialmente: ognuna può mancare e nessun errore deve interrompere la chat.
+
+## Avvio
+
+Alle opzioni della chat si aggiunge `--replay-user-messages`: Claude Code ripete i messaggi ricevuti, con lo stesso `uuid` e `isReplay: true`. Serve a riconoscere i messaggi arrivati da un altro dispositivo.
+
+## Dall'app a Claude
+
+Tutte `control_request`, abbinate alla risposta per `request_id`.
+
+| Scopo | `request` | Risposta |
+|-------|-----------|----------|
+| Limiti | `{"subtype":"get_usage","skip_behaviors":true}` | `subscription_type`, `rate_limits_available`, `rate_limits` (anche `null`) |
+| Contesto | `{"subtype":"get_context_usage","detail":"summary"}` | `totalTokens`, `maxTokens`, `autoWindowAhead`, `model`. La capienza è il minore tra `maxTokens` e `autoWindowAhead`; `percentage` non va usata, perché ignora il secondo |
+| Attiva controllo remoto | `{"subtype":"remote_control","enabled":true,"name":"<titolo>"}` | `session_url`, `bridge_epoch` |
+| Disattiva | `{"subtype":"remote_control","enabled":false}` | esito |
+
+I messaggi dell'utente portano un `uuid` scelto dall'app. Un comando "/" si invia come messaggio normale, compreso `/compact`.
+
+## Da Claude all'app
+
+| Messaggio | Uso |
+|-----------|-----|
+| risposta a `initialize`: `commands` | elenco "/": `name`, `description`, `argumentHint`, `aliases`, `source`, `builtin` |
+| risposta a `initialize`: `account`, `remote_control_available` | account delle letture; disponibilità del controllo remoto |
+| `system` / `commands_changed` | sostituisce l'elenco "/" |
+| `system` / `init`: `terminal_slash_commands` | comandi solo da terminale; arriva dal primo turno |
+| `system` / `status`: `status` | `requesting`, `compacting` o `null` |
+| `system` / `compact_boundary` | conversazione compattata |
+| `system` / `bridge_state` | controllo remoto: `state` (`ready`, `connected`, `failed`, `policy_disabled`), `bridge_epoch` |
+| `stream_event` / `content_block_start` | fase: `content_block.type` è `thinking`, `text` o `tool_use` |
+| `rate_limit_event` | `rate_limit_info.unifiedWindows.five_hour` e `.seven_day`: `utilization` da 0 a 1, `resetsAt` in secondi |
+| `user` con `tool_use_result` | esito strutturato di un'azione, vedi sotto |
+| `user` con `isReplay` | messaggio ripetuto; se l'`uuid` non è dell'app, viene da un altro dispositivo |
+| `assistant` con `model: "<synthetic>"` | testo prodotto da Claude Code, come l'esito di un comando "/" |
+| `control_cancel_request` | richiesta già risolta altrove |
+
+In `rate_limits` di `get_usage` le percentuali vanno invece da 0 a 100 (`utilization`) e gli orari sono in formato ISO 8601 (`resets_at`), nelle finestre `five_hour` e `seven_day`. Formato osservato in una risposta reale.
+
+### Modifiche ai file
+
+Un'azione rifiutata non è un errore: nel flusso lo dice `tool_result_meta[].non_execution_kind`, nella cronologia salvata `toolDenialKind`. Valgono come rifiuto `user-rejected`, `permission-rule`, `automode-blocked` e `automode-unavailable`; non `interrupted` e `cancelled`.
+
+`tool_use_result` nel flusso, `toolUseResult` nella cronologia salvata:
+
+| Campo | Significato |
+|-------|-------------|
+| `type` | `create` o `update` per `Write`; assente per `Edit` |
+| `filePath` | percorso |
+| `structuredPatch` | elenco di `{oldStart, oldLines, newStart, newLines, lines}`; ogni riga inizia con spazio, `+` o `-` |
+| `content` | testo del file, per `create`, dove `structuredPatch` è vuoto |
+
+`originalFile` può essere molto grande e non va conservato.
+
+## Lettura dei limiti senza chat
+
+```text
+claude -p --safe-mode --no-session-persistence
+       --input-format stream-json --output-format stream-json --verbose
+```
+
+L'app invia `initialize` e `get_usage`, legge la risposta e chiude stdin. Nessun messaggio, quindi nessun consumo. Cartella di lavoro: una cartella vuota dell'app, mai un progetto. Tempo massimo: 20 secondi.
+
+Se il servizio risponde "troppe richieste", `rate_limits` è `null` e Claude Code non riprova per 5 minuti. L'app conserva l'ultima lettura e allunga l'attesa: 5, 10, 20, 40, poi 60 minuti.
+
+## Non disponibile
+
+`{"subtype":"dictate"}` riceve `unsupported_request`. Claude Code la offre solo quando è avviato dalla propria estensione per VS Code. L'app non deve dichiararsi un'altra applicazione per ottenerla.

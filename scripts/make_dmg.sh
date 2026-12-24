@@ -1,14 +1,19 @@
 #!/bin/zsh
-# Crea dist/ClaudeProjects-<versione>.dmg per Mac con chip Apple (M1, M2, M3…)
+# Crea dist/ClaudeProjects-<versione>-arm64.dmg per Mac con chip Apple (M1, M2, M3…)
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Info.plist)
 TMP=$(mktemp -d)
 APP="$TMP/Claude Projects.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -parse-as-library -target arm64-apple-macos26.0 Sources/*.swift -o "$APP/Contents/MacOS/ClaudeProjects"
+swift build -c release --arch arm64 --product ClaudeProjects
+BUILD=$(swift build -c release --arch arm64 --show-bin-path)
+cp "$BUILD/ClaudeProjects" "$APP/Contents/MacOS/"
+cp .build/checkouts/SwiftTerm/LICENSE "$APP/Contents/Resources/SwiftTerm-LICENSE.txt"
 cp Info.plist "$APP/Contents/Info.plist"
 cp AppIcon.icns "$APP/Contents/Resources/"
+mkdir -p "$APP/Contents/Resources/scripts"
+cp scripts/update-mac.sh "$APP/Contents/Resources/scripts/"
 codesign --force --deep --sign - "$APP"
 
 # contenuto del DMG: app + collegamento ad Applicazioni + istruzioni
@@ -36,7 +41,7 @@ Requisiti:
 TXT
 
 mkdir -p dist
-rm -f "dist/ClaudeProjects-$VERSION.dmg"
-hdiutil create -volname "Claude Projects" -srcfolder "$STAGE" -ov -format UDZO "dist/ClaudeProjects-$VERSION.dmg" >/dev/null
+rm -f "dist/ClaudeProjects-$VERSION-arm64.dmg"
+hdiutil create -volname "Claude Projects" -srcfolder "$STAGE" -ov -format UDZO "dist/ClaudeProjects-$VERSION-arm64.dmg" >/dev/null
 rm -rf "$TMP"
-echo "Creato dist/ClaudeProjects-$VERSION.dmg"
+echo "Creato dist/ClaudeProjects-$VERSION-arm64.dmg"
