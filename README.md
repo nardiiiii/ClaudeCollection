@@ -1,4 +1,4 @@
-# Claude Projects
+# ClaudeCollection
 
 App per macOS che raccoglie tutti i tuoi progetti di [Claude Code](https://claude.com/claude-code) in un'unica finestra.
 
@@ -28,8 +28,8 @@ App per macOS che raccoglie tutti i tuoi progetti di [Claude Code](https://claud
 
 ```sh
 ./scripts/dev.sh          # sviluppo: ricompila e riavvia l'app a ogni salvataggio
-./scripts/build.sh        # compila e installa in /Applications/Claude Projects.app
-./scripts/make_dmg.sh     # crea dist/ClaudeProjects-<versione>-arm64.dmg da condividere
+./scripts/build.sh        # compila e installa in /Applications/ClaudeCollection.app
+./scripts/make_dmg.sh     # crea dist/ClaudeCollection-<versione>-arm64.dmg da condividere
 ```
 
 ```sh

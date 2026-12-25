@@ -1,5 +1,5 @@
 import Testing
-@testable import ClaudeProjects
+@testable import ClaudeCollection
 
 @Suite struct SessionScannerTests {
     @Test func encodesEveryNonAlphanumericCharacter() {

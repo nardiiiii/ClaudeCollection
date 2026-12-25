@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ClaudeProjects
+@testable import ClaudeCollection
 
 @MainActor
 @Suite struct LiveChatTests {

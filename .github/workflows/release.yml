@@ -40,7 +40,7 @@ jobs:
         run: |
           version="$(python3 -c "import plistlib; print(plistlib.load(open('Info.plist', 'rb'))['CFBundleShortVersionString'])")"
           tag="v${version}-build.${GITHUB_RUN_NUMBER}"
-          installer="installers/macos-arm64/ClaudeProjects-${version}-arm64.dmg"
+          installer="installers/macos-arm64/ClaudeCollection-${version}-arm64.dmg"
           test -s "$installer"
 
           git push origin "${GITHUB_SHA}:refs/tags/${tag}"
@@ -51,5 +51,5 @@ jobs:
             fi
           else
             gh release create "$tag" "$installer" --verify-tag --generate-notes \
-              --title "Claude Projects ${version} · build ${GITHUB_RUN_NUMBER}"
+              --title "ClaudeCollection ${version} · build ${GITHUB_RUN_NUMBER}"
           fi

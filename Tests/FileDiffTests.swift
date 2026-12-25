@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ClaudeProjects
+@testable import ClaudeCollection
 
 @Suite struct FileDiffTests {
     private func file(_ text: String, named name: String = "f.txt") -> String {

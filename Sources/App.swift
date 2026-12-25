@@ -1124,7 +1124,7 @@ struct WelcomeView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         ContentUnavailableView {
-            Label("Benvenuto in Claude Projects", systemImage: "folder.badge.plus")
+            Label("Benvenuto in ClaudeCollection", systemImage: "folder.badge.plus")
         } description: {
             Text("Scegli una o più cartelle che contengono i tuoi progetti.\nVerranno cercati anche nelle sottocartelle.")
         } actions: {
@@ -1221,13 +1221,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct ClaudeProjectsApp: App {
+struct ClaudeCollectionApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = Store()
     @StateObject private var updater = Updater()
 
     var body: some Scene {
-        Window("Claude Projects", id: "main") {
+        Window("ClaudeCollection", id: "main") {
             ContentView()
                 .overlay(alignment: .topTrailing) { UpdateNotice().padding(16) }
                 .environmentObject(store)
@@ -1285,7 +1285,7 @@ struct ClaudeProjectsApp: App {
 
         Settings { SettingsView().environmentObject(store) }
 
-        MenuBarExtra("Claude Projects", systemImage: "terminal") {
+        MenuBarExtra("ClaudeCollection", systemImage: "terminal") {
             MenuBarContent().environmentObject(store)
         }
     }
@@ -1327,7 +1327,7 @@ struct MenuBarContent: View {
             }
         }
         Divider()
-        Button("Apri Claude Projects") {
+        Button("Apri ClaudeCollection") {
             openWindow(id: "main")
             NSApp.activate()
         }

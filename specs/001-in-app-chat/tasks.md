@@ -23,7 +23,7 @@ description: "Task list per la chat con Claude dentro l'app"
 
 **Purpose**: passare a Swift Package Manager senza cambiare il comportamento dell'app
 
-- [X] T001 Creare `Package.swift`: eseguibile `ClaudeProjects` con `path: "Sources"`, target di test `ClaudeProjectsTests` con `path: "Tests"` e `Fixtures` come risorsa, macOS 26, modalità linguaggio Swift 5, nessuna dipendenza esterna (R7)
+- [X] T001 Creare `Package.swift`: eseguibile `ClaudeCollection` con `path: "Sources"`, target di test `ClaudeCollectionTests` con `path: "Tests"` e `Fixtures` come risorsa, macOS 26, modalità linguaggio Swift 5, nessuna dipendenza esterna (R7)
 - [X] T002 Creare `Tests/SessionScannerTests.swift` con test per `SessionScanner.encode` e `Launcher.shellQuote`, e verificare che `swift test` passi
 - [X] T003 [P] Aggiornare `scripts/build.sh` perché componga l'app dall'eseguibile di `swift build -c release`
 - [X] T004 [P] Aggiornare `scripts/make_dmg.sh` allo stesso modo

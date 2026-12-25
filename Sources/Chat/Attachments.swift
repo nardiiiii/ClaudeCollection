@@ -66,7 +66,7 @@ enum AttachmentSource {
     /// Never deleted: the saved chat keeps pointing to it.
     private static func save(_ png: Data) throws -> URL {
         let folder = URL.applicationSupportDirectory
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "ClaudeProjects").appendingPathComponent("Allegati")
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "ClaudeCollection").appendingPathComponent("Allegati")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("Immagine \(UUID().uuidString.prefix(8)).png")
         try png.write(to: url, options: .withoutOverwriting)

@@ -88,7 +88,7 @@ final class LimitStore: ObservableObject {
     static var defaultFileURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return support
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "ClaudeProjects", isDirectory: true)
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "ClaudeCollection", isDirectory: true)
             .appendingPathComponent("limits.json")
     }
 

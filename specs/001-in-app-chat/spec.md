@@ -20,7 +20,7 @@
 
 ## User Scenarios & Testing *(mandatory)*
 
-Oggi ogni azione di chat (nuova, continua, riprendi) apre una finestra esterna di Terminale o iTerm. Con questa funzione la conversazione si svolge nella finestra di Claude Projects, accanto alla lista dei progetti.
+Oggi ogni azione di chat (nuova, continua, riprendi) apre una finestra esterna di Terminale o iTerm. Con questa funzione la conversazione si svolge nella finestra di ClaudeCollection, accanto alla lista dei progetti.
 
 ### User Story 1 - Nuova chat nell'app (Priority: P1)
 

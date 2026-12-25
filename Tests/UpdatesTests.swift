@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ClaudeProjects
+@testable import ClaudeCollection
 
 @Suite struct ReleasesTests {
     private func release(_ assets: [(name: String, url: String, size: Int)]) throws -> Releases.Release {
@@ -21,7 +21,7 @@ import Testing
 
     @Test func picksTheAppleSiliconDMGFromTheOfficialRepositoryOnly() throws {
         let base = "\(Releases.page.absoluteString)/download/v1.0.1-build.2/"
-        let name = "ClaudeProjects-1.0.1-arm64.dmg"
+        let name = "ClaudeCollection-1.0.1-arm64.dmg"
         #expect(try release([("altro.txt", base + "altro.txt", 5), (name, base + name, 7)]).dmg?.size == 7)
         #expect(try release([(name, base.uppercased().replacingOccurrences(of: "HTTPS", with: "https") + name, 7)]).dmg != nil)
         #expect(try release([(name, "https://evil.example/\(name)", 7)]).dmg == nil)

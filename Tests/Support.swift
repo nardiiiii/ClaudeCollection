@@ -1,5 +1,5 @@
 import Foundation
-@testable import ClaudeProjects
+@testable import ClaudeCollection
 
 func fixtureLines(_ name: String) throws -> [Data] {
     let url = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/\(name).jsonl")
