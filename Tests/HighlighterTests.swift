@@ -1,6 +1,6 @@
 import SwiftUI
 import Testing
-@testable import ClaudeProjects
+@testable import ClaudeCollection
 
 @Suite struct HighlighterTests {
     private func tokenTexts(_ code: String, _ language: CodeLanguage) -> [String] {

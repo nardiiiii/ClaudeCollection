@@ -240,7 +240,7 @@ private final class LimitProbe {
         do {
             // An empty folder of the app: never a project, whose files could run code.
             let folder = URL.applicationSupportDirectory
-                .appendingPathComponent(Bundle.main.bundleIdentifier ?? "ClaudeProjects").appendingPathComponent("limits")
+                .appendingPathComponent(Bundle.main.bundleIdentifier ?? "ClaudeCollection").appendingPathComponent("limits")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let p = try ClaudeProcess(installation: installation, arguments: ClaudeProtocol.limitArguments, directory: folder.path,
                                       onEvents: { $0.forEach(self.handle) }, onExit: { _ in self.finish(.unavailable) })

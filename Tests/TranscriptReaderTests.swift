@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ClaudeProjects
+@testable import ClaudeCollection
 
 @Suite struct TranscriptReaderTests {
     private func write(_ lines: [String]) throws -> URL {

@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import Testing
-@testable import ClaudeProjects
+@testable import ClaudeCollection
 
 /// Talks to the installed Claude Code, so it uses the subscription. Off unless asked:
 /// CLAUDE_LIVE_TESTS=1 swift test --filter LiveClaudeTests

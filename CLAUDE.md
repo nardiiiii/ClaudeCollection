@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-"Claude Projects" is a native macOS SwiftUI app that finds the projects nested at any depth under one or more chosen root folders, shows their past Claude Code chats, and starts or resumes chats inside the app, in Terminal or in iTerm. It requires Apple Silicon, macOS 26+, and Xcode or the Command Line Tools.
+"ClaudeCollection" is a native macOS SwiftUI app that finds the projects nested at any depth under one or more chosen root folders, shows their past Claude Code chats, and starts or resumes chats inside the app, in Terminal or in iTerm. It requires Apple Silicon, macOS 26+, and Xcode or the Command Line Tools.
 
 It is a Swift package (`Package.swift`) with one dependency, SwiftTerm, pinned to an exact version. There is no Xcode project or linter.
 
@@ -17,7 +17,7 @@ CLAUDE_LIVE_TESTS=1 swift test --filter LiveClaudeTests   # talks to the real Cl
 
 ./scripts/dev.sh        # watch loop: rebuilds and relaunches on every save, until Ctrl+C
 ./scripts/build.sh      # release build, installed in /Applications
-./scripts/make_dmg.sh   # creates dist/ClaudeProjects-<version>-arm64.dmg (version comes from Info.plist)
+./scripts/make_dmg.sh   # creates dist/ClaudeCollection-<version>-arm64.dmg (version comes from Info.plist)
 ```
 
 - `build.sh` quits the running app and replaces the installed copy. Use `swift build` or `dev.sh` to verify a change without touching it.
@@ -29,7 +29,7 @@ CLAUDE_LIVE_TESTS=1 swift test --filter LiveClaudeTests   # talks to the real Cl
 
 `Sources/App.swift` holds everything except the file browser (`Sources/Files.swift`), the chats inside the app (`Sources/Chat/`), the subscription limits (`Sources/Limits/`) and the updater (`Sources/Updates.swift`).
 
-- **State**: `Store` is a single `@MainActor` `ObservableObject`, created in `ClaudeProjectsApp` and shared through `environmentObject` by the main window, Settings and the menu bar extra. Preferences are persisted with `@AppStorage`; lists of paths (favorites, collapsed folders, root folders) are newline-separated strings. The roots are stored under the key `rootPath`, which used to hold a single path.
+- **State**: `Store` is a single `@MainActor` `ObservableObject`, created in `ClaudeCollectionApp` and shared through `environmentObject` by the main window, Settings and the menu bar extra. Preferences are persisted with `@AppStorage`; lists of paths (favorites, collapsed folders, root folders) are newline-separated strings. The roots are stored under the key `rootPath`, which used to hold a single path.
 - **Refresh**: there is no file watching. `Store.reload()` rescans the root folders and lists the chat files, without reading them, in a detached task (cancelling the previous one), on launch, whenever the app becomes active, and on ⌘R. `FileBrowser` reloads itself on activation too.
 - **Finding projects**: `ProjectScanner` descends from each root and stops at each folder containing a marker (`CLAUDE.md`, `AGENTS.md`, `README.md`, `.git`, `.claude` or a build manifest; the full list is in `markers`). A root's own markers don't stop it. Every folder above a project, root included, is a `Project` too, with `isContainer` set, so chats can be opened on it for work across projects. A folder with only existing chats is listed, but the search continues inside it. Other folders are not shown, which is why `Store.createProject` writes a `CLAUDE.md`. Keep the definition in `README.md` in sync with `markers`.
 - **Sidebar**: `SidebarNode.tree` rebuilds the levels from each project's `root` and `location`, and `SidebarNode.visible` flattens them into indented rows. Favorites are a flat list above the tree and are left out of it; a favorite container stays in the tree only as a level. With `flatSidebar` there is no tree, and containers without chats are hidden (`showsInFlatLists`, also used by the menu bar).

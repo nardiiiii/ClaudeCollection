@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ClaudeProjects
+@testable import ClaudeCollection
 
 @Suite struct ClaudeProtocolTests {
     private func describe(_ e: ClaudeEvent) -> String {
@@ -64,8 +64,8 @@ import Testing
         }
         #expect(decode(#""subtype":"task_started","tool_use_id":"t","is_backgrounded":true"#) == ["agent:k:t:started"])
         #expect(decode(#""subtype":"task_progress","tool_use_id":"t","usage":{"tool_uses":3}"#) == ["agent:k:t:progress(actions: 3)"])
-        #expect(decode(#""subtype":"task_notification","tool_use_id":"t","status":"failed""#) == ["agent:k:t:ended(ClaudeProjects.ToolCall.Outcome.failed)"])
-        #expect(decode(#""subtype":"task_updated","patch":{"status":"killed"}"#) == ["agent:k:-:ended(ClaudeProjects.ToolCall.Outcome.interrupted)"])
+        #expect(decode(#""subtype":"task_notification","tool_use_id":"t","status":"failed""#) == ["agent:k:t:ended(ClaudeCollection.ToolCall.Outcome.failed)"])
+        #expect(decode(#""subtype":"task_updated","patch":{"status":"killed"}"#) == ["agent:k:-:ended(ClaudeCollection.ToolCall.Outcome.interrupted)"])
         #expect(decode(#""subtype":"task_updated","patch":{"is_backgrounded":true}"#) == [])
     }
 

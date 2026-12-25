@@ -86,7 +86,7 @@ struct InstallationCache {
     let url: URL
 
     static let standard = InstallationCache(url: URL.applicationSupportDirectory
-        .appendingPathComponent(Bundle.main.bundleIdentifier ?? "ClaudeProjects").appendingPathComponent("shell-environment.json"))
+        .appendingPathComponent(Bundle.main.bundleIdentifier ?? "ClaudeCollection").appendingPathComponent("shell-environment.json"))
 
     /// Nil if Claude is no longer where it was.
     func load(current: [String: String] = ProcessInfo.processInfo.environment) -> ClaudeInstallation? {
