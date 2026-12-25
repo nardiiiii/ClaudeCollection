@@ -69,15 +69,16 @@ import Testing
         #expect(all(url, minimum: 80, chunk: 1000) == ["azione:Write:\(outcome)", "claude:ok"])
     }
 
-    @Test(arguments: [("completed", ToolCall.Outcome.succeeded), ("killed", .interrupted), (nil, .interrupted)] as [(String?, ToolCall.Outcome)])
-    func backgroundAgentsShowHowTheyEnded(status: String?, outcome: ToolCall.Outcome) throws {
+    @Test(arguments: [("completed", ToolCall.Outcome.succeeded), ("killed", .interrupted), (nil, .interrupted)] as [(String?, ToolCall.Outcome)],
+          [("Agent", #"{"status":"async_launched"}"#), ("Bash", #"{"backgroundTaskId":"k"}"#)])
+    func backgroundTasksShowHowTheyEnded(end: (status: String?, outcome: ToolCall.Outcome), action: (name: String, result: String)) throws {
         let url = try write([
-            #"{"type":"assistant","uuid":"a","message":{"content":[{"type":"tool_use","id":"t1","name":"Agent","input":{}}]}}"#,
-            #"{"type":"user","uuid":"b","toolUseResult":{"status":"async_launched"},"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}"#,
-        ] + (status.map { [#"{"type":"queue-operation","operation":"enqueue","content":"<task-notification>\n<tool-use-id>t1</tool-use-id>\n<status>\#($0)</status>"}"#] } ?? []))
+            #"{"type":"assistant","uuid":"a","message":{"content":[{"type":"tool_use","id":"t1","name":"\#(action.name)","input":{}}]}}"#,
+            #"{"type":"user","uuid":"b","toolUseResult":\#(action.result),"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}"#,
+        ] + (end.status.map { [#"{"type":"queue-operation","operation":"enqueue","content":"<task-notification>\n<tool-use-id>t1</tool-use-id>\n<status>\#($0)</status>"}"#] } ?? []))
         let items = try #require(TranscriptReader(url: url)).previousPage().items
         guard case .tool(let call)? = items.first?.content else { Issue.record("no action"); return }
-        #expect(call.shownOutcome == outcome)
+        #expect(call.shownOutcome == end.outcome)
     }
 
     @Test func findsAndReadsTheConversationOfAnAgent() throws {

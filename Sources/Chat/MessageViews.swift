@@ -335,7 +335,7 @@ struct ToolCallView: View {
 
     private var outcomeLabel: String {
         switch call.shownOutcome {
-        case .running: "in corso"
+        case .running: call.isBackgroundShell ? "in background" : "in corso"
         case .succeeded: "riuscita"
         case .failed: "non riuscita"
         case .denied: "rifiutata"
@@ -344,14 +344,16 @@ struct ToolCallView: View {
     }
 
     @ViewBuilder private var outcome: some View {
-        switch call.shownOutcome {
-        case .running: ProgressView().controlSize(.small)
-        case .succeeded:
-            if call.details.isInBackground { Text("In background").font(.caption).foregroundStyle(.secondary) }
-            else { Image(systemName: "checkmark").foregroundStyle(.green) }
-        case .failed: Text("Non riuscita").font(.caption).foregroundStyle(.red)
-        case .denied: Text("Rifiutata").font(.caption).foregroundStyle(.secondary)
-        case .interrupted: Text("Interrotta").font(.caption).foregroundStyle(.secondary)
+        if call.isBackgroundShell, call.shownOutcome == .running {
+            Text("In background").font(.caption).foregroundStyle(.secondary)
+        } else {
+            switch call.shownOutcome {
+            case .running: ProgressView().controlSize(.small)
+            case .succeeded: Image(systemName: "checkmark").foregroundStyle(.green)
+            case .failed: Text("Non riuscita").font(.caption).foregroundStyle(.red)
+            case .denied: Text("Rifiutata").font(.caption).foregroundStyle(.secondary)
+            case .interrupted: Text("Interrotta").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }

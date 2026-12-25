@@ -1137,6 +1137,7 @@ struct WelcomeView: View {
 
 struct SettingsView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var updater: Updater
     @AppStorage(ChatListStyle.key) private var listStyle: ChatListStyle = .popover
     @AppStorage(Notifier.enabledKey) private var notifies = true
     @State private var notificationsDenied = false
@@ -1190,6 +1191,12 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            Section("Aggiornamenti") {
+                LabeledContent("Versione \(Updater.installedVersion)") {
+                    Button("Cerca aggiornamenti…") { updater.checkNow() }
+                        .disabled(updater.isChecking || updater.state == .installing)
+                }
+            }
         }
         .task {
             binary = await store.chats.installation()?.binary
@@ -1239,6 +1246,10 @@ struct ClaudeCollectionApp: App {
         .defaultSize(width: 1040, height: 680)
         .commands {
             SidebarCommands()
+            CommandGroup(after: .appInfo) {
+                Button("Cerca aggiornamenti…") { updater.checkNow() }
+                    .disabled(updater.isChecking || updater.state == .installing)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Nuova chat") { store.selected.map(store.newChat) }
                     .keyboardShortcut("n")
@@ -1284,7 +1295,7 @@ struct ClaudeCollectionApp: App {
             }
         }
 
-        Settings { SettingsView().environmentObject(store) }
+        Settings { SettingsView().environmentObject(store).environmentObject(updater) }
 
         MenuBarExtra("ClaudeCollection", systemImage: "terminal") {
             MenuBarContent().environmentObject(store)

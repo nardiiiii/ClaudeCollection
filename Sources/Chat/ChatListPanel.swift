@@ -169,8 +169,8 @@ struct ActivityIndicator: View {
         switch activity {
         case .working:
             ProgressView().controlSize(.small)
-                .help("Claude sta lavorando")
-                .accessibilityLabel("Claude sta lavorando")
+                .help("Al lavoro")
+                .accessibilityLabel("Al lavoro")
         case .waiting:
             Image(systemName: "questionmark.bubble.fill")
                 .foregroundStyle(.orange)

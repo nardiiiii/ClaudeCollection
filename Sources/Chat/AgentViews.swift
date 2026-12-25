@@ -1,14 +1,16 @@
 import SwiftUI
 
-/// The agents at work and those just finished, above the text field. A click shows what each one is doing.
+/// The agents and the commands in the background, at work or just finished, above the text field. A click shows what each one is doing.
 struct AgentStrip: View {
-    let agents: [ToolCall]
+    let calls: [ToolCall]
 
     var body: some View {
-        if !agents.isEmpty {
+        if !calls.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
-                    ForEach(agents, id: \.id) { AgentChip(call: $0) }
+                    ForEach(calls, id: \.id) { call in
+                        if call.isAgent { AgentChip(call: call) } else { ShellChip(call: call) }
+                    }
                 }
                 .padding(.vertical, 4)
             }
@@ -28,16 +30,9 @@ private struct AgentChip: View {
         Button { isOpen.toggle() } label: {
             HStack(spacing: 6) {
                 AgentSymbol(outcome: call.shownOutcome)
-                Text(call.agentTitle.count > 36 ? call.agentTitle.prefix(35) + "…" : call.agentTitle)
-                    .lineLimit(1)
+                Text(chipTitle(call.agentTitle)).lineLimit(1)
             }
-            .font(.callout)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            // The same look as the box below.
-            .background(.background.secondary, in: Capsule())
-            .overlay(Capsule().strokeBorder(isOpen ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator)))
-            .contentShape(Capsule())
+            .chipAppearance(isOpen: isOpen)
         }
         .buttonStyle(.plain)
         .help("\(call.agentTitle): \(call.agentStatus)")
@@ -46,7 +41,46 @@ private struct AgentChip: View {
     }
 }
 
-private struct AgentSymbol: View {
+private struct ShellChip: View {
+    let call: ToolCall
+    @State private var isOpen = false
+
+    var body: some View {
+        Button { isOpen.toggle() } label: {
+            HStack(spacing: 6) {
+                AgentSymbol(outcome: call.shownOutcome)
+                Image(systemName: "terminal").foregroundStyle(.secondary)
+                Text(chipTitle(call.shellTitle)).lineLimit(1)
+            }
+            .chipAppearance(isOpen: isOpen)
+        }
+        .buttonStyle(.plain)
+        .help("\(call.shellTitle): \(call.shellStatus)")
+        .accessibilityLabel("Comando \(call.shellTitle), \(call.shellStatus)")
+        .popover(isPresented: $isOpen, arrowEdge: .top) { ShellDetail(call: call) }
+    }
+}
+
+/// The look shared by the chips above the text field: a capsule that is outlined while its popover is open.
+extension View {
+    func chipAppearance(isOpen: Bool) -> some View {
+        self
+            .font(.callout)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            // The same look as the box below.
+            .background(.background.secondary, in: Capsule())
+            .overlay(Capsule().strokeBorder(isOpen ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator)))
+            .contentShape(Capsule())
+    }
+}
+
+/// Long titles are cut in the chips, the full text is in the popover.
+func chipTitle(_ title: String) -> String {
+    title.count > 36 ? String(title.prefix(35)) + "…" : title
+}
+
+struct AgentSymbol: View {
     let outcome: ToolCall.Outcome
 
     var body: some View {

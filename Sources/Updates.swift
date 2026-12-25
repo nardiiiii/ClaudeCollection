@@ -31,15 +31,34 @@ enum Releases {
         }
     }
 
-    /// Nil on any failure: a failed check should never disturb the user.
-    static func latest() async -> Release? {
+    enum CheckError: Error {
+        case unreachable
+        /// GitHub also answers this for a private repository, since requests carry no credentials.
+        case notFound
+        case refused(Int)
+        case unreadable
+
+        var explanation: String {
+            switch self {
+            case .unreachable: "GitHub non risponde. Controlla la connessione e riprova."
+            case .notFound: "GitHub non mostra nessuna versione pubblicata: il repository è privato oppure non ha ancora release."
+            case .refused(403), .refused(429): "GitHub ha ricevuto troppe richieste da questa rete. Riprova più tardi."
+            case .refused(let status): "GitHub ha risposto con l'errore \(status). Riprova più tardi."
+            case .unreadable: "La risposta di GitHub non è leggibile."
+            }
+        }
+    }
+
+    static func latest() async throws(CheckError) -> Release {
         var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!,
                                  cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let release = try? JSONDecoder().decode(Release.self, from: data),
-              !release.draft, !release.prerelease else { return nil }
+              let status = (response as? HTTPURLResponse)?.statusCode else { throw .unreachable }
+        guard status != 404 else { throw .notFound }
+        guard status == 200 else { throw .refused(status) }
+        guard let release = try? JSONDecoder().decode(Release.self, from: data),
+              !release.draft, !release.prerelease else { throw .unreadable }
         return release
     }
 
@@ -131,7 +150,10 @@ final class Updater: ObservableObject {
     @Published private(set) var version: String?
     @Published private(set) var state: State = .idle
     @Published private(set) var progress = 0.0
+    @Published private(set) var isChecking = false
     private var lastAnnounced: String?
+
+    static let installedVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
     private static let checkInterval: Duration = .seconds(15 * 60)
 
@@ -144,13 +166,51 @@ final class Updater: ObservableObject {
         }
     }
 
+    /// The periodic check: a failure never disturbs the user, and each version is announced once.
     private func check() async {
-        let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        guard let release = await Releases.latest(),
-              let newer = Releases.newerVersion(tag: release.tag, installed: installed),
+        guard let release = try? await Releases.latest(),
+              let newer = Releases.newerVersion(tag: release.tag, installed: Self.installedVersion),
               newer != lastAnnounced, state != .installing else { return }
         lastAnnounced = newer
         version = newer
+    }
+
+    /// The check asked by the user: always says how it went, and offers a version dismissed before.
+    func checkNow() {
+        guard !isChecking, state != .installing else { return }
+        isChecking = true
+        Task {
+            let result: Result<Releases.Release, Releases.CheckError>
+            do throws(Releases.CheckError) { result = .success(try await Releases.latest()) } catch { result = .failure(error) }
+            isChecking = false
+            // Not from this task: an alert would keep the main queue, and the chats, waiting.
+            RunLoop.main.perform { MainActor.assumeIsolated { self.report(result) } }
+        }
+    }
+
+    private func report(_ result: Result<Releases.Release, Releases.CheckError>) {
+        let alert = NSAlert()
+        var offersInstall = false
+        switch result {
+        case .failure(let error):
+            alert.messageText = "Impossibile cercare aggiornamenti"
+            alert.informativeText = error.explanation
+        case .success(let release):
+            if let newer = Releases.newerVersion(tag: release.tag, installed: Self.installedVersion) {
+                lastAnnounced = newer
+                version = newer
+                offersInstall = true
+                alert.messageText = "Versione \(newer) disponibile"
+                alert.informativeText = "Hai la \(Self.installedVersion). L'app si chiuderà e si riaprirà aggiornata."
+                alert.addButton(withTitle: "Aggiorna e riavvia")
+                alert.addButton(withTitle: "Più tardi")
+            } else {
+                alert.messageText = "Nessun aggiornamento"
+                alert.informativeText = "La versione \(Self.installedVersion) è la più recente."
+            }
+        }
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn, offersInstall { install() }
     }
 
     func dismiss() { version = nil }
@@ -183,7 +243,7 @@ final class Updater: ObservableObject {
         guard app.pathExtension == "app",
               FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path),
               let script = Bundle.main.url(forResource: "update-mac", withExtension: "sh", subdirectory: "scripts"),
-              let asset = await Releases.latest()?.dmg else { return nil }
+              let asset = (try? await Releases.latest())?.dmg else { return nil }
         return try await UpdateInstaller.prepare(asset, script: script) { [weak self] fraction in
             Task { @MainActor in
                 guard let self, fraction == 1 || fraction - self.progress >= 0.01 else { return }

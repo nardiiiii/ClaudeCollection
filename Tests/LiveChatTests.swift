@@ -73,25 +73,63 @@ import Testing
 
     @Test func backgroundAgentsKeepTheChatBusyUntilTheyEnd() {
         let (c, t) = chatWithBackgroundAgent()
-        #expect(c.agents.map(\.shownOutcome) == [.running] && c.isBusy && c.canSend)
+        #expect(c.backgroundTasks.map(\.shownOutcome) == [.running] && c.isBusy && c.canSend)
         c.suspend()
         #expect(!t.isClosed)
         t.onEvents([.agent(AgentUpdate(taskID: "k", toolUseID: nil, change: .ended(.failed)))])
-        #expect(c.agents.map(\.shownOutcome) == [.failed] && !c.isBusy)
+        #expect(c.backgroundTasks.map(\.shownOutcome) == [.failed] && !c.isBusy)
     }
 
     @Test func backgroundAgentsEndWithTheProcess() {
         let (c, t) = chatWithBackgroundAgent()
         t.exit(1)
-        #expect(c.agents.map(\.shownOutcome) == [.interrupted] && !c.isBusy)
+        #expect(c.backgroundTasks.map(\.shownOutcome) == [.interrupted] && !c.isBusy)
+    }
+
+    private func launched(_ task: String) -> ClaudeEvent {
+        .toolResults([ToolResult(toolUseID: "s", text: "", isError: false, isLaunch: true, details: ToolDetails(backgroundTaskID: task))])
+    }
+
+    @Test func commandsInTheBackgroundKeepTheChatBusyUntilTheyEnd() {
+        let (c, t) = world.readyChat()
+        c.send("vai")
+        t.onEvents([.assistant([.toolUse(id: "s", name: "Bash", input: [:])], failure: nil), launched("k"), .turnEnded(isError: false, message: nil)])
+        #expect(c.backgroundTasks.map(\.shownOutcome) == [.running] && c.isBusy && c.canSend)
+        c.suspend()
+        #expect(!t.isClosed)
+        t.onEvents([.agent(AgentUpdate(taskID: "k", toolUseID: nil, change: .ended(.interrupted)))])
+        #expect(c.backgroundTasks.map(\.shownOutcome) == [.interrupted] && !c.isBusy)
+    }
+
+    /// Otherwise the chat would stay busy forever.
+    @Test func commandThatEndsBeforeItsResultIsOver() {
+        let (c, t) = world.readyChat()
+        c.send("vai")
+        t.onEvents([.assistant([.toolUse(id: "s", name: "Bash", input: [:])], failure: nil),
+                    .agent(AgentUpdate(taskID: "k", toolUseID: "s", change: .started)),
+                    .agent(AgentUpdate(taskID: "k", toolUseID: "s", change: .ended(.succeeded))),
+                    launched("k"), .turnEnded(isError: false, message: nil)])
+        #expect(c.backgroundTasks.map(\.shownOutcome) == [.succeeded] && !c.isBusy)
+    }
+
+    @Test func stoppingACommandWaitsForClaudeToReportItsEnd() async {
+        let (c, t) = world.readyChat()
+        c.send("vai")
+        t.onEvents([.assistant([.toolUse(id: "s", name: "Bash", input: [:])], failure: nil), launched("k"), .turnEnded(isError: false, message: nil)])
+        let call = c.backgroundTasks[0], count = c.items.count
+        async let stopped = c.stopTask(call)
+        #expect(await eventually { t.asked.contains { $0.question == .stopTask("k") } })
+        c.handle(.controlFailed("no", id: t.asked.last { $0.question == .stopTask("k") }!.id))
+        #expect(await stopped == false)
+        #expect(c.backgroundTasks.map(\.shownOutcome) == [.running] && c.items.count == count)
     }
 
     @Test func finishedAgentsLeaveAtTheNextMessage() {
         let (c, t) = chatWithBackgroundAgent()
         c.send("altro")
-        #expect(c.agents.map(\.id) == ["a"])
+        #expect(c.backgroundTasks.map(\.id) == ["a"])
         t.onEvents([.agent(AgentUpdate(taskID: "k", toolUseID: "a", change: .ended(.succeeded)))])
-        #expect(c.agents.isEmpty)
+        #expect(c.backgroundTasks.isEmpty)
     }
 
     @Test func answersEachRequestOnce() {

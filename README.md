@@ -7,6 +7,7 @@ App per macOS che raccoglie tutti i tuoi progetti di [Claude Code](https://claud
 - Apre con un clic una **nuova chat** con Claude dentro l'app, nel Terminale o in iTerm, a scelta nelle Impostazioni
 - Nelle chat dentro l'app mostra le azioni di Claude, chiede i consensi con pulsanti e può passare al **terminale incorporato** sulla stessa conversazione
 - Mostra sopra il campo di testo i **subagenti** al lavoro: con un clic si apre la conversazione di ognuno, che si aggiorna mentre lavora
+- Mostra lì anche i **comandi aperti in background**, come un server di sviluppo: con un clic si legge l'output dal vivo e si possono interrompere
 - Mostra il **diff** di ogni modifica ai file, prima del consenso e dopo, e il codice a colori
 - Mostra nella conversazione **immagini**, file condivisi da Claude, formule, diagrammi Mermaid, SVG, anteprime HTML, elenchi di attività, fonti web e il ragionamento, quando Claude lo rende disponibile
 - Mostra in alto a sinistra i **limiti dell'abbonamento**, con una previsione di quando finiranno, e per ogni chat quanto **contesto** è occupato
@@ -77,7 +78,7 @@ Di ogni file legge solo l'inizio e la fine, per ricavare titolo e ultimo messagg
 
 ## Aggiornamenti
 
-All'avvio e poi ogni 15 minuti l'app cerca una nuova versione tra le release di GitHub. Se c'è, mostra un avviso: con un clic la scarica, si chiude, si sostituisce e si riapre da sola. Il controllo funziona solo se il repository è pubblico.
+All'avvio e poi ogni 15 minuti l'app cerca una nuova versione tra le release di GitHub. Se c'è, mostra un avviso: con un clic la scarica, si chiude, si sostituisce e si riapre da sola. Per controllare subito: menu **ClaudeCollection → Cerca aggiornamenti…**, oppure Impostazioni; in questo caso l'app dice anche se il controllo non riesce e perché. Il controllo funziona solo se il repository è pubblico.
 
 ## Pubblicare una versione
 

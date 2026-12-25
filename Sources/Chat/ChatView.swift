@@ -36,7 +36,7 @@ struct ChatView: View {
                         .safeAreaInset(edge: .bottom, spacing: 0) {
                             // The agents sit in the space the composer leaves above its box for the blur.
                             VStack(spacing: -36) {
-                                AgentStrip(agents: chat.agents).padding(.top, 36)
+                                AgentStrip(calls: chat.backgroundTasks).padding(.top, 36)
                                 Composer(chat: chat) { store.newChat(project) }
                             }
                             .frame(maxWidth: .infinity)
@@ -74,7 +74,7 @@ struct ChatView: View {
             Button("Interrompi e cambia vista", role: .destructive) { chats.switchSurface(chat) }
             Button("Annulla", role: .cancel) {}
         } message: {
-            Text("Claude sta lavorando o aspetta una tua risposta. Il lavoro in corso verrà interrotto; la conversazione resta salvata.")
+            Text("Claude sta lavorando, aspetta una tua risposta o ha comandi aperti in background. Tutto ciò che è in corso verrà interrotto; la conversazione resta salvata.")
         }
         // A question left without an answer must not come back later.
         .onChange(of: chat.id) { chats.confirming = nil }
@@ -147,7 +147,7 @@ private struct CloseChoice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(isWaiting ? "Claude aspetta una tua risposta" : "Claude sta lavorando").font(.headline)
+                Text(isWaiting ? "Claude aspetta una tua risposta" : "La chat è ancora al lavoro").font(.headline)
                 Text("Se non lo interrompi, ritrovi la chat tra quelle aperte nella barra laterale.")
                     .font(.callout)
                     .foregroundStyle(.secondary)

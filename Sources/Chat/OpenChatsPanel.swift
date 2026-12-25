@@ -37,7 +37,8 @@ struct OpenChatsPanel: View {
                 Button("Interrompi e chiudi", role: .destructive) { chats.close(chat) }
                 Button("Annulla", role: .cancel) {}
             } message: { chat in
-                Text("In “\(chat.title)” Claude \(chat.isWaiting ? "aspetta una tua risposta" : "sta lavorando"). La conversazione resta salvata.")
+                Text(chat.isWaiting ? "In “\(chat.title)” Claude aspetta una tua risposta. La conversazione resta salvata."
+                    : "“\(chat.title)” è ancora al lavoro. La conversazione resta salvata.")
             }
         }
     }
@@ -185,7 +186,7 @@ private struct ChatStatusIcon: View {
 
     private var label: String {
         switch status {
-        case .working: "Claude sta lavorando"
+        case .working: "Al lavoro"
         case .waiting: "Claude aspetta una tua risposta"
         case .failed: "Si è fermata per un errore"
         case .empty: "Ancora nessun messaggio"

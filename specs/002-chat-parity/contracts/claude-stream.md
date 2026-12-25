@@ -31,7 +31,7 @@ I messaggi dell'utente portano un `uuid` scelto dall'app. Un comando "/" si invi
 | `system` / `init`: `terminal_slash_commands` | comandi solo da terminale; arriva dal primo turno |
 | `system` / `status`: `status` | `requesting`, `compacting` o `null` |
 | `system` / `compact_boundary` | conversazione compattata |
-| `system` / `task_started`, `task_progress`, `task_updated`, `task_notification` | vita di un agente: `task_id`, `tool_use_id`, `usage.tool_uses`, `status` (`completed`, `failed`, `stopped`) o `patch.status` (anche `killed`). Arrivano anche per i comandi in background |
+| `system` / `task_started`, `task_progress`, `task_updated`, `task_notification` | vita di un agente: `task_id`, `tool_use_id`, `usage.tool_uses`, `status` (`completed`, `failed`, `stopped`) o `patch.status` (anche `killed`). Arrivano anche per i comandi, pure in primo piano: che uno sia in background lo dice il suo risultato |
 | `system` / `bridge_state` | controllo remoto: `state` (`ready`, `connected`, `failed`, `policy_disabled`), `bridge_epoch` |
 | `stream_event` / `content_block_start` | fase: `content_block.type` è `thinking`, `text` o `tool_use` |
 | `rate_limit_event` | `rate_limit_info.unifiedWindows.five_hour` e `.seven_day`: `utilization` da 0 a 1, `resetsAt` in secondi |
@@ -67,7 +67,8 @@ Campi di `tool_use_result` (`toolUseResult` nella cronologia) che l'app mostra; 
 | `WebSearch` | `results[].content[]` con `title` e `url`; `results` contiene anche testo |
 | `AskUserQuestion` | `questions[].question`, `answers` (domanda → risposta) |
 | `SendUserFile` | `attachments[].path`, `caption` |
-| `Bash` | `persistedOutputPath` e `stdout` per un output troppo lungo, `backgroundTaskId` |
+| `Bash` | `persistedOutputPath` e `stdout` per un output troppo lungo; `backgroundTaskId` e `backgroundOutputPath` se il comando prosegue in background, anche dopo un timeout |
+| `Monitor` | `taskId`, `timeoutMs`; non dice dove si trova l'output |
 
 Le immagini sono blocchi `image` con `source.type: "base64"`, nei risultati e nei messaggi dell'utente. I blocchi `thinking` sono spesso vuoti: dipende dal modello.
 
@@ -82,6 +83,15 @@ Le immagini sono blocchi `image` con `source.type: "base64"`, nei risultati e ne
 L'azione `Agent` che avvia un agente in background riesce subito, con `tool_use_result.status: "async_launched"`; la fine arriva con `task_notification`. Nella cronologia salvata la fine è una riga `queue-operation` il cui `content` inizia con `<task-notification>` e contiene `<tool-use-id>` e `<status>`.
 
 La conversazione di ogni agente è in `<session-id>/subagents/agent-<id>.jsonl`, con lo stesso formato della chat; `agent-<id>.meta.json` la collega all'azione con `toolUseId`. Il rapporto finale può essere l'argomento `message` di un'azione `SubagentHandback`.
+
+### Comandi in background
+
+La fine si riconosce come per gli agenti, dal vivo e nella cronologia. Il file dell'output sta in una cartella temporanea: dopo un riavvio del Mac può non esserci più. I comandi finiscono con il processo della chat.
+
+Due richieste, ricavate dai nomi presenti in Claude Code 2.1.358 e non ancora osservate dal vivo:
+
+- `{"subtype":"stop_task","task_id":"…"}` ferma il comando; la fine arriva poi con `task_notification` o `task_updated`. Claude ne viene informato e può rispondere.
+- `{"subtype":"get_task_output","task_id":"…"}` risponde con `output` (al massimo gli ultimi 8 KB) e `total_bytes`. L'app la usa solo se non conosce il file.
 
 ## Lettura dei limiti senza chat
 

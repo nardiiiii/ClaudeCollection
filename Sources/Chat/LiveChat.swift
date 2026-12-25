@@ -26,18 +26,24 @@ struct ToolCall {
     var details = ToolDetails()
     /// The proposed change, then the real one. After a failure or a refusal it is what did not happen.
     var diff: FileDiff?
-    /// Only for an action that started an agent.
+    /// Only for an action that started an agent or a shell command.
     var agent: AgentRun?
 
     var isAgent: Bool { ["Task", "Agent"].contains(name) }
-    /// An agent in the background goes on after the action that launched it has succeeded.
+    var isBackgroundShell: Bool { !isAgent && details.backgroundTaskID != nil }
+    /// An agent or a command in the background goes on after the action that launched it has succeeded.
     var shownOutcome: Outcome { outcome == .succeeded ? agent?.outcome ?? outcome : outcome }
 
     mutating func finish(_ r: ToolResult) {
         result = r.text
         details = r.details
         if outcome != .denied { outcome = r.isDenied ? .denied : r.isError ? .failed : .succeeded }
-        if r.isLaunch { agent = agent ?? AgentRun() } else { agent?.outcome = outcome }
+        if r.isLaunch {
+            // It may be over already.
+            var run = agent ?? AgentRun()
+            run.taskID = run.taskID ?? r.details.backgroundTaskID
+            agent = run
+        } else { agent?.outcome = outcome }
         if let applied = r.diff, outcome == .succeeded { diff = applied }
         if diff == nil, outcome != .succeeded { diff = FileDiff.unplaced(tool: name, input: input) }
     }
@@ -321,22 +327,22 @@ final class LiveChat: ObservableObject, Identifiable {
 
     var isBusy: Bool {
         if let terminal { return terminal.isWorking || terminal.isWaiting }
-        return isAnswering || !queued.isEmpty || hasRunningAgents
+        return isAnswering || !queued.isEmpty || hasRunningTasks
     }
-    /// Claude itself is at work, not only its agents.
+    /// Claude itself is at work, not only its agents and commands in the background.
     var isAnswering: Bool { state == .working || state == .waiting }
 
-    private var hasRunningAgents: Bool {
-        items.contains { if case .tool(let t) = $0.content { t.isAgent && t.shownOutcome == .running } else { false } }
+    private var hasRunningTasks: Bool {
+        items.contains { if case .tool(let t) = $0.content { (t.isAgent || t.isBackgroundShell) && t.shownOutcome == .running } else { false } }
     }
 
-    /// The agents started since the last message of the user, and the older ones still running.
-    var agents: [ToolCall] {
+    /// The agents and the commands in the background started since the last message of the user, and the older ones still running.
+    var backgroundTasks: [ToolCall] {
         var found: [ToolCall] = [], isRecent = true
         for item in items.reversed() {
             switch item.content {
             case .user: isRecent = false
-            case .tool(let t) where t.isAgent:
+            case .tool(let t) where t.isAgent || t.isBackgroundShell:
                 if t.shownOutcome == .running || isRecent && t.shownOutcome != .denied { found.append(t) }
             default: break
             }
@@ -461,6 +467,18 @@ final class LiveChat: ObservableObject, Identifiable {
         questions.keys.forEach { resolve($0, with: nil) }
     }
 
+    /// False if Claude Code did not accept. What is shown changes only when it reports the end.
+    func stopTask(_ call: ToolCall) async -> Bool {
+        guard let task = call.agent?.taskID, call.shownOutcome == .running else { return false }
+        return await ask(.stopTask(task)) != nil
+    }
+
+    /// For the commands whose output file is not known. Nil once the process is over.
+    func taskOutput(_ call: ToolCall) async -> String? {
+        guard let task = call.agent?.taskID else { return nil }
+        return await ask(.taskOutput(task))?["output"] as? String
+    }
+
     private func refreshContext() {
         Task { [weak self] in
             guard let self, canAnswer else { return }
@@ -501,7 +519,7 @@ final class LiveChat: ObservableObject, Identifiable {
 
     /// Frees the process of an idle chat. The next message resumes the conversation.
     func suspend() {
-        guard state == .ready, surface == .chat, pending.isEmpty, !hasRunningAgents else { return }
+        guard state == .ready, surface == .chat, pending.isEmpty, !hasRunningTasks else { return }
         set(.suspended)
         stop {}
     }
@@ -829,7 +847,7 @@ final class LiveChat: ObservableObject, Identifiable {
         }
     }
 
-    /// Agents in the background outlive the turn, but not the process.
+    /// Agents and commands in the background outlive the turn, but not the process.
     private func settleAgents() {
         for i in items.indices {
             guard case .tool(var t) = items[i].content, t.agent?.outcome == .running else { continue }
@@ -841,7 +859,7 @@ final class LiveChat: ObservableObject, Identifiable {
     private func updateAgent(_ update: AgentUpdate) {
         // An agent woken up again keeps its task, but reports another action.
         let index = items.lastIndex {
-            guard case .tool(let t) = $0.content, t.isAgent else { return false }
+            guard case .tool(let t) = $0.content, t.isAgent || ["Bash", "Monitor"].contains(t.name) else { return false }
             return t.agent?.taskID == update.taskID || t.id == update.toolUseID
         }
         guard let index, case .tool(var t) = items[index].content else { return }

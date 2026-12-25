@@ -22,14 +22,14 @@ struct ToolResult {
     let isError: Bool
     /// Refused by the user, a rule or the automatic mode: it never ran.
     var isDenied = false
-    /// The action only launched an agent, which goes on in the background.
+    /// The action only launched an agent or a command, which goes on in the background.
     var isLaunch = false
     /// The change made to a file, when the action was one.
     var diff: FileDiff?
     var details = ToolDetails()
 }
 
-/// News about an agent started by Claude. Shell commands in the background send the same messages.
+/// News about an agent or a shell command started by Claude. Commands that are not in the background may send it too.
 struct AgentUpdate {
     enum Change: Equatable { case started, progress(actions: Int), ended(ToolCall.Outcome) }
     let taskID: String
@@ -321,7 +321,7 @@ enum ClaudeProtocol {
             let extra = content.count == 1 ? details as? JSONObject : nil
             let (found, text) = toolDetails(b["content"], extra)
             return ToolResult(toolUseID: id, text: text, isError: b["is_error"] as? Bool ?? false, isDenied: denials.contains(id),
-                              isLaunch: (details as? JSONObject)?["status"] as? String == "async_launched",
+                              isLaunch: (details as? JSONObject)?["status"] as? String == "async_launched" || found.backgroundTaskID != nil,
                               diff: content.count == 1 ? fileDiff(details) : nil, details: found)
         }
     }
@@ -355,7 +355,9 @@ enum ClaudeProtocol {
             let output = [extra["stdout"], extra["stderr"]].compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: "\n")
             if !output.isEmpty { text = output }
         }
-        d.isInBackground = extra["backgroundTaskId"] is String
+        // `Monitor` names it in its own way, and does not say where the output is.
+        d.backgroundTaskID = extra["backgroundTaskId"] as? String ?? (extra["timeoutMs"] == nil ? nil : extra["taskId"] as? String)
+        d.backgroundOutput = (extra["backgroundOutputPath"] as? String).map { URL(fileURLWithPath: $0) }
         return (d, text)
     }
 
@@ -409,7 +411,13 @@ enum ClaudeProtocol {
 // MARK: - App → Claude
 
 /// Requests that never reach the model, so they use no limits. Undocumented: any of them may fail.
-enum ClaudeQuestion { case limits, context }
+enum ClaudeQuestion: Equatable {
+    case limits, context
+    /// Ends a command in the background. Its end is reported by `ClaudeEvent.agent`.
+    case stopTask(String)
+    /// The last part of what a command in the background has written, as `output`.
+    case taskOutput(String)
+}
 
 enum ClaudeCommand {
     case initialize
@@ -439,6 +447,8 @@ enum ClaudeCommand {
         case .interrupt: Self.control(["subtype": "interrupt"])
         case .ask(.limits, let id): Self.control(["subtype": "get_usage", "skip_behaviors": true], id: id)
         case .ask(.context, let id): Self.control(["subtype": "get_context_usage", "detail": "summary"], id: id)
+        case .ask(.stopTask(let task), let id): Self.control(["subtype": "stop_task", "task_id": task], id: id)
+        case .ask(.taskOutput(let task), let id): Self.control(["subtype": "get_task_output", "task_id": task], id: id)
         case .message(let text):
             ["type": "user", "message": ["role": "user", "content": text], "parent_tool_use_id": NSNull()]
         case .allow(let id, let input, let permissions):

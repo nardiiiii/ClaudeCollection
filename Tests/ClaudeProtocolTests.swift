@@ -189,6 +189,15 @@ import Testing
         #expect(r.text == "ecco\n[immagine]") // the one that cannot be shown is still mentioned
     }
 
+    @Test func commandsInTheBackgroundAreLaunches() throws {
+        let shell = try #require(result(#""x""#, #"{"stdout":"","backgroundTaskId":"k","backgroundOutputPath":"/tmp/k.output"}"#))
+        #expect(shell.isLaunch && shell.details.backgroundTaskID == "k" && shell.details.backgroundOutput?.path == "/tmp/k.output")
+        let monitor = try #require(result(#""x""#, #"{"taskId":"m","timeoutMs":1000,"persistent":false}"#))
+        #expect(monitor.isLaunch && monitor.details.backgroundTaskID == "m")
+        // Other actions name a task without starting it.
+        #expect(try #require(result(#""x""#, #"{"taskId":"1"}"#)).isLaunch == false)
+    }
+
     @Test func readsWhatEachActionAddsToItsResult() throws {
         let search = try #require(result(#""x""#, #"{"results":[{"content":[{"title":"A","url":"https://a.it"},{"title":"B","url":"javascript:1"}]},"testo"]}"#))
         #expect(search.details.sources.map(\.title) == ["A"])

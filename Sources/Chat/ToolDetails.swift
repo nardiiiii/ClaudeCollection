@@ -14,7 +14,10 @@ struct ToolDetails {
     var code: NumberedText?
     /// Where Claude Code saved an output too long for the conversation.
     var savedOutput: URL?
-    var isInBackground = false
+    /// Only for a command that goes on in the background.
+    var backgroundTaskID: String?
+    /// The file that collects what it writes. Not known for every command, and gone after a restart of the Mac.
+    var backgroundOutput: URL?
 }
 
 struct WebSource: Equatable {
