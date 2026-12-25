@@ -74,10 +74,12 @@ final class TranscriptReader: @unchecked Sendable {
         }
     }
 
+    private static let markers = ["\"user\"", "\"assistant\"", "compact_boundary", "<task-notification>", "queued_command",
+                                  "\"informational\"", "\"away_summary\"", "\"local_command\""].map { Data($0.utf8) }
+
     private func read(line: Data, into newestFirst: inout [ChatItem]) {
         // Most of a file is bookkeeping: skip it before parsing.
-        guard line.range(of: Data("\"user\"".utf8)) != nil || line.range(of: Data("\"assistant\"".utf8)) != nil
-                || line.range(of: Data("compact_boundary".utf8)) != nil || line.range(of: Data("<task-notification>".utf8)) != nil,
+        guard Self.markers.contains(where: { line.range(of: $0) != nil }),
               let o = (try? JSONSerialization.jsonObject(with: line)) as? JSONObject,
               let type = o["type"] as? String,
               isAgent || o["isSidechain"] as? Bool != true else { return }
@@ -90,7 +92,22 @@ final class TranscriptReader: @unchecked Sendable {
         let id = o["uuid"] as? String ?? UUID().uuidString
         if type == "system" {
             // Shown even when marked as meta: it says the conversation was summarized.
-            if o["subtype"] as? String == "compact_boundary" { newestFirst.append(ChatItem(id: id, content: .notice(.compacted))) }
+            switch o["subtype"] as? String {
+            case "compact_boundary": newestFirst.append(ChatItem(id: id, content: .notice(.compacted)))
+            case "informational", "away_summary", "local_command":
+                let text = o["content"] as? String ?? ""
+                if let shown = text.hasPrefix("<") ? Self.commandOutput(text) : text, !shown.isEmpty {
+                    newestFirst.append(ChatItem(id: id, content: .notice(ChatNotice(kind: .info, text: shown))))
+                }
+            default: break
+            }
+            return
+        }
+        if type == "attachment" {
+            // Written while Claude was working: it was added to the answer in progress, not saved as a message.
+            guard let a = o["attachment"] as? JSONObject, a["type"] as? String == "queued_command", a["commandMode"] as? String == "prompt",
+                  a["isMeta"] as? Bool != true, (a["origin"] as? JSONObject)?["kind"] as? String == "human" else { return }
+            appendUser(a["prompt"], id: id, date: Self.date(o["timestamp"]), into: &newestFirst)
             return
         }
         guard o["isMeta"] as? Bool != true, o["isCompactSummary"] as? Bool != true,
@@ -98,6 +115,8 @@ final class TranscriptReader: @unchecked Sendable {
         if type == "assistant" {
             for (i, block) in ClaudeProtocol.assistantBlocks(o["message"]).enumerated().reversed() {
                 switch block {
+                case .thinking(let t): newestFirst.append(ChatItem(id: "\(id)-\(i)", content: .thinking(t)))
+                case .toolResult(let r): orphanResults[r.toolUseID] = r
                 case .text(let t): newestFirst.append(ChatItem(id: "\(id)-\(i)", content: .assistant(text: t, isStreaming: false)))
                 case .toolUse(let toolID, let name, let input):
                     var tool = ToolCall(id: toolID, name: name, input: input)
@@ -114,16 +133,35 @@ final class TranscriptReader: @unchecked Sendable {
             if results.count == 1, ClaudeProtocol.isDenial(o["toolDenialKind"]) { results[0].isDenied = true }
             for r in results { orphanResults[r.toolUseID] = r }
             guard results.isEmpty else { return }
-            let text = ClaudeProtocol.plainText((o["message"] as? JSONObject)?["content"]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let content = (o["message"] as? JSONObject)?["content"]
+            let text = ClaudeProtocol.plainText(content).trimmingCharacters(in: .whitespacesAndNewlines)
             if text.hasPrefix("[Request interrupted") {
                 newestFirst.append(ChatItem(id: id, content: .notice(.interrupted)))
                 precedesInterruption = true
             } else if let command = Self.typedCommand(text) {
                 newestFirst.append(ChatItem(id: id, content: .user(text: command, date: Self.date(o["timestamp"]))))
-            } else if !text.isEmpty, !Self.isInternal(text) {
-                newestFirst.append(ChatItem(id: id, content: .user(text: text, date: Self.date(o["timestamp"]))))
+            } else if let command = Self.tagValue("bash-input", in: text), text.hasPrefix("<bash-input>") {
+                newestFirst.append(ChatItem(id: id, content: .user(text: "! \(command)", date: Self.date(o["timestamp"]))))
+            } else if let output = Self.commandOutput(text) {
+                if !output.isEmpty { newestFirst.append(ChatItem(id: id, content: .notice(ChatNotice(kind: .info, text: output)))) }
+            } else if !Self.isInternal(text) {
+                appendUser(content, id: id, date: Self.date(o["timestamp"]), into: &newestFirst)
             }
         }
+    }
+
+    private func appendUser(_ content: Any?, id: String, date: Date, into newestFirst: inout [ChatItem]) {
+        let (images, text) = ClaudeProtocol.splitImages(content)
+        let shown = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !shown.isEmpty || !images.isEmpty else { return }
+        newestFirst.append(ChatItem(id: id, content: .user(text: shown, date: date), images: images))
+    }
+
+    /// What a command answered, without going through Claude. Nil if the text is something else.
+    private static func commandOutput(_ text: String) -> String? {
+        guard ["<local-command-std", "<bash-std"].contains(where: { text.hasPrefix($0) }) else { return nil }
+        return ["local-command-stdout", "local-command-stderr", "bash-stdout", "bash-stderr"]
+            .compactMap { tagValue($0, in: text) }.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     /// Slash commands and hook output are stored as user messages wrapped in tags.

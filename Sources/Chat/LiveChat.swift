@@ -6,11 +6,14 @@ struct ChatItem: Identifiable {
     enum Content {
         case user(text: String, date: Date)
         case assistant(text: String, isStreaming: Bool)
+        case thinking(String)
         case tool(ToolCall)
         case notice(ChatNotice)
     }
     let id: String
     var content: Content
+    /// Pictures stored inside a message of the user. Files linked by this app are in its text instead.
+    var images: [URL] = []
 }
 
 struct ToolCall {
@@ -20,6 +23,7 @@ struct ToolCall {
     let input: JSONObject
     var outcome = Outcome.running
     var result = ""
+    var details = ToolDetails()
     /// The proposed change, then the real one. After a failure or a refusal it is what did not happen.
     var diff: FileDiff?
     /// Only for an action that started an agent.
@@ -31,6 +35,7 @@ struct ToolCall {
 
     mutating func finish(_ r: ToolResult) {
         result = r.text
+        details = r.details
         if outcome != .denied { outcome = r.isDenied ? .denied : r.isError ? .failed : .succeeded }
         if r.isLaunch { agent = agent ?? AgentRun() } else { agent?.outcome = outcome }
         if let applied = r.diff, outcome == .succeeded { diff = applied }
@@ -46,7 +51,7 @@ struct AgentRun {
 }
 
 struct ChatNotice: Equatable {
-    enum Kind { case interruption, error, limit, compaction }
+    enum Kind { case interruption, error, limit, compaction, info }
     enum Action { case retry, reopen, login, openSettings }
     var kind: Kind
     var text: String
@@ -59,7 +64,7 @@ struct ChatNotice: Equatable {
 /// What to show while the user waits for Claude.
 struct ChatActivity: Equatable {
     enum Phase: Equatable {
-        case thinking, writing, compacting
+        case thinking, writing, compacting, retrying(attempt: Int, of: Int)
         /// The latest action still running, and how many others are.
         case running(ToolSummary, others: Int)
     }
@@ -360,6 +365,7 @@ final class LiveChat: ObservableObject, Identifiable {
             case .thinking: .thinking
             case .writing: .writing
             case .compacting: .compacting
+            case .retrying(let attempt, let most): .retrying(attempt: attempt, of: most)
             }
         }
         return ChatActivity(phase: shown, startedAt: turnStartedAt)
@@ -708,6 +714,10 @@ final class LiveChat: ObservableObject, Identifiable {
             for b in blocks {
                 switch b {
                 case .text(let text): finishStreaming(with: text)
+                case .thinking(let text):
+                    finishStreaming(with: nil)
+                    append(.thinking(text))
+                case .toolResult(let r): updateTool(r.toolUseID) { $0.finish(r) }
                 case .toolUse(let toolID, let name, let input):
                     finishStreaming(with: nil)
                     items.append(ChatItem(id: toolID, content: .tool(ToolCall(id: toolID, name: name, input: input))))
@@ -757,6 +767,9 @@ final class LiveChat: ObservableObject, Identifiable {
         case .compacted:
             append(.notice(.compacted))
             refreshContext()
+        case .notice(let text):
+            finishStreaming(with: nil)
+            append(.notice(ChatNotice(kind: .info, text: text)))
         case .controlFailed(let message, let id):
             if let id, modelAnswered(id, failure: message) || resolve(id, with: nil) { return }
             if state == .starting { fail("Claude Code non si è avviato correttamente. \(message)", action: .reopen) }

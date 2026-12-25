@@ -6,14 +6,42 @@ struct MarkdownBlock: Identifiable {
         case paragraph, heading(Int), code(String?), quote, rule
         case listItem(marker: String, depth: Int)
         case table(columns: Int)
+        case formula(String)
+        case image(URL)
     }
+    /// Markers of the items to tick, which Markdown leaves as "[ ]" in the text.
+    static let unchecked = "☐", checked = "☑"
     let id: Int
-    let kind: Kind
+    var kind: Kind
     var text: AttributedString
     /// Rows of cells, header first; only for tables.
     var rows: [[AttributedString]] = []
+    /// Those whose place is marked in the text, see `MathText`.
+    var formulas: [String] = []
 
     static func parse(_ source: String) -> [MarkdownBlock] {
+        let (source, formulas) = MathText.extract(source)
+        return split(source).map { block in
+            var block = block
+            if !formulas.isEmpty {
+                block.formulas = formulas
+                if block.kind == .paragraph, let formula = MathText.onlyDisplay(block.text, formulas: formulas) { block.kind = .formula(formula) }
+            }
+            switch block.kind {
+            case .code(let language) where language?.lowercased() == "math":
+                block.kind = .formula(String(block.text.characters).trimmingCharacters(in: .whitespacesAndNewlines))
+            case .listItem(let marker, let depth) where !marker.isEmpty:
+                for (prefix, box) in [("[ ] ", unchecked), ("[x] ", checked), ("[X] ", checked)] where String(block.text.characters.prefix(4)) == prefix {
+                    block.kind = .listItem(marker: box, depth: depth)
+                    block.text = AttributedString(block.text[block.text.index(block.text.startIndex, offsetByCharacters: 4)...])
+                }
+            default: break
+            }
+            return block
+        }
+    }
+
+    private static func split(_ source: String) -> [MarkdownBlock] {
         guard let parsed = try? AttributedString(markdown: source, options: .init(
             interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible)) else {
             return [MarkdownBlock(id: 0, kind: .paragraph, text: AttributedString(source))]
@@ -41,6 +69,12 @@ struct MarkdownBlock: Identifiable {
                 if let cell, case .tableCell(let column) = cell.kind, column < columns.count {
                     blocks[b].rows[blocks[b].rows.count - 1][column] += piece
                 }
+                continue
+            }
+
+            if let image = run.imageURL {
+                blocks.append(MarkdownBlock(id: blocks.count, kind: .image(image), text: piece))
+                lastBlock = nil // the text after it is another block
                 continue
             }
 
@@ -88,20 +122,34 @@ struct MarkdownText: View, Equatable {
     @ViewBuilder private func view(for block: MarkdownBlock) -> some View {
         switch block.kind {
         case .paragraph:
-            Text(block.text).fixedSize(horizontal: false, vertical: true)
+            text(block).fixedSize(horizontal: false, vertical: true)
+        case .formula(let formula):
+            DrawingView(source: .math(formula, display: true), label: "Formula: \(formula)") {
+                Text(formula).font(.system(.callout, design: .monospaced))
+            }
+        case .image(let url):
+            LinkedImage(url: url, alt: String(block.text.characters))
         case .heading(let level):
-            Text(block.text)
+            text(block)
                 .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
                 .padding(.top, 4)
                 .accessibilityAddTraits(.isHeader)
         case .listItem(let marker, let depth):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(marker).foregroundStyle(.secondary).monospacedDigit().frame(minWidth: 16, alignment: .trailing)
-                Text(block.text).fixedSize(horizontal: false, vertical: true)
+                Group {
+                    switch marker {
+                    case MarkdownBlock.unchecked: Image(systemName: "square").accessibilityLabel("Da fare")
+                    case MarkdownBlock.checked: Image(systemName: "checkmark.square.fill").accessibilityLabel("Fatto")
+                    default: Text(marker).monospacedDigit()
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 16, alignment: .trailing)
+                text(block).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, CGFloat(depth) * 18)
         case .quote:
-            Text(block.text)
+            text(block)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(.separator).frame(width: 3) }
@@ -116,7 +164,7 @@ struct MarkdownText: View, Equatable {
                         if r == 1 { Divider() }
                         GridRow {
                             ForEach(0..<columns, id: \.self) { c in
-                                Text(block.rows[r][c])
+                                text(block.rows[r][c], block.formulas)
                                     .fontWeight(r == 0 ? .semibold : nil)
                                     .frame(maxWidth: 320, alignment: .leading)
                             }
@@ -129,18 +177,49 @@ struct MarkdownText: View, Equatable {
     }
 }
 
+extension MarkdownText {
+    private func text(_ block: MarkdownBlock) -> some View { text(block.text, block.formulas) }
+
+    @ViewBuilder private func text(_ text: AttributedString, _ formulas: [String]) -> some View {
+        if !formulas.isEmpty, MathText.hasFormulas(text) { FormulaText(text: text, formulas: formulas) } else { Text(text) }
+    }
+}
+
 struct CodeBlock: View {
     let code: String
     var language: String?
     var isStreaming = false
     @State private var copied = false
     @State private var colored: AttributedString?
+    @State private var showsSource = false
+    @State private var isInvalid = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// What the code draws, when it is a picture and is complete.
+    private var drawing: WebRenderer.Source? {
+        guard !isStreaming else { return nil }
+        return switch language?.lowercased() {
+        case "mermaid": .mermaid(code, dark: colorScheme == .dark)
+        case "svg": .svg(code)
+        default: nil
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language ?? "").font(.caption).foregroundStyle(.secondary)
+                Text(isInvalid ? "\(language ?? "") · Il disegno contiene errori" : language ?? "").font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                if drawing != nil, !isInvalid {
+                    Button { showsSource.toggle() } label: {
+                        Label(showsSource ? "Mostra disegno" : "Mostra codice", systemImage: showsSource ? "photo" : "chevron.left.forwardslash.chevron.right")
+                    }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                }
+                if !isStreaming, ["html", "htm"].contains(language?.lowercased()) {
+                    HTMLPreviewButton(html: code).buttonStyle(.borderless).font(.caption)
+                }
                 Button {
                     Store.copy(code)
                     copied = true
@@ -153,21 +232,31 @@ struct CodeBlock: View {
             }
             .padding(.horizontal, 10)
             .padding(.top, 6)
-            ScrollView(.horizontal) {
-                Text(colored ?? AttributedString(code))
-                    .font(.system(.callout, design: .monospaced))
-                    .textSelection(.enabled)
-                    .padding(10)
+            if let drawing, !showsSource, !isInvalid {
+                DrawingView(source: drawing, label: "Disegno", onFailure: { isInvalid = true }) { source }.padding(10)
+            } else {
+                source
             }
         }
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .task(id: isStreaming ? nil : code) {
             colored = nil
+            isInvalid = false
             guard !isStreaming, let lang = language.flatMap(CodeLanguage.init(label:)) else { return }
             let source = code
             colored = await Task.detached(priority: .utility) {
                 Highlighter.attributed(source, language: lang)
             }.value
+        }
+    }
+
+    private var source: some View {
+        ScrollView(.horizontal) {
+            Text(colored ?? AttributedString(code))
+                .font(.system(.callout, design: .monospaced))
+                .lineHeight(.exact(points: 17)) // see `TextPanel`
+                .textSelection(.enabled)
+                .padding(10)
         }
     }
 }

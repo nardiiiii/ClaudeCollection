@@ -114,6 +114,7 @@ extension ChatItem {
         switch content {
         case .user(let t, _): "utente:\(t)"
         case .assistant(let t, let s): s ? "claude…:\(t)" : "claude:\(t)"
+        case .thinking(let t): "ragionamento:\(t)"
         case .tool(let t): "azione:\(t.name):\(t.outcome)"
         case .notice(let n): "avviso:\(n.kind)"
         }

@@ -1,6 +1,7 @@
 import AppKit
 import ImageIO
 import QuickLook
+import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -202,6 +203,178 @@ struct AttachmentRow: View {
     }
 }
 
+/// A picture as large as the conversation allows. A click opens Quick Look.
+struct PictureView: View {
+    let url: URL
+    var label = "Immagine"
+    var maxHeight: CGFloat = 240
+    @State private var picture: CGImage?
+    @State private var isMissing = false
+    @State private var previewed: URL?
+
+    var body: some View {
+        Group {
+            if let picture {
+                let width = CGFloat(picture.width) / 2, height = CGFloat(picture.height) / 2
+                Button { previewed = url } label: {
+                    Image(decorative: picture, scale: 2)
+                        .resizable()
+                        .aspectRatio(width / height, contentMode: .fit)
+                        // Only the width, or the border would go around the empty space too.
+                        .frame(maxWidth: width * min(1, maxHeight / height))
+                        .clipShape(shape)
+                        .overlay(shape.strokeBorder(.separator))
+                        .contentShape(shape)
+                }
+                .buttonStyle(.plain)
+                .help("Ingrandisci")
+                .contextMenu { FileMenu(url: url) { previewed = url } }
+            } else if isMissing {
+                Label("Immagine non disponibile", systemImage: "photo").font(.callout).foregroundStyle(.secondary)
+            } else {
+                ProgressView().controlSize(.small).frame(width: 120, height: 80)
+            }
+        }
+        .accessibilityLabel(label)
+        .quickLookPreview($previewed)
+        .task(id: url) {
+            picture = await Thumbnails.load(url, side: 1400)
+            isMissing = picture == nil
+        }
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 6, style: .continuous) }
+}
+
+/// What can be done with a file shown in the conversation.
+struct FileMenu: View {
+    let url: URL
+    let onPreview: () -> Void
+
+    /// Copies made by the app are temporary: they can be saved, but showing where they are would be misleading.
+    private var isTemporary: Bool { url.path.hasPrefix(ImageStore.folder.path + "/") }
+
+    var body: some View {
+        Button("Anteprima", systemImage: "eye", action: onPreview)
+        Divider()
+        Button("Copia", systemImage: "doc.on.doc") {
+            NSPasteboard.general.clearContents()
+            // The picture too, for the apps that take no files.
+            let image = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true ? NSImage(contentsOf: url) : nil
+            NSPasteboard.general.writeObjects([url as NSURL] + (image.map { [$0] } ?? []))
+        }
+        Button("Salva una copia…", systemImage: "square.and.arrow.down", action: save)
+        if !isTemporary {
+            Button("Mostra nel Finder", systemImage: "folder") { Store.reveal(url.path) }
+        }
+    }
+
+    private func save() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = isTemporary ? "Immagine.\(url.pathExtension)" : url.lastPathComponent
+        guard panel.runModal() == .OK, let target = panel.url, target.standardizedFileURL != url.standardizedFileURL else { return }
+        do {
+            // The panel has already asked before replacing a file. Reading first, so a failure leaves it as it was.
+            try Data(contentsOf: url).write(to: target, options: .atomic)
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = "Impossibile salvare la copia"
+            alert.runModal()
+        }
+    }
+}
+
+/// An image named in the text of an answer.
+struct LinkedImage: View {
+    let url: URL
+    let alt: String
+    @Environment(\.projectPath) private var projectPath
+    @State private var isAllowed = false
+
+    var body: some View {
+        switch ChatLinks.target(of: url, project: projectPath) {
+        case .file(let file):
+            PictureView(url: file, label: alt.isEmpty ? "Immagine" : alt)
+        case .web where ["http", "https"].contains(url.scheme?.lowercased()):
+            // Never on its own: the address may carry data out, if Claude was tricked by something it read.
+            if isAllowed {
+                AsyncImage(url: url, scale: 2) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFit().frame(maxHeight: 240, alignment: .leading)
+                    } else if phase.error != nil {
+                        Link("Immagine non disponibile: \(url.host() ?? "")", destination: url)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .accessibilityLabel(alt.isEmpty ? "Immagine" : alt)
+            } else {
+                Button { isAllowed = true } label: {
+                    Label("Carica l'immagine da \(url.host() ?? "internet")", systemImage: "photo")
+                }
+                .help(url.absoluteString)
+            }
+        default:
+            Label(alt.isEmpty ? "Immagine non disponibile" : alt, systemImage: "photo").foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// A file Claude shares with the user: its first page, or its icon. A click opens Quick Look.
+struct SharedFileView: View {
+    let url: URL
+    @State private var thumbnail: CGImage?
+    @State private var exists = true
+    @State private var kind = ""
+    @State private var previewed: URL?
+
+    var body: some View {
+        if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true, exists {
+            PictureView(url: url, label: url.lastPathComponent).task { check() }
+        } else {
+            HStack(spacing: 12) {
+                Button { previewed = url } label: {
+                    HStack(spacing: 12) {
+                        Group {
+                            if let thumbnail { Image(decorative: thumbnail, scale: 2).resizable().scaledToFit() }
+                            else { Image(nsImage: FileOps.icon(url)).resizable().scaledToFit().padding(4) }
+                        }
+                        .frame(width: 40, height: 48)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                            Text(exists ? kind : "Il file non esiste più").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 8)
+                Button { Store.reveal(url.path) } label: { Image(systemName: "folder").frame(width: 28, height: 28).contentShape(Rectangle()) }
+                    .buttonStyle(.borderless)
+                    .help("Mostra nel Finder")
+                    .accessibilityLabel("Mostra \(url.lastPathComponent) nel Finder")
+            }
+            .contextMenu { if exists { FileMenu(url: url) { previewed = url } } }
+            .disabled(!exists)
+            .help(url.path)
+            .quickLookPreview($previewed)
+            .task(id: url) {
+                check()
+                guard exists else { return }
+                let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 40, height: 48), scale: 2, representationTypes: .thumbnail)
+                thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
+            }
+        }
+    }
+
+    private func check() {
+        exists = FileManager.default.fileExists(atPath: url.path)
+        let values = try? url.resourceValues(forKeys: [.localizedTypeDescriptionKey, .fileSizeKey])
+        kind = [values?.localizedTypeDescription, values?.fileSize.map { ByteCountFormatStyle(style: .file).format(Int64($0)) }]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
 @MainActor
 private enum Thumbnails {
     private final class Box { let image: CGImage; init(_ image: CGImage) { self.image = image } }
@@ -212,17 +385,17 @@ private enum Thumbnails {
     }()
 
     /// Nil when the file is not an image or cannot be read as one.
-    static func load(_ url: URL) async -> CGImage? {
+    static func load(_ url: URL, side: Int = 480) async -> CGImage? {
         guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true,
               let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else { return nil }
-        let key = "\(date.timeIntervalSince1970) \(url.path)" as NSString
+        let key = "\(side) \(date.timeIntervalSince1970) \(url.path)" as NSString
         if let hit = cache.object(forKey: key) { return hit.image }
         let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
             return CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 480,
+                kCGImageSourceThumbnailMaxPixelSize: side,
             ] as CFDictionary)
         }.value
         if let image { cache.setObject(Box(image), forKey: key) }

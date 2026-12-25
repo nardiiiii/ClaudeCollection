@@ -221,6 +221,7 @@ private struct Conversation: View {
     var body: some View {
         let copyIDs = turnEndIDs
         let actionableID = chat.actionableNoticeID
+        let checklistID = chat.items.latestChecklistID
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if chat.hasOlderItems {
@@ -233,7 +234,7 @@ private struct Conversation: View {
                 }
                 ForEach(chat.items) { item in
                     ChatItemView(item: item, isActionable: item.id == actionableID,
-                                 showsCopy: copyIDs.contains(item.id), onAction: onAction)
+                                 showsCopy: copyIDs.contains(item.id), isLatestChecklist: item.id == checklistID, onAction: onAction)
                 }
                 ForEach(chat.pending) { request in
                     RequestView(request: request) { chat.respond(to: request, $0) }
@@ -349,6 +350,7 @@ private struct ActivityRow: View {
         case .thinking: return "Sta pensando…"
         case .writing: return "Sta scrivendo…"
         case .compacting: return "Compatta la conversazione…"
+        case .retrying(let attempt, let most): return "Il servizio non risponde, riprovo (\(attempt) di \(most))…"
         case .running(let tool, let others):
             guard let item = chat.items.last(where: { $0.id == tool.id }), case .tool(let call) = item.content else { return "Azione in corso…" }
             let title = ToolDescription(name: call.name, input: call.input, project: projectPath).title

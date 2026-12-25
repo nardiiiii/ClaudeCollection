@@ -36,6 +36,20 @@ import Testing
         #expect(all(url, minimum: 80, chunk: 100) == ["utente:uno", "utente:/clear", "claude:due", "avviso:interruption"])
     }
 
+    /// Claude Code does not save as messages those written while Claude works.
+    @Test func showsMessagesWrittenDuringAnAnswer() throws {
+        func queued(_ rest: String) -> String { #"{"type":"attachment","uuid":"\#(UUID())","attachment":{"type":"queued_command","commandMode":"prompt",\#(rest)}}"# }
+        let url = try write([
+            user("uno"),
+            #"{"type":"assistant","uuid":"a","message":{"content":[{"type":"thinking","thinking":""},{"type":"thinking","thinking":"penso"},{"type":"text","text":"due"}]}}"#,
+            queued(#""prompt":"aggiungi","origin":{"kind":"human"}"#),
+            queued(#""prompt":"di un agente","isMeta":true,"origin":{"kind":"peer"}"#),
+            #"{"type":"system","subtype":"local_command","content":"<local-command-stdout>Fatto</local-command-stdout>"}"#,
+            #"{"type":"system","subtype":"local_command","content":"<local-command-stdout></local-command-stdout>"}"#,
+        ])
+        #expect(all(url, minimum: 80, chunk: 100) == ["utente:uno", "ragionamento:penso", "claude:due", "utente:aggiungi", "avviso:info"])
+    }
+
     @Test func joinsActionsAndResultsAcrossPages() throws {
         let url = try write([
             #"{"type":"assistant","uuid":"a","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}"#,

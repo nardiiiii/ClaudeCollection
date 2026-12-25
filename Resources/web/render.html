@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file: 'unsafe-inline'; style-src file: 'unsafe-inline'; font-src file: data:; img-src data:">
+<link rel="stylesheet" href="katex.min.css">
+<style>
+  body { margin: 0; background: transparent; font: 13px -apple-system; }
+  #box { display: inline-block; white-space: nowrap; padding: 1px; }
+  .katex { font-size: 1.15em; }
+  .katex-display { margin: 0; }
+</style>
+<div id="box"></div>
+<script src="katex.min.js"></script>
+<script src="mermaid.min.js"></script>
+<script>
+  // Called by WebRenderer.swift. Each function draws in the box and returns the space it takes.
+  const box = document.getElementById('box');
+  let count = 0;
+
+  async function measured(baseline) {
+    box.getBoundingClientRect(); // the layout is what starts loading the fonts
+    await document.fonts.ready;
+    const r = box.getBoundingClientRect();
+    return { width: Math.ceil(r.right), height: Math.ceil(r.bottom), baseline: baseline ? baseline.getBoundingClientRect().bottom : 0 };
+  }
+
+  async function math(source, display) {
+    box.innerHTML = '';
+    const formula = document.createElement('span');
+    katex.render(source, formula, { displayMode: display, throwOnError: true, trust: false, maxExpand: 500, output: 'html' });
+    const mark = document.createElement('span');
+    mark.style.cssText = 'display:inline-block;width:0;height:0';
+    box.append(formula, mark);
+    return measured(mark);
+  }
+
+  async function mermaidDiagram(source, dark) {
+    box.innerHTML = '';
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default', suppressErrorRendering: true });
+    const { svg } = await mermaid.render('diagram' + ++count, source);
+    box.innerHTML = svg;
+    const drawing = box.querySelector('svg'), view = drawing.viewBox.baseVal;
+    if (view && view.width) {
+      drawing.style.maxWidth = 'none';
+      drawing.setAttribute('width', view.width);
+      drawing.setAttribute('height', view.height);
+    }
+    return measured();
+  }
+
+  // As an image, an SVG can neither run scripts nor load anything.
+  async function svg(source) {
+    box.innerHTML = '';
+    const image = new Image();
+    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(source);
+    await image.decode();
+    if (image.naturalWidth > 1200) image.width = 1200;
+    box.append(image);
+    return measured();
+  }
+</script>

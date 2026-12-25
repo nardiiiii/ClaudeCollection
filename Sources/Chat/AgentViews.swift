@@ -127,18 +127,19 @@ struct AgentDetail: View {
                             Button("Mostra i messaggi precedenti") { minimum += 200 }
                                 .frame(maxWidth: .infinity)
                         }
+                        let checklistID = page.items.latestChecklistID
                         ForEach(page.items) { item in
                             // Here Claude is the one who writes to the agent, not the user.
                             if case .user(let text, _) = item.content {
                                 AgentInstructions(text: text)
                             } else {
-                                ChatItemView(item: item) { _ in }
+                                ChatItemView(item: item, isLatestChecklist: item.id == checklistID) { _ in }
                             }
                         }
                     } else {
                         // Not written yet, or deleted by Claude Code: what the chat itself knows.
                         if let prompt = call.input["prompt"] as? String { AgentInstructions(text: prompt) }
-                        if !isRunning, !call.result.isEmpty { DetailText(text: call.result) }
+                        if !isRunning, !call.result.isEmpty { DetailText(text: call.result, wraps: true) }
                     }
                     if isRunning { ProgressView().controlSize(.small) }
                 }
@@ -180,7 +181,7 @@ private struct AgentInstructions: View {
 
     var body: some View {
         DisclosureGroup("Istruzioni di Claude", isExpanded: $isExpanded) {
-            DetailText(text: text).padding(.top, 6)
+            DetailText(text: text, wraps: true).padding(.top, 6)
         }
         .font(.callout)
     }

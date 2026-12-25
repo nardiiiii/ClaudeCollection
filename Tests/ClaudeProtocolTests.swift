@@ -22,6 +22,7 @@ import Testing
         case .models(let m): "models:\(m.count)"
         case .phase(let p): "phase:\(p)"
         case .compacted: "compacted"
+        case .notice(let t): "notice:\(t)"
         case .limits: "limits"
         case .answered(let id, _): "answered:\(id)"
         case .account: "account"
@@ -172,6 +173,31 @@ import Testing
         #expect(start("text", parent: "\"t1\"") == [])
         #expect(decode(#"{"type":"system","subtype":"status","status":"compacting"}"#).map(describe) == ["phase:compacting"])
         #expect(decode(#"{"type":"system","subtype":"status","permissionMode":"plan"}"#).map(describe) == ["mode:plan"])
+    }
+
+    private func result(_ content: String, _ details: String) -> ToolResult? {
+        let line = #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":\#(content)}]},"tool_use_result":\#(details)}"#
+        guard case .toolResults(let r)? = decode(line).first else { return nil }
+        return r.first
+    }
+
+    @Test func picturesInResultsBecomeFiles() throws {
+        let data = Data("finta immagine".utf8)
+        let block = #"{"type":"image","source":{"type":"base64","media_type":"image/png","data":"\#(data.base64EncodedString())"}}"#
+        let r = try #require(result(#"[{"type":"text","text":"ecco"},\#(block),{"type":"image","source":{"type":"url"}}]"#, "{}"))
+        #expect(try r.details.images.map { try Data(contentsOf: $0) } == [data])
+        #expect(r.text == "ecco\n[immagine]") // the one that cannot be shown is still mentioned
+    }
+
+    @Test func readsWhatEachActionAddsToItsResult() throws {
+        let search = try #require(result(#""x""#, #"{"results":[{"content":[{"title":"A","url":"https://a.it"},{"title":"B","url":"javascript:1"}]},"testo"]}"#))
+        #expect(search.details.sources.map(\.title) == ["A"])
+        let long = try #require(result(#""<persisted-output>""#, #"{"stdout":"tutto","stderr":"","persistedOutputPath":"/tmp/o.txt"}"#))
+        #expect(long.text == "tutto" && long.details.savedOutput?.path == "/tmp/o.txt")
+        let read = try #require(result(#""7\ta""#, #"{"type":"text","file":{"filePath":"/a.swift","content":"a","startLine":7}}"#))
+        #expect(read.details.code == NumberedText(path: "/a.swift", text: "a", firstLine: 7))
+        let answers = try #require(result(#""x""#, #"{"questions":[{"question":"Q2"},{"question":"Q1"}],"answers":{"Q1":"1","Q2":"2"}}"#))
+        #expect(answers.details.answers.map(\.answer) == ["2", "1"])
     }
 
     @Test func readsTheChangeAttachedToAResult() throws {

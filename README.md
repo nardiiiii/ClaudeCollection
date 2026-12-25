@@ -8,6 +8,7 @@ App per macOS che raccoglie tutti i tuoi progetti di [Claude Code](https://claud
 - Nelle chat dentro l'app mostra le azioni di Claude, chiede i consensi con pulsanti e può passare al **terminale incorporato** sulla stessa conversazione
 - Mostra sopra il campo di testo i **subagenti** al lavoro: con un clic si apre la conversazione di ognuno, che si aggiorna mentre lavora
 - Mostra il **diff** di ogni modifica ai file, prima del consenso e dopo, e il codice a colori
+- Mostra nella conversazione **immagini**, file condivisi da Claude, formule, diagrammi Mermaid, SVG, anteprime HTML, elenchi di attività, fonti web e il ragionamento, quando Claude lo rende disponibile
 - Mostra in alto a sinistra i **limiti dell'abbonamento**, con una previsione di quando finiranno, e per ogni chat quanto **contesto** è occupato
 - Scrivendo `/` elenca comandi e skill disponibili; con ↑ e ↓ richiama i messaggi già inviati
 - Permette di scegliere il **modello** di Claude per ogni chat, anche a conversazione iniziata
@@ -37,7 +38,7 @@ swift test                                                        # test automat
 CLAUDE_LIVE_TESTS=1 swift test --filter LiveClaudeTests           # prove con il vero Claude: consumano l'abbonamento
 ```
 
-Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (licenza MIT), usata per il terminale incorporato e scaricata alla prima compilazione.
+Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (licenza MIT), usata per il terminale incorporato e scaricata alla prima compilazione. Formule e diagrammi usano [KaTeX](https://katex.org) 0.19.2 e [Mermaid](https://mermaid.js.org) 13.0.0 (licenza MIT), già inclusi in `Resources/web/`.
 
 ## Struttura
 
@@ -48,6 +49,7 @@ Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è 
 | `Sources/Limits/` | limiti dell'abbonamento: letture, previsione, riquadro e grafico |
 | `Sources/Files.swift` | vista File (navigazione e operazioni sui file) |
 | `Sources/Updates.swift` | controllo e installazione degli aggiornamenti |
+| `Resources/web/` | pagina e librerie che disegnano formule e diagrammi, copiate nell'app dagli script |
 | `Tests/` | test automatici, con messaggi di Claude Code registrati in `Tests/Fixtures/` |
 | `Info.plist` | metadati dell'app |
 | `scripts/make_icon.swift` | genera le immagini di `AppIcon.icns` |

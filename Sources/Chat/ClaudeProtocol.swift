@@ -10,7 +10,10 @@ typealias JSONObject = [String: Any]
 
 enum AssistantBlock {
     case text(String)
+    case thinking(String)
     case toolUse(id: String, name: String, input: JSONObject)
+    /// Of an action carried out by the service itself, not by Claude Code.
+    case toolResult(ToolResult)
 }
 
 struct ToolResult {
@@ -23,6 +26,7 @@ struct ToolResult {
     var isLaunch = false
     /// The change made to a file, when the action was one.
     var diff: FileDiff?
+    var details = ToolDetails()
 }
 
 /// News about an agent started by Claude. Shell commands in the background send the same messages.
@@ -39,7 +43,11 @@ enum TurnFailure: Equatable {
 }
 
 /// What Claude is doing when no action is running.
-enum TurnPhase: Equatable { case thinking, writing, compacting }
+enum TurnPhase: Equatable {
+    case thinking, writing, compacting
+    /// The service did not answer: Claude Code is about to try again.
+    case retrying(attempt: Int, of: Int)
+}
 
 enum ClaudeEvent {
     /// Answer to `initialize`: Claude is ready for messages.
@@ -68,6 +76,8 @@ enum ClaudeEvent {
     case phase(TurnPhase)
     /// The conversation was summarized to free up context.
     case compacted
+    /// Something Claude Code tells the user, outside the conversation.
+    case notice(String)
     case limits(LimitSnapshot)
     case turnEnded(isError: Bool, message: String?)
 }
@@ -155,6 +165,10 @@ enum ClaudeProtocol {
             if let status = o["status"] { events.append(.phase(status as? String == "compacting" ? .compacting : .thinking)) }
         case "compact_boundary":
             events.append(.compacted)
+        case "api_retry":
+            if let attempt = o["attempt"] as? Int, let most = o["max_retries"] as? Int { events.append(.phase(.retrying(attempt: attempt, of: most))) }
+        case "informational", "away_summary":
+            if let text = o["content"] as? String, !text.isEmpty { events.append(.notice(text)) }
         case "task_started", "task_progress", "task_updated", "task_notification":
             if let update = agentUpdate(o) { events.append(.agent(update)) }
         default: break
@@ -281,11 +295,19 @@ enum ClaudeProtocol {
             case "text":
                 guard let t = b["text"] as? String, !t.isEmpty else { return nil }
                 return .text(t)
-            case "tool_use":
+            case "thinking":
+                // Often empty: the model does not always share it.
+                guard let t = b["thinking"] as? String, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                return .thinking(t)
+            case "tool_use", "server_tool_use":
                 guard let id = b["id"] as? String, let name = b["name"] as? String else { return nil }
                 // How an agent delivers its final answer.
                 if name == "SubagentHandback", let report = (b["input"] as? JSONObject)?["message"] as? String { return .text(report) }
                 return .toolUse(id: id, name: name, input: b["input"] as? JSONObject ?? [:])
+            case let type? where type.hasSuffix("_tool_result"):
+                guard let id = b["tool_use_id"] as? String else { return nil }
+                let failed = ((b["content"] as? JSONObject)?["type"] as? String)?.hasSuffix("_error") ?? false
+                return .toolResult(ToolResult(toolUseID: id, text: plainText(b["content"]), isError: failed))
             default: return nil
             }
         }
@@ -296,10 +318,56 @@ enum ClaudeProtocol {
         guard let content = (message as? JSONObject)?["content"] as? [JSONObject] else { return [] }
         return content.compactMap { b in
             guard b["type"] as? String == "tool_result", let id = b["tool_use_id"] as? String else { return nil }
-            return ToolResult(toolUseID: id, text: plainText(b["content"]), isError: b["is_error"] as? Bool ?? false, isDenied: denials.contains(id),
+            let extra = content.count == 1 ? details as? JSONObject : nil
+            let (found, text) = toolDetails(b["content"], extra)
+            return ToolResult(toolUseID: id, text: text, isError: b["is_error"] as? Bool ?? false, isDenied: denials.contains(id),
                               isLaunch: (details as? JSONObject)?["status"] as? String == "async_launched",
-                              diff: content.count == 1 ? fileDiff(details) : nil)
+                              diff: content.count == 1 ? fileDiff(details) : nil, details: found)
         }
+    }
+
+    /// Each action has its own fields, and any of them may be missing.
+    private static func toolDetails(_ content: Any?, _ extra: JSONObject?) -> (ToolDetails, text: String) {
+        var d = ToolDetails()
+        let (images, plain) = splitImages(content)
+        d.images = images
+        var text = plain
+        guard let extra else { return (d, text) }
+        if let file = extra["file"] as? JSONObject, let path = file["filePath"] as? String, let code = file["content"] as? String {
+            d.code = NumberedText(path: path, text: code, firstLine: file["startLine"] as? Int ?? 1)
+        }
+        d.files = (extra["attachments"] as? [JSONObject] ?? []).compactMap { ($0["path"] as? String).map { URL(fileURLWithPath: $0) } }
+        d.caption = d.files.isEmpty ? "" : extra["caption"] as? String ?? ""
+        d.sources = (extra["results"] as? [Any] ?? []).flatMap { ($0 as? JSONObject)?["content"] as? [JSONObject] ?? [] }.compactMap { s in
+            guard let link = s["url"] as? String, let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
+            return WebSource(title: s["title"] as? String ?? link, url: url)
+        }
+        if let answers = extra["answers"] as? JSONObject {
+            // The questions keep the order the dictionary loses.
+            d.answers = (extra["questions"] as? [JSONObject] ?? []).compactMap { q in
+                guard let question = q["question"] as? String, let answer = answers[question] as? String else { return nil }
+                return QuestionAnswer(question: question, answer: answer)
+            }
+        }
+        if let path = extra["persistedOutputPath"] as? String {
+            d.savedOutput = URL(fileURLWithPath: path)
+            // The message holds instructions for Claude around a short preview.
+            let output = [extra["stdout"], extra["stderr"]].compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: "\n")
+            if !output.isEmpty { text = output }
+        }
+        d.isInBackground = extra["backgroundTaskId"] is String
+        return (d, text)
+    }
+
+    /// The pictures in a message, saved as files, and the text around them.
+    static func splitImages(_ content: Any?) -> (images: [URL], text: String) {
+        guard let blocks = content as? [JSONObject] else { return ([], plainText(content)) }
+        var images: [URL] = [], rest: [JSONObject] = []
+        for b in blocks {
+            // One that cannot be saved is still mentioned in the text.
+            if let url = ImageStore.save(b) { images.append(url) } else { rest.append(b) }
+        }
+        return (images, plainText(rest))
     }
 
     /// Ids of the actions a running chat reports as refused.
@@ -331,6 +399,7 @@ enum ClaudeProtocol {
             switch b["type"] as? String {
             case "text": b["text"] as? String
             case "image": "[immagine]"
+            case "tool_reference": b["tool_name"] as? String
             default: nil
             }
         }.joined(separator: "\n")

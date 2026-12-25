@@ -110,7 +110,7 @@ private struct PlanRequestView: View {
 private struct QuestionRequestView: View {
     struct Question: Identifiable {
         let text: String
-        let options: [(label: String, description: String)]
+        let options: [(label: String, description: String, preview: String)]
         let allowsSeveral: Bool
         var id: String { text }
     }
@@ -124,7 +124,7 @@ private struct QuestionRequestView: View {
         (request.input["questions"] as? [JSONObject] ?? []).compactMap { q in
             guard let text = q["question"] as? String else { return nil }
             let options = (q["options"] as? [JSONObject] ?? []).compactMap { o in
-                (o["label"] as? String).map { (label: $0, description: o["description"] as? String ?? "") }
+                (o["label"] as? String).map { (label: $0, description: o["description"] as? String ?? "", preview: o["preview"] as? String ?? "") }
             }
             return Question(text: text, options: options, allowsSeveral: q["multiSelect"] as? Bool ?? false)
         }
@@ -140,7 +140,10 @@ private struct QuestionRequestView: View {
         ForEach(questions) { q in
             VStack(alignment: .leading, spacing: 8) {
                 Text(q.text).font(.headline)
-                ForEach(q.options, id: \.label) { option in row(option, of: q) }
+                ForEach(q.options, id: \.label) { option in
+                    row(option, of: q)
+                    if !option.preview.isEmpty, chosen[q.text]?.contains(option.label) ?? false { DetailText(text: option.preview) }
+                }
                 TextField("Altra risposta", text: Binding { other[q.text] ?? "" } set: { new in
                     other[q.text] = new
                     if !q.allowsSeveral, !new.isEmpty { chosen[q.text] = [] }
@@ -158,7 +161,7 @@ private struct QuestionRequestView: View {
         }
     }
 
-    private func row(_ option: (label: String, description: String), of q: Question) -> some View {
+    private func row(_ option: (label: String, description: String, preview: String), of q: Question) -> some View {
         let isOn = chosen[q.text]?.contains(option.label) ?? false
         return Button {
             if q.allowsSeveral {

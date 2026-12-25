@@ -1208,6 +1208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var store: Store?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ImageStore.empty()
         Self.store?.notifier.activate()
     }
 

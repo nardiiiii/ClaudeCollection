@@ -10,6 +10,7 @@ swift build -c release --arch arm64 --product ClaudeCollection
 BUILD=$(swift build -c release --arch arm64 --show-bin-path)
 cp "$BUILD/ClaudeCollection" "$APP/Contents/MacOS/"
 cp .build/checkouts/SwiftTerm/LICENSE "$APP/Contents/Resources/SwiftTerm-LICENSE.txt"
+cp -R Resources/web "$APP/Contents/Resources/"
 cp Info.plist "$APP/Contents/Info.plist"
 cp AppIcon.icns "$APP/Contents/Resources/"
 mkdir -p "$APP/Contents/Resources/scripts"

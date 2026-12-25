@@ -57,6 +57,26 @@ Un'azione rifiutata non è un errore: nel flusso lo dice `tool_result_meta[].non
 
 `originalFile` può essere molto grande e non va conservato.
 
+### Contenuti nei risultati
+
+Campi di `tool_use_result` (`toolUseResult` nella cronologia) che l'app mostra; ognuno può mancare.
+
+| Azione | Campi |
+|--------|-------|
+| `Read` | `file.filePath`, `file.content`, `file.startLine` |
+| `WebSearch` | `results[].content[]` con `title` e `url`; `results` contiene anche testo |
+| `AskUserQuestion` | `questions[].question`, `answers` (domanda → risposta) |
+| `SendUserFile` | `attachments[].path`, `caption` |
+| `Bash` | `persistedOutputPath` e `stdout` per un output troppo lungo, `backgroundTaskId` |
+
+Le immagini sono blocchi `image` con `source.type: "base64"`, nei risultati e nei messaggi dell'utente. I blocchi `thinking` sono spesso vuoti: dipende dal modello.
+
+### Altri messaggi
+
+- `system` / `api_retry`: `attempt`, `max_retries`. Ricavato dall'app Claude, non ancora osservato dal vivo.
+- `system` / `informational`, `away_summary`, `local_command`: testo in `content`. L'ultimo si legge solo dalla cronologia.
+- Un messaggio scritto mentre Claude lavora è salvato solo come `attachment` / `queued_command`, con `commandMode: "prompt"` e `origin.kind: "human"`.
+
 ### Subagenti
 
 L'azione `Agent` che avvia un agente in background riesce subito, con `tool_use_result.status: "async_launched"`; la fine arriva con `task_notification`. Nella cronologia salvata la fine è una riga `queue-operation` il cui `content` inizia con `<task-notification>` e contiene `<tool-use-id>` e `<status>`.

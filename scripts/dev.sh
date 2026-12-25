@@ -13,7 +13,7 @@ stop_app() {
   PID=""
 }
 
-snapshot() { stat -f '%Fm %z %N' Sources/**/*.swift(N) Package.swift Info.plist AppIcon.icns(N) 2>/dev/null }
+snapshot() { stat -f '%Fm %z %N' Sources/**/*.swift(N) Resources/web/*(N) Package.swift Info.plist AppIcon.icns(N) 2>/dev/null }
 
 build() {
   local out
@@ -23,6 +23,8 @@ build() {
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" &&
   rm -f "$BIN" &&
   cp "$out/ClaudeCollection" "$BIN" &&
+  rm -rf "$APP/Contents/Resources/web" &&
+  cp -R Resources/web "$APP/Contents/Resources/" &&
   cp Info.plist "$APP/Contents/Info.plist" || return 1
   # Identità diversa: impostazioni separate e nessun conflitto con l'app installata
   local key value
