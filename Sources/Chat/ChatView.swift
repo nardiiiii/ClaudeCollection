@@ -44,6 +44,7 @@ struct ChatView: View {
                         }
                         .environment(\.projectPath, project.path)
                         .environment(\.liveChat, chat)
+                        .environment(\.openURL, OpenURLAction { ChatLinks.open($0, project: project.path) })
                         .overlay {
                             if isDropTarget {
                                 RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.tint, lineWidth: 2).padding(6).allowsHitTesting(false)
