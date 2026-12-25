@@ -84,7 +84,23 @@ Tests exist to catch regressions, not to drive the implementation. These rules o
 
 - UI text, README, script output and specs are in Italian. UI strings are hardcoded, with no localization files.
 - Never invent or draw icons. Use SF Symbols, or existing human-made icons found online.
-- Contributions go through a branch and a pull request.
+- Never create, switch, rename or delete a branch unless the user explicitly asks for it: work on the branch that is checked out. This also applies to subagents, to the `speckit-*` skills and to worktrees. If a task seems to need another branch, say so and wait.
+- Contributions go through a branch and a pull request, but the user decides when to open them.
+
+## Warnings for non-programmers
+
+Some people working on this project do not program. When one of the situations below comes up, say so in the chat, even if it seems obvious: one to three plain sentences, in the user's language, with what is happening, what it means in practice and what to do. Explain any technical term you cannot avoid. Warn before the action when it is risky, and only when it is relevant: no generic reminders, and do not repeat a warning already given in the same chat unless the risk is new.
+
+- **Not saved or not shared**: changes that are not committed exist only on this Mac; commits that are not pushed are not visible to the others.
+- **Wrong or stale starting point**: the current branch is not the one the request seems to be about, or it is behind GitHub, so the work would start from an old version.
+- **Effects on others**: a push to `main` reaches everyone and, if the build succeeds, publishes a release. Installed apps are offered it only if the version in `Info.plist` went up.
+- **Cannot be undone**: deleting files, discarding changes, force pushing or rewriting history. Say exactly what would be lost and wait for a yes.
+- **Not really verified**: "it compiles" does not mean "it works". Say what was checked, what was not, and what to try by hand in the app, step by step.
+- **Red checks**: a failed build or test on GitHub is a problem to solve, not a detail. Say whether this change caused it or it was there before, and advise against merging until it is clear.
+- **Old app still running**: a change to the code does not show up in the installed app until it is rebuilt and reopened. Say which command to run.
+- **Secrets**: passwords, tokens and keys must not go in the code, in commits or in the chat. One that was pushed must be replaced, because deleting it leaves it in the history.
+- **Costs**: an action uses the Claude subscription or a paid service, such as `LiveClaudeTests`.
+- **Request bigger than it looks**: a "small change" that touches saved data, many files or existing behavior. Say so before starting and propose a smaller first step.
 
 ## Specs
 

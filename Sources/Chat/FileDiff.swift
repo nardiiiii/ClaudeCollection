@@ -258,7 +258,7 @@ extension FileDiff {
             // Equal lines around the anchor belong to it, up to the anchors beside it.
             var i = anchor.old, j = anchor.new
             while i > doneOld, j > doneNew, old[i - 1] == new[j - 1] { i -= 1; j -= 1 }
-            let end = k + 1 < anchors.count ? anchors[k + 1] : (old.count, new.count)
+            let end = k + 1 < anchors.count ? anchors[k + 1] : (old: old.count, new: new.count)
             while i < end.old, j < end.new, old[i] == new[j] { removed[i] = false; added[j] = false; i += 1; j += 1 }
             (doneOld, doneNew) = (i, j)
         }
