@@ -814,6 +814,9 @@ struct ContentView: View {
         Button(store.isFavorite(p) ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti",
                systemImage: store.isFavorite(p) ? "star.slash" : "star") { store.toggleFavorite(p) }
         Button("Mostra nel Finder", systemImage: "folder") { Store.reveal(p.path) }
+        if Store.vscodeURL != nil {
+            Button("Apri in VS Code", systemImage: "chevron.left.forwardslash.chevron.right") { Store.openInVSCode(p.path) }
+        }
         Button("Copia percorso", systemImage: "doc.on.doc") { Store.copy(p.path) }
     }
 }
@@ -864,6 +867,7 @@ struct ProjectDetail: View {
     @EnvironmentObject var chats: ChatManager
     let project: Project
     @State private var showPath = false
+    @State private var copiedPath = false
 
     private var allSessions: [ChatSession] { store.sessions[project.path] ?? [] }
 
@@ -872,13 +876,13 @@ struct ProjectDetail: View {
             if store.detailTab == .chats, let chat = chats.visibleChat(in: project.path) {
                 ChatView(chat: chat, project: project)
             } else {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 16) {
                     header
                     actions
                 }
                 .padding(.horizontal, 32)
-                .padding(.top, 24)
-                .padding(.bottom, 18)
+                .padding(.top, 20)
+                .padding(.bottom, 16)
 
                 Divider()
 
@@ -925,52 +929,73 @@ struct ProjectDetail: View {
         }
     }
 
-    // Header: icon, name, meta, favorite, path info
+    // Header: icon, name, meta, folder actions, favorite, path info
     private var header: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 14) {
             Image(systemName: project.isContainer ? "square.grid.2x2.fill" : "folder.fill")
-                .font(.system(size: 26, weight: .medium))
+                .font(.system(size: 21, weight: .medium))
                 .foregroundStyle(.tint)
-                .frame(width: 56, height: 56)
-                .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(width: 44, height: 44)
+                .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(project.name)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.largeTitle.bold())
                     .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .help(project.name)
                 Text(meta)
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
             Spacer(minLength: 12)
 
-            HStack(spacing: 4) {
-                Button {
-                    withAnimation(.snappy) { store.toggleFavorite(project) }
-                } label: {
-                    Image(systemName: store.isFavorite(project) ? "star.fill" : "star")
-                        .foregroundStyle(store.isFavorite(project) ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary))
-                        .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 28, height: 28)
+            // Two groups: what acts on the folder, and what concerns the project in the app.
+            HStack(spacing: 12) {
+                HStack(spacing: 2) {
+                    headerButton("Mostra nel Finder", shortcut: "⇧⌘R", icon: "folder") { Store.reveal(project.path) }
+                    if Store.vscodeURL != nil {
+                        headerButton("Apri in VS Code", icon: "chevron.left.forwardslash.chevron.right", size: 11) {
+                            Store.openInVSCode(project.path)
+                        }
+                    }
+                    headerButton(copiedPath ? "Percorso copiato" : "Copia percorso", shortcut: "⌥⌘C",
+                                 icon: copiedPath ? "checkmark" : "doc.on.doc") {
+                        Store.copy(project.path)
+                        withAnimation(.snappy) { copiedPath = true }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation { copiedPath = false } }
+                    }
                 }
-                .help(store.isFavorite(project) ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti")
-                .accessibilityLabel("Preferito")
-
-                Button { showPath.toggle() } label: {
-                    Image(systemName: "info.circle")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                }
-                .help("Mostra percorso")
-                .accessibilityLabel("Mostra percorso")
-                .popover(isPresented: $showPath, arrowEdge: .bottom) {
-                    PathPopover(path: project.path)
+                HStack(spacing: 2) {
+                    headerButton(store.isFavorite(project) ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti", shortcut: "⌘D",
+                                 icon: store.isFavorite(project) ? "star.fill" : "star", size: 14,
+                                 color: store.isFavorite(project) ? .yellow : .secondary) {
+                        withAnimation(.snappy) { store.toggleFavorite(project) }
+                    }
+                    headerButton("Mostra percorso", icon: "info.circle", size: 15) { showPath.toggle() }
+                        .popover(isPresented: $showPath, arrowEdge: .bottom) {
+                            PathPopover(path: project.path)
+                        }
                 }
             }
-            .buttonStyle(.borderless)
-            .font(.title3)
+            .padding(.trailing, -6) // the last icon, not its area, sits on the margin
         }
+    }
+
+    // SF Symbols differ in size at the same font size: `size` evens them out, at about 18 points wide or tall.
+    private func headerButton(_ title: String, shortcut: String? = nil, icon: String, size: CGFloat = 13,
+                              color: Color = .secondary, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: size))
+                .foregroundStyle(color)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(HeaderIconButtonStyle())
+        .help(shortcut.map { "\(title) (\($0))" } ?? title)
+        .accessibilityLabel(title)
     }
 
     private var meta: String {
@@ -984,56 +1009,54 @@ struct ProjectDetail: View {
         return "\(chats) · ultima attività \(d.formatted(.relative(presentation: .named)))"
     }
 
-    // Primary actions
+    // Primary actions. Large and in Liquid Glass by choice of the user, although they are content.
     private var actions: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button { store.newChat(project) } label: {
                 Label("Nuova chat", systemImage: "plus.bubble")
                     .padding(.horizontal, 6)
             }
             .buttonStyle(.glassProminent)
-            .controlSize(.extraLarge)
             .help("Nuova chat (⌘N)")
 
             Button { store.continueLast(project) } label: {
                 Label("Continua ultima", systemImage: "arrow.uturn.forward")
                     .padding(.horizontal, 6)
             }
-            .buttonStyle(.glass)
-            .controlSize(.extraLarge)
             .disabled(project.chats.isEmpty)
             .help(project.chats.isEmpty ? "Nessuna chat da continuare" : allSessions.first.map { "Riprende: \($0.title)" } ?? "Riprende l'ultima chat")
 
-            Menu {
-                if store.terminal != .app {
-                    Button("Scegli dal selettore di Claude", systemImage: "list.bullet") { store.pickResume(project) }
-                    Divider()
+            if store.terminal != .app {
+                Button { store.pickResume(project) } label: {
+                    Image(systemName: "list.bullet")
+                        .frame(height: 16) // as tall as the text of the other two
                 }
-                Button("Mostra nel Finder", systemImage: "folder") { Store.reveal(project.path) }
-                if Store.vscodeURL != nil {
-                    Button("Apri in Visual Studio Code", systemImage: "chevron.left.forwardslash.chevron.right") {
-                        Store.openInVSCode(project.path)
-                    }
-                }
-                Button("Copia percorso", systemImage: "doc.on.doc") { Store.copy(project.path) }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .frame(height: 20)
+                .help("Scegli dal selettore di Claude")
+                .accessibilityLabel("Scegli dal selettore di Claude")
             }
-            .menuIndicator(.hidden)
-            .buttonStyle(.glass)
-            .controlSize(.extraLarge)
-            .fixedSize()
-            .help("Altre azioni")
-            .accessibilityLabel("Altre azioni")
         }
+        .buttonStyle(.glass)
+        .controlSize(.extraLarge)
     }
 
 }
 
+/// An icon without a border, which shows its area under the pointer and when pressed.
+private struct HeaderIconButtonStyle: ButtonStyle {
+    @State private var hover = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: 28, height: 28)
+            .background(.primary.opacity(configuration.isPressed ? 0.14 : hover ? 0.07 : 0),
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+    }
+}
+
 struct PathPopover: View {
     let path: String
-    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1046,19 +1069,6 @@ struct PathPopover: View {
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            HStack {
-                Button {
-                    Store.copy(path)
-                    withAnimation(.snappy) { copied = true }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation { copied = false } }
-                } label: {
-                    Label(copied ? "Copiato" : "Copia", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                Button("Mostra nel Finder", systemImage: "folder") { Store.reveal(path) }
-                Spacer()
-            }
-            .controlSize(.regular)
         }
         .padding(16)
         .frame(width: 380)
@@ -1280,9 +1290,13 @@ struct ClaudeCollectionApp: App {
                 ChatMenu(store: store, chats: store.chats)
             }
             CommandMenu("Progetto") {
-                Button("Mostra percorso nel Finder") { store.selected.map { Store.reveal($0.path) } }
+                Button("Mostra nel Finder") { store.selected.map { Store.reveal($0.path) } }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(store.selected == nil)
+                if Store.vscodeURL != nil {
+                    Button("Apri in VS Code") { store.selected.map { Store.openInVSCode($0.path) } }
+                        .disabled(store.selected == nil)
+                }
                 Button("Copia percorso") { store.selected.map { Store.copy($0.path) } }
                     .keyboardShortcut("c", modifiers: [.command, .option])
                     .disabled(store.selected == nil)
