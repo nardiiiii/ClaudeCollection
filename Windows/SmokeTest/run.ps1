@@ -16,20 +16,20 @@ foreach ($name in 'demo', 'cartella\altro') {
   Set-Content "$root\$name\CLAUDE.md" "# $name"
 }
 $root = (Get-Item $root).FullName; $demo = "$root\demo"
-function Git { git -C $demo -c user.name=Prova -c user.email=prova@example.com @args; if ($LASTEXITCODE) { throw "git $args" } }
-Git init -q -b main
-Git add -A
-Git commit -q -m 'Primo passo'
-Git switch -q -c ramo
+function Invoke-Git { git.exe -C $demo -c user.name=Prova -c user.email=prova@example.com @args; if ($LASTEXITCODE) { throw "git $args" } }
+Invoke-Git init -q -b main
+Invoke-Git add -A
+Invoke-Git commit -q -m 'Primo passo'
+Invoke-Git switch -q -c ramo
 Set-Content "$demo\ramo.txt" 'ramo'
-Git add -A
-Git commit -q -m 'Lavoro sul ramo'
-Git switch -q main
+Invoke-Git add -A
+Invoke-Git commit -q -m 'Lavoro sul ramo'
+Invoke-Git switch -q main
 New-Item "$demo\sorgenti" -ItemType Directory | Out-Null
 Set-Content "$demo\sorgenti\codice.swift" "let uno = 1`nprint(uno)"
-Git add -A
-Git commit -q -m 'Aggiunge il codice'
-Git merge -q --no-ff -m 'Unisce il ramo' ramo
+Invoke-Git add -A
+Invoke-Git commit -q -m 'Aggiunge il codice'
+Invoke-Git merge -q --no-ff -m 'Unisce il ramo' ramo
 $saved = New-Item "$HOME\.claude\projects\$($demo -replace '[^A-Za-z0-9]', '-')" -ItemType Directory -Force
 $line = @{ type = 'user'; uuid = 'a'; sessionId = '11111111-1111-4111-8111-111111111111'; timestamp = '2026-12-26T10:00:00.000Z'; message = @{ role = 'user'; content = 'Una chat salvata' } }
 Set-Content "$saved\11111111-1111-4111-8111-111111111111.jsonl" ($line | ConvertTo-Json -Compress)

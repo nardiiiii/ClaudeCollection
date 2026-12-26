@@ -27,17 +27,22 @@ import Testing
     }
 
     @Test func unusualNamesAndRenamesKeepTheirPaths() async throws {
+        #if os(Windows)
+        let name = "nuovo [nome].txt" // the others are not allowed there
+        #else
+        let name = "nuovo\nnome\t*.txt"
+        #endif
         let repo = try TemporaryRepository()
         try repo.write("contenuto\nabbastanza\nlungo\n", to: "vecchio nome è.txt")
         try repo.commit("uno")
-        try repo.git("mv", "vecchio nome è.txt", "nuovo\nnome\t*.txt")
+        try repo.git("mv", "vecchio nome è.txt", name)
         try repo.write("x", to: "cartella/altro file.txt")
         let changes = try await status(repo).changes
-        #expect(changes.map(\.path) == ["nuovo\nnome\t*.txt", "cartella/altro file.txt"])
+        #expect(changes.map(\.path) == [name, "cartella/altro file.txt"])
         #expect(changes.map(\.kind) == [.renamed, .added])
         #expect(changes[0].oldPath?.precomposedStringWithCanonicalMapping == "vecchio nome è.txt")
         let counts = GitParser.counts(try await open(repo).run(["diff", "--cached", "--numstat", "-z", "-M"]))
-        #expect(counts == ["nuovo\nnome\t*.txt": .counted(added: 0, removed: 0)])
+        #expect(counts == [name: .counted(added: 0, removed: 0)])
     }
 
     @Test func aConflictIsOnlyInItsGroup() async throws {
@@ -74,7 +79,9 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: repo.path + "/permessi.sh")
         try repo.write("a\0c", to: "binario")
         try FileManager.default.removeItem(atPath: repo.path + "/eliminato")
+        #if !os(Windows) // which has no such permissions
         #expect(try await patch(repo, "permessi.sh") == .permissions)
+        #endif
         #expect(try await patch(repo, "assente") == .nothing)
         if case .diff(let diff) = try await patch(repo, "binario") { #expect(diff.unavailable == .binary) } else { Issue.record("binario") }
         if case .diff(let diff) = try await patch(repo, "eliminato", kind: .deleted) { #expect(diff.kind == .deleted && diff.removed == 2) } else { Issue.record("eliminato") }
