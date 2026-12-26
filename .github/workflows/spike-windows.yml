@@ -96,7 +96,8 @@ jobs:
       - name: Test della logica
         if: ${{ !cancelled() }}
         shell: pwsh
-        run: swift test
+        timeout-minutes: 20
+        run: .\test-windows.ps1
 
   pacchetto:
     # Anche con test falliti: i due programmi servono comunque sul PC.

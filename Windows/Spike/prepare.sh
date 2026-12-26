@@ -72,4 +72,7 @@ done
 awk '/@Test func notifiesOnlyWhatIsNotOnScreen/ { skip = 1 } !skip { print } skip && /^    }/ { skip = 0 }' \
   "$root/Tests/ChatManagerTests.swift" > "$tests/ChatManagerTests.swift"
 cp -R "$root/Tests/Fixtures" "$tests/Fixtures"
+# Solo sul Mac /tmp è un collegamento a /private/tmp.
+awk '/"\/private\/tmp\/a.swift"/ { print "        #if os(macOS)"; print; print "        #endif"; next } { print }' \
+  "$tests/SessionScannerTests.swift" > "$tests/x" && mv "$tests/x" "$tests/SessionScannerTests.swift"
 echo "Pronto: $(cat "$out"/*.swift | wc -l | tr -d ' ') righe di logica in $out"
