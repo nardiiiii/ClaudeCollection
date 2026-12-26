@@ -440,6 +440,11 @@
   }
   window.addEventListener('message', applyPreviewHeight);
 
+  // With the focus in the page, a dialog of the app around it would not see Esc.
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !zoom.open && !previewDialog.open) post({ type: 'escape' });
+  });
+
   // A widget is as high as its page, up to WIDGET_MAX; a taller one opens in full in the dialog.
   function widgetBlock(html, ui) {
     const area = el('div', 'widget-area');

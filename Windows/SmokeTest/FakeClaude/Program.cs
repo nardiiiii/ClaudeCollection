@@ -135,6 +135,14 @@ while (Console.In.ReadLine() is { } line)
             Send($$$$"""{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"{{{{(isAllowed ? "File created" : "Refused")}}}}","is_error":{{{{(isAllowed ? "false" : "true")}}}}}]}}""");
             if (isAllowed) StartBackgroundWork();
             Send($$$$"""{"type":"assistant","message":{"id":"m3","role":"assistant","content":[{"type":"text","text":{{{{Quote(isAllowed ? Done : "Va bene, non lo creo.")}}}}}]}}""");
+            if (isAllowed)
+            {
+                // A page drawn in the conversation: its script shows that it is alive, the picture that the network is closed.
+                const string Widget = "<h2 style='color:#1565c0'>Riquadro di prova</h2><p id='stato'>fermo</p><img src='https://example.com/a.png' alt='immagine bloccata'>"
+                    + "<script>document.getElementById('stato').textContent = 'script attivo'</script>";
+                Send($$$$"""{"type":"assistant","message":{"id":"m6","role":"assistant","content":[{"type":"tool_use","id":"w1","name":"mcp__visualize__show_widget","input":{"title":"prova","widget_code":{{{{Quote(Widget)}}}}}}]}}""");
+                Send("""{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"w1","content":"Mostrato","is_error":false}]}}""");
+            }
             Send("""{"type":"result","subtype":"success","is_error":false}""");
             break;
     }

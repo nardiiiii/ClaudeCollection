@@ -119,10 +119,14 @@ try {
   Screenshot '4-risposta'
 
   # Un agente e un comando in background, ancora in corso
+  (Find 'Messaggio').SetFocus()
   Press 'Controlla i test'
-  Find 'Chiudi' Button | Out-Null
+  Find 'general-purpose · al lavoro, 2 azioni' Text | Out-Null
+  Start-Sleep 2
   Screenshot '4c-agente'
-  Press 'Chiudi'
+  # I controlli dopo la pagina web non si trovano da qui: si chiude con Esc
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+  Start-Sleep 1
   Press 'npm run dev'
   Find 'Interrompi' Button | Out-Null
   Screenshot '4d-comando'

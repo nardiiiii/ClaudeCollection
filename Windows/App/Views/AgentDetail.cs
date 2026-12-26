@@ -97,6 +97,7 @@ sealed class AgentDetail(MainWindow window, string chat, string item)
 
         protected override void Asked(JsonObject m)
         {
+            if (m.Text("type") == "escape") window.Dialogs.Dismiss();
             if (m.Text("type") != "loadOlder") return;
             minimum += 200;
             size = null;
