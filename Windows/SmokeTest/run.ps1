@@ -3,8 +3,7 @@
 $ErrorActionPreference = 'Stop'
 if (-not $env:CI) { throw 'Questa prova scrive in ~\.claude e nelle preferenze: si esegue solo su GitHub.' }
 Set-Location (Split-Path (Split-Path $PSScriptRoot))
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms, Microsoft.VisualBasic
-$shots = New-Item 'dist\schermate' -ItemType Directory -Force
+. "$PSScriptRoot\finestra.ps1"
 
 dotnet publish Windows\SmokeTest\FakeClaude\FakeClaude.csproj -c Release -r win-x64 --self-contained -o "$HOME\.local\bin"
 if ($LASTEXITCODE) { exit 1 }
@@ -36,36 +35,9 @@ Set-Content "$saved\11111111-1111-4111-8111-111111111111.jsonl" ($line | Convert
 New-Item "$env:APPDATA\ClaudeCollection" -ItemType Directory -Force | Out-Null
 @{ version = 1; terminal = 'app'; roots = @(@{ environment = 'windows'; path = $root }) } | ConvertTo-Json -Depth 4 | Set-Content "$env:APPDATA\ClaudeCollection\preferenze.json"
 
-$uia = [System.Windows.Automation.AutomationElement]
 $app = Start-Process 'dist\windows\ClaudeCollection.exe' -PassThru
 $null = $app.Handle # altrimenti il codice di uscita va perso
 
-function Screenshot($name) {
-  Start-Sleep -Milliseconds 1200
-  $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $picture = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
-  [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
-  $picture.Save("$shots\$name.png")
-}
-function Find($name, $type, $seconds = 20) {
-  $until = (Get-Date).AddSeconds($seconds)
-  $mine = [System.Windows.Automation.PropertyCondition]::new($uia::ProcessIdProperty, $app.Id)
-  $wanted = [System.Windows.Automation.PropertyCondition]::new($uia::NameProperty, $name)
-  if ($type) {
-    $wanted = [System.Windows.Automation.AndCondition]::new($wanted,
-      [System.Windows.Automation.PropertyCondition]::new($uia::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type))
-  }
-  while ((Get-Date) -lt $until) {
-    if ($app.HasExited) { throw "L'app si è chiusa da sola, codice $($app.ExitCode)" }
-    foreach ($window in $uia::RootElement.FindAll('Children', $mine)) {
-      $found = $window.FindFirst('Descendants', $wanted)
-      if ($found -and $found.Current.IsEnabled) { return $found }
-    }
-    Start-Sleep -Milliseconds 300
-  }
-  throw "Non trovato: $name ($type)"
-}
-function Press($name) { (Find $name Button).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
 function Wait-Content($path, $text) {
   for ($i = 0; $i -lt 75; $i++) {
     if ((Get-Content $path -Raw -ErrorAction SilentlyContinue) -like "*$text*") { return }

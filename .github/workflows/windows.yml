@@ -1,17 +1,24 @@
-# Edizione Windows: logica comune, motori e app. È separata da release.yml, così un errore qui non ferma mai la release per Mac.
+# Edizione Windows: logica comune, motori, app e pacchetto. Non pubblica nulla: su main e nelle proposte di modifica
+# la avvia release.yml, dove la release per Mac non la aspetta mai.
 name: Windows
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Versione da dare al pacchetto; vuota per quella di Info.plist
+        type: string
+        default: ''
   push:
-    branches: [main, windows]
-    paths: [Sources/**, Tests/**, EngineMain/**, Windows/**, Resources/web/**, Package.swift, Info.plist, scripts/build-windows.ps1, .github/workflows/windows.yml]
-  pull_request:
+    branches: [windows]
+    paths: [Sources/**, Tests/**, EngineMain/**, Windows/**, Resources/web/**, Package.swift, Info.plist, scripts/*-windows.ps1, .github/workflows/windows.yml]
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.ref }}
+  # Su main ogni esecuzione completa la propria release, quindi nessuna ne interrompe un'altra.
+  group: windows-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -77,7 +84,26 @@ jobs:
       - name: App
         if: matrix.part == 'app'
         shell: pwsh
-        run: ./scripts/build-windows.ps1
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          ./scripts/build-windows.ps1 -Version $env:VERSION
+          ./scripts/pack-windows.ps1 -Version $env:VERSION
+          ./Windows/SmokeTest/install.ps1 -Prepare
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'app'
+        with:
+          name: pacchetto-windows
+          path: dist/pacchetto
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'app'
+        with:
+          name: prova-aggiornamenti
+          path: dist/prova-aggiornamenti
+          compression-level: 0
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'app'
         with:
@@ -89,6 +115,11 @@ jobs:
         timeout-minutes: 8
         shell: pwsh
         run: ./Windows/SmokeTest/run.ps1
+      - name: Prova di installazione, aggiornamento e disinstallazione
+        if: matrix.part == 'app'
+        timeout-minutes: 8
+        shell: pwsh
+        run: ./Windows/SmokeTest/install.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && matrix.part == 'app' }}
         with:

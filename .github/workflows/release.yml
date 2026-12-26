@@ -1,6 +1,11 @@
 name: Build e release
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release a cui aggiungere solo la versione per Windows, per esempio v1.4.0-build.12. Vuoto per compilare senza pubblicare
+        type: string
+        default: ''
   push:
     branches: [main]
   pull_request:
@@ -10,6 +15,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !inputs.tag }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -30,12 +36,16 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          path: installers
+          name: macos-arm64
+          path: installers/macos-arm64
       - name: Pubblica il DMG
+        id: publish
         shell: bash
         run: |
           version="$(python3 -c "import plistlib; print(plistlib.load(open('Info.plist', 'rb'))['CFBundleShortVersionString'])")"
@@ -53,3 +63,64 @@ jobs:
             gh release create "$tag" "$installer" --verify-tag --generate-notes \
               --title "ClaudeCollection ${version} · build ${GITHUB_RUN_NUMBER}"
           fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+  # Windows. Nessun lavoro per Mac dipende da quelli che seguono: un loro errore o ritardo non tocca il DMG.
+
+  tag:
+    name: release da completare
+    if: ${{ inputs.tag }}
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - id: check
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then echo "::error::Si pubblica solo da main"; exit 1; fi
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-build\.[0-9]+$ ]]; then echo "::error::Tag non valido"; exit 1; fi
+          version="${BASH_REMATCH[1]}"
+          files="$(gh release view "$TAG" --json assets,isDraft --jq 'if .isDraft then error("bozza") else .assets[].name end')"
+          if grep -qx releases.win.json <<< "$files"; then echo "::error::$TAG contiene già la versione per Windows"; exit 1; fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: tag
+    if: ${{ !cancelled() && needs.tag.result != 'failure' }}
+    uses: ./.github/workflows/windows.yml
+    with:
+      version: ${{ needs.tag.outputs.version }}
+
+  release-windows:
+    needs: [release, tag, windows]
+    # Finché la variabile del repository WINDOWS_RELEASE non vale "true", i pacchetti restano solo allegati all'esecuzione.
+    if: >-
+      ${{ !cancelled() && vars.WINDOWS_RELEASE == 'true' && needs.windows.result == 'success'
+      && (needs.release.result == 'success' || needs.tag.result == 'success') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.release.outputs.tag || inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pacchetto-windows
+          path: package
+      - name: Aggiunge i file per Windows
+        shell: bash
+        run: |
+          version="${TAG#v}"; version="${version%-build.*}"
+          cd package
+          test -s "ClaudeCollection-${version}-win-Setup.exe"
+          test -s "ClaudeCollectionApp-${version}-full.nupkg"
+          test -s releases.win.json
+          # Per ultimo l'elenco: le app installate lo leggono, e non deve nominare un pacchetto che manca ancora.
+          gh release upload "$TAG" "ClaudeCollection-${version}-win-Setup.exe" "ClaudeCollectionApp-${version}-full.nupkg" --clobber
+          gh release upload "$TAG" releases.win.json --clobber

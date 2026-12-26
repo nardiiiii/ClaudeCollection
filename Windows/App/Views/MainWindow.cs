@@ -2,6 +2,7 @@ using ClaudeCollection.Engines;
 using ClaudeCollection.Model;
 using ClaudeCollection.Shell;
 using ClaudeCollection.Terminal;
+using ClaudeCollection.Updates;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -34,6 +35,7 @@ sealed partial class MainWindow : Window
     readonly Shortcuts shortcuts;
     readonly Notifications notifications = new();
     readonly TrayIcon tray;
+    readonly Updater updater = new();
     /// Chats with a notification still to be seen.
     readonly HashSet<string> notified = [];
     bool isQuitting, isInFront;
@@ -61,11 +63,12 @@ sealed partial class MainWindow : Window
         git = new GitPage(this);
         foreach (var tab in new[] { chatTab, filesTab, gitTab }) tabs.Items.Add(tab);
         tabs.SelectedItem = chatTab;
-        var right = Ui.Rows(Ui.Fit, Ui.Fit, Ui.Rest).At(0, 1);
+        var right = Ui.Rows(Ui.Fit, Ui.Fit, Ui.Fit, Ui.Rest).At(0, 1);
         right.Background = Ui.Tint(12);
         right.Children.Add(notice.At(0));
-        right.Children.Add(tabs.At(1));
-        right.Children.Add(content.At(2));
+        right.Children.Add(new UpdateNotice(updater, () => Dialogs.Run(InstallUpdate)).At(1));
+        right.Children.Add(tabs.At(2));
+        right.Children.Add(content.At(3));
         foreach (var page in new UIElement[] { project, files, git, chat }) content.Children.Add(page);
         var columns = Ui.Columns(new GridLength(300), Ui.Rest).At(1);
         columns.Children.Add(sidebar);
@@ -99,7 +102,7 @@ sealed partial class MainWindow : Window
         };
         AppWindow.Closing += Closing;
         AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
-        root.Loaded += (_, _) => Dialogs.Run(Store.Start);
+        root.Loaded += (_, _) => { Dialogs.Run(Store.Start); updater.Start(); };
         ShowSelection();
     }
 
@@ -233,15 +236,22 @@ sealed partial class MainWindow : Window
         return items;
     }
 
-    public async void Quit()
+    public async void Quit() => await TryQuit();
+
+    Task InstallUpdate() => updater.Install(TryQuit);
+
+    /// False if the user prefers to leave the chats at work. `last` runs when the app is certain to end: if it fails, the app stays open.
+    async Task<bool> TryQuit(Action? last = null)
     {
-        if (isQuitting) return;
+        if (isQuitting) return true;
         Dialogs.Dismiss(); // the question below would wait behind it
         var busy = Store.BusyChats;
         if (busy > 0) BringToFront();
         if (busy > 0 && !await Dialogs.Confirm(busy == 1 ? "Una chat è ancora al lavoro" : $"{busy} chat sono ancora al lavoro",
-            "Uscendo, il lavoro in corso verrà interrotto. Le conversazioni restano salvate.", "Interrompi ed esci")) return;
+            "Uscendo, il lavoro in corso verrà interrotto. Le conversazioni restano salvate.", "Interrompi ed esci")) return false;
+        last?.Invoke();
         isQuitting = true;
+        updater.Stop();
         App.Closing();
         AppWindow.Hide();
         tray.Dispose();
@@ -251,6 +261,7 @@ sealed partial class MainWindow : Window
         // In this order: leaving with a web page still open counts as a crash for Windows. The app ends with its only window.
         chat.CloseWebPages();
         Close();
+        return true;
     }
 
     // Actions shared by the views
@@ -362,10 +373,33 @@ sealed partial class MainWindow : Window
             var status = await Store.Engine.Ask("claude.status");
             claude.Text = status.Flag("installed") ? $"Claude Code {status.Text("version")}: {status.Text("path")}" : "Claude Code non trovato";
         });
-        var version = typeof(MainWindow).Assembly.GetName().Version;
+        var installs = false;
+        // Here and not in a dialog: Windows shows one at a time.
+        var outcome = Ui.Text("", 12, secondary: true, wrap: true);
+        outcome.Visibility = Visibility.Collapsed;
+        var install = Ui.Button("Aggiorna e riavvia", () => { installs = true; Dialogs.Dismiss(); }, accent: true);
+        install.Visibility = Visibility.Collapsed;
+        Button check = null!;
+        check = Ui.Button(updater.CanInstall ? "Cerca aggiornamenti" : "Scarica l'ultima versione", () => Dialogs.Run(async () =>
+        {
+            if (!updater.CanInstall) { await Launcher.LaunchUriAsync(new Uri(Updater.Page)); return; }
+            check.IsEnabled = false;
+            outcome.Visibility = Visibility.Visible;
+            outcome.Text = "Ricerca in corso…";
+            try
+            {
+                var newer = await updater.CheckNow();
+                outcome.Text = newer == null ? $"La versione {updater.InstalledVersion} è la più recente."
+                    : $"Versione {newer} disponibile. L'app si chiuderà e si riaprirà aggiornata.";
+                install.Visibility = newer != null && updater.State != Updater.Stage.Installing ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch (Exception e) { outcome.Text = "Impossibile cercare aggiornamenti. " + Updater.Explain(e); }
+            check.IsEnabled = true;
+        }));
         var panel = Ui.Column(16,
             Ui.Column(8, Ui.Text("Cartelle dei progetti", bold: true), roots, Ui.Button("Aggiungi cartella…", () => Dialogs.Run(async () => { await AddRoot(); ListRoots(); }))),
-            flat, Ui.Column(4, notify, blocked), stays, destination, flags, new ActiveHours(this), claude, Ui.Text($"ClaudeCollection {version?.ToString(3)}", 12, secondary: true));
+            flat, Ui.Column(4, notify, blocked), stays, destination, flags, new ActiveHours(this), claude,
+            Ui.Column(8, Ui.Text($"ClaudeCollection {updater.InstalledVersion}", 12, secondary: true), outcome, Ui.Row(8, check, install)));
         await Dialogs.Show(new ContentDialog { Title = "Impostazioni", CloseButtonText = "Fine", Content = new ScrollViewer { Content = panel, Padding = new Thickness(0, 0, 16, 0) } });
         if (destination.SelectedIndex >= 0) p.Terminal = destination.SelectedIndex == 1 ? "terminal" : "app";
         p.Flat = flat.IsOn;
@@ -373,5 +407,6 @@ sealed partial class MainWindow : Window
         p.StaysInTray = stays.IsOn;
         await Store.Changed();
         if (flags.Text.Trim() != p.ExtraFlags) await Store.SetExtraFlags(flags.Text.Trim());
+        if (installs) await InstallUpdate();
     }
 }

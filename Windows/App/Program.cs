@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.XamlTypeInfo;
+using Velopack;
 
 namespace ClaudeCollection;
 
@@ -15,6 +16,9 @@ static class Program
     [STAThread]
     static void Main(string[] arguments)
     {
+        // First of all: the installer runs the app with arguments of its own, which end it here.
+        // Without applying updates at startup: a second copy, opened by mistake, would close the first with its chats at work.
+        VelopackApp.Build().SetArgs(arguments).SetAutoApplyOnStartup(false).Run();
         // Two copies would run two processes on the same conversation. The second one only brings the first to the front.
         using var mutex = new Mutex(true, Name, out var isFirst);
         using var activation = new EventWaitHandle(false, EventResetMode.AutoReset, Name + ".Activate");
