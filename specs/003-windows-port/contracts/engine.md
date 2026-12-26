@@ -46,7 +46,9 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 | `chat.openTerminal`, `chat.closeTerminal`, `chat.terminalTitle`, `chat.terminalEnded` | terminale incorporato; il comando da avviare arriva con l'evento `chat.terminal`. `chat.terminalEnded` è dovuta a ogni `chat.terminalStop`, anche per una chat già chiusa o un terminale mai partito |
 | `composer.search` | `chat`, `text`, `cursor` → elenco "/" filtrato |
 | `code.tokens` | `language` o `path`, `text` → parti da colorare |
-| `limits.read`, `limits.state` | nuova lettura; letture e previsione |
+| `limits.read` | nuova lettura; `availableAt` ("14:35") se è troppo presto, altrimenti nullo |
+| `limits.state` | stato dei limiti, sotto; `limits.changed` porta lo stesso oggetto |
+| `limits.setHours` | `days` (1 = domenica … 7), `start`, `end` in minuti dalla mezzanotte: le ore attive |
 | `files.*` | `list`, `search` (al massimo 500 risultati), `newFolder`, `newFile`, `rename`, `copy`, `move`; `delete` è definitiva e chiede `confirmed: true` |
 
 Le conversioni di percorso per WSL (`paths.*`) si aggiungono con la fase 5.
@@ -88,6 +90,33 @@ Regole:
 - Applicare gli eventi in ordine dà lo stesso stato di `chat.snapshot`. È la regola principale da provare nei test.
 - Gli eventi della stessa chat si raggruppano, al massimo 30 al secondo. Richieste di consenso e fine turno partono subito.
 - Le immagini viaggiano come percorso di file, mai dentro il messaggio.
+
+## Limiti
+
+Tutte le date sono millisecondi dal 1970. Testi e calcoli arrivano pronti: l'interfaccia disegna soltanto.
+
+| Campo | Contenuto |
+|-------|-----------|
+| `isUpdating`, `isAvailable` | lettura in corso; falso se l'account non ha limiti di abbonamento |
+| `critical` | posizione in `windows` del limite da mostrare nel riquadro, o nullo |
+| `age` | "2 min fa": l'età della lettura più recente, o vuoto |
+| `hours` | `{days, start, end}` |
+| `windows` | sempre due: settimana, poi 5 ore |
+| `chart` | grafico della settimana, o nullo senza letture |
+
+Ogni voce di `windows`: `name`, `status` (`waiting`, `fresh`, `stale`, `unavailable`), `words` (le poche parole del riquadro), `spoken` (suggerimento completo) e, solo con una lettura:
+
+- `used`, `even`, `projected`: numeri da 0 a 100 (`projected` può superarlo); `percent`: "42%"; `state`: `ok`, `tight`, `over`, `out`; `isOld`;
+- `burst`: "3%/h" o nullo; `one`, `two`: le due righe del verdetto; `pace`: "12 sopra il ritmo"; `reset`: "si azzera dom 12:00"; `age`;
+- `bar`: testo dentro la barra, o vuoto; `isDry`: se il testo dice quando finisce;
+- `ticks`: `[{from, to, label, isNow}]`, giorni o ore, con `from` e `to` da 0 a 1 lungo la barra.
+
+`chart`: `start`, `end`, `now`, `runsOut` (o nullo), `used`, `state`, `isOld`, `hasBreaks`, `isAhead`; `spans` `[[da, a]]` le ore attive; `even`, `usedLine`, `projection` (anche vuota) `[[data, valore]]`; `burst` due punti o nullo; `days` `[{from, to, label}]` con date; `names` `{even, projection, without}`, gli ultimi due nulli se non servono.
+
+## Agenti e comandi in background
+
+- `chat.agent` (`item`, `minimum`, `size`): `title`, `type`, `status` ("al lavoro, 3 azioni"), `outcome`, poi `unchanged: true` se il file ha ancora la grandezza `size`, altrimenti `size`, `hasMore`, `items`, `latestChecklist`. Un elemento può avere `kind: "instructions"` con `text`: ciò che Claude ha scritto all'agente.
+- `chat.shellOutput` (`item`, `size`): `title`, `status`, `outcome`, `command`, `canStop`, poi `unchanged: true`, oppure `missing: true`, oppure `text`, `isCut`, `size`.
 
 ## Errori
 

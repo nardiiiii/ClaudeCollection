@@ -159,7 +159,8 @@ sealed partial class ChatPage : Grid
             label.MaxWidth = 220;
             content.Children.Add(label);
             var button = new Button { Content = content, Padding = new Thickness(8, 3, 8, 3) };
-            button.Click += (_, _) => window.Dialogs.Run(() => new BackgroundDetail(window, shown.Id, id, isAgent).Show());
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, task.Text("title"));
+            button.Click += (_, _) => window.Dialogs.Run(() => window.ShowBackground(shown.Id, id, isAgent));
             tasks.Children.Add(button);
         }
         tasks.Visibility = tasks.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;

@@ -2,6 +2,25 @@ import Foundation
 
 extension ToolCall {
     /// The description Claude gave the command, else the command itself on one line.
+    var agentTitle: String {
+        guard let text = input["description"] as? String, !text.isEmpty else { return "Agente" }
+        return text
+    }
+
+    var agentType: String { input["subagent_type"] as? String ?? "general-purpose" }
+
+    var agentStatus: String {
+        let status = switch shownOutcome {
+        case .running: "al lavoro"
+        case .succeeded: "ha finito"
+        case .failed: "non riuscito"
+        case .denied: "rifiutato"
+        case .interrupted: "interrotto"
+        }
+        guard let actions = agent?.actions, actions > 0 else { return status }
+        return "\(status), \(actions == 1 ? "1 azione" : "\(actions) azioni")"
+    }
+
     var shellTitle: String {
         if let text = input["description"] as? String, !text.isEmpty { return text }
         let command = (input["command"] as? String ?? "")

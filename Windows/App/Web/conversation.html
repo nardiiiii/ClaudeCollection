@@ -2,7 +2,7 @@
 <html lang="it" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src https://files.local data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src https://files.local data:; font-src 'self'; frame-src https://preview.local; base-uri 'none'; form-action 'none'">
 <title>Conversazione</title>
 <link rel="stylesheet" href="rich/katex.min.css">
 <link rel="stylesheet" href="conversation.css">
@@ -24,6 +24,12 @@
 <dialog id="zoom" class="zoom">
   <img alt="Disegno">
   <button id="zoom-close" class="zoom-close" type="button">Chiudi</button>
+</dialog>
+<dialog id="preview" class="preview">
+  <div class="preview-bar">
+    <p class="preview-note">L'anteprima non si collega a internet: alcuni elementi potrebbero mancare.</p>
+    <button id="preview-close" type="button">Chiudi</button>
+  </div>
 </dialog>
 <script src="lib/markdown-it.min.js"></script>
 <script src="lib/purify.min.js"></script>

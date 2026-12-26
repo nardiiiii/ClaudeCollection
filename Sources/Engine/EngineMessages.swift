@@ -29,7 +29,7 @@ enum EngineMessages {
             "activity": chat.activity.map { ["text": text(of: $0, in: chat), "startedAt": date($0.startedAt)] as JSONObject } ?? NSNull(),
             "pending": chat.pending.map { request($0, project: chat.projectPath) },
             "tasks": chat.backgroundTasks.map {
-                ["id": $0.id, "title": $0.isAgent ? agentTitle($0) : $0.shellTitle, "kind": $0.isAgent ? "agent" : "shell", "outcome": name($0.shownOutcome)] as JSONObject
+                ["id": $0.id, "title": $0.isAgent ? $0.agentTitle : $0.shellTitle, "kind": $0.isAgent ? "agent" : "shell", "outcome": name($0.shownOutcome)] as JSONObject
             },
             "hasOlder": chat.hasOlderItems,
             "isLoadingHistory": chat.isLoadingHistory,
@@ -121,25 +121,6 @@ enum EngineMessages {
         ["name": c.name, "description": c.description, "argumentHint": c.argumentHint, "origin": c.origin, "isTerminalOnly": c.isTerminalOnly]
     }
 
-    static func limits(_ store: LimitStore, now: Date) -> JSONObject {
-        ["isUpdating": store.isUpdating, "windows": LimitWindow.allCases.map { window -> JSONObject in
-            var o: JSONObject = ["name": window.label]
-            switch store.status(of: window, now: now) {
-            case .waiting: o["status"] = "waiting"
-            case .fresh: o["status"] = "fresh"
-            case .stale: o["status"] = "stale"
-            case .unavailable: o["status"] = "unavailable"
-            }
-            guard let reading = store.current(window), let f = store.forecast(window, now: now) else { return o }
-            let verdict = LimitsText.verdict(window, f, reading, now: now)
-            o["used"] = reading.used; o["pace"] = f.evenPace; o["short"] = LimitsText.short(f, reading, now: now)
-            o["risk"] = f.state == .ok ? "ok" : f.state == .tight ? "tight" : "over"
-            o["verdict"] = [verdict.one, verdict.two].filter { !$0.isEmpty }.joined(separator: " ")
-            o["age"] = LimitsText.age(reading.readAt, now: now)
-            return o
-        }]
-    }
-
     // MARK: Names
 
     static func mode(_ m: PermissionMode) -> JSONObject { ["value": m.rawValue, "label": m.label, "skipsEveryRequest": m.skipsEveryRequest] }
@@ -183,10 +164,6 @@ enum EngineMessages {
         case .comment: "comment"
         case .number: "number"
         }
-    }
-
-    private static func agentTitle(_ t: ToolCall) -> String {
-        (t.input["description"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Agente"
     }
 
     private static func text(of activity: ChatActivity, in chat: LiveChat) -> String {

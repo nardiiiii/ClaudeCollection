@@ -158,12 +158,12 @@ description: "Task list per ClaudeCollection per Windows"
 **Independent Test**: scenario 4 di quickstart.md, con Mac e PC affiancati
 
 - [X] T069 [US4] Creare `Windows/App/Terminal/PseudoConsole.cs`, `Windows/App/Views/TerminalView.cs` e `Windows/App/Web/terminal.html`: ConPTY e xterm.js, passaggio dalla chat e ritorno tramite `chat.terminal` e `chat.terminalEnded`, senza scrivere l'ambiente su disco
-- [ ] T070 [P] [US4] Creare `Windows/App/Views/LimitsPanel.xaml`: limiti, previsione, grafico settimanale e un riquadro per account secondo la sezione "Limiti" di data-model.md; contesto in `Windows/App/Views/ChatPage.xaml`
-- [ ] T071 [P] [US4] Creare `Windows/App/Views/TaskStrip.xaml`: agenti e comandi in background, dettagli dal vivo e interruzione. **Ci sono la striscia e i dettagli di base (`ChatPage.cs`, `BackgroundDetail.cs`); mancano i dettagli completi degli agenti**
+- [ ] T070 [P] [US4] Creare `Windows/App/Views/LimitsPanel.cs`: limiti, previsione, grafico settimanale e un riquadro per account secondo la sezione "Limiti" di data-model.md; contesto in `Windows/App/Views/ChatPage.cs`. **Fatti riquadro, dettaglio (`LimitsDetail.cs`), grafico, ore attive e contesto; manca un riquadro per account, che serve solo con WSL (fase 5)**
+- [X] T071 [P] [US4] Agenti e comandi in background: striscia in `Windows/App/Views/ChatPage.cs`, conversazione dal vivo in `AgentDetail.cs`, output e interruzione in `ShellDetail.cs`; dati in `Sources/Engine/BackgroundRequests.swift`
 - [ ] T072 [US4] Creare `Windows/App/Web/rich.js`: formule e Mermaid da `Resources/web/`, SVG, immagini, fonti, elenchi di attività, ragionamento; immagini remote dopo un clic. Fatti: formule, Mermaid (`Windows/App/Views/DiagramRenderer.cs`, in una pagina a parte) e SVG; mancano le immagini remote
-- [ ] T073 [US4] Creare `Windows/App/Views/HtmlPreview.cs`: anteprima isolata, senza rete né file (R4)
+- [X] T073 [US4] Anteprima HTML isolata, senza rete né file (R4): `HtmlPreview` in `Windows/App/Views/MessagePage.cs` e riquadri in `Windows/App/Web/conversation.js`
 - [ ] T074 [US4] Aggiungere a `Windows/App/Views/Composer.xaml` elenco "/", richiamo con ↑ e ↓, allegati da selezione, trascinamento e appunti, screenshot compresi. **Fatto in `Composer.cs`; da provare trascinamento e appunti su un PC**
-- [ ] T075 [P] [US4] Creare `Windows/App/Views/OpenChatsPanel.xaml`: chat aperte con stato, e indicatori nella barra laterale
+- [X] T075 [P] [US4] Creare `Windows/App/Views/OpenChatsPanel.cs`: chat aperte con stato, e indicatori nella barra laterale
 - [X] T076 [P] [US4] Creare `Windows/App/Views/FilesPage.cs`: navigazione, nuova cartella, rinomina, copia, spostamento, trascinamento, anteprima con spazio. **Da provare su un PC: trascinamento e appunti con Esplora file**
 - [X] T077 [US4] Creare `Sources/Engine/GitRequests.swift` e `Windows/App/Views/GitPage.cs` per la vista Git di `specs/004-git-view/spec.md`, con `git` cercato nell'ambiente del progetto
 - [ ] T078 [US4] (PC, Claude) Confrontare ogni voce del `README.md` tra Mac e PC e scrivere lì le differenze dichiarate con il motivo (FR-004, SC-010)

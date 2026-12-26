@@ -11,11 +11,12 @@ static class WebPages
     /// One for all the pages: two on the same folder would have to be identical.
     public static Task<CoreWebView2Environment> Environment() => environment ??= CoreWebView2Environment.CreateWithOptionsAsync(
         "", Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "ClaudeCollection", "WebView2"),
-        new CoreWebView2EnvironmentOptions()).AsTask();
+        // No address outside the app can even be looked up: a last barrier under the rules of each page.
+        new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--host-resolver-rules=\"MAP * ~NOTFOUND\"" }).AsTask();
 
-    /// `other` may answer requests outside the folder; all the rest is refused. `failed` runs when the page has crashed and is about to start again.
+    /// `other` may answer requests outside the folder; all the rest is refused. `mayFrame` tells what a frame of the page may show. `failed` runs when the page has crashed and is about to start again.
     public static void Open(CoreWebView2 core, string host, string name, Action<JsonObject> received, Action failed,
-        Func<string, CoreWebView2WebResourceResponse?>? other = null)
+        Func<string, CoreWebView2WebResourceResponse?>? other = null, Func<string, bool>? mayFrame = null)
     {
         string origin = $"https://{host}/", page = origin + name;
         core.Settings.AreDevToolsEnabled = false;
@@ -33,7 +34,7 @@ static class WebPages
             e.Response = other?.Invoke(e.Request.Uri) ?? core.Environment.CreateWebResourceResponse(null, 403, "Forbidden", "");
         };
         core.NavigationStarting += (_, e) => e.Cancel = e.Uri != page; // links must not replace the page
-        core.FrameNavigationStarting += (_, e) => e.Cancel = true;
+        core.FrameNavigationStarting += (_, e) => e.Cancel = mayFrame?.Invoke(e.Uri) != true;
         core.NewWindowRequested += (_, e) => e.Handled = true;
         core.DownloadStarting += (_, e) => e.Cancel = true;
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;

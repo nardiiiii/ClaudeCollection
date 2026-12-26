@@ -2,53 +2,12 @@ import SwiftUI
 
 // The layout, the wording and the risk colours follow the Agent Usage widget of herdr power tools.
 
-// MARK: - Rows
+// MARK: - Colours
 
-/// What the views show about one window.
-private struct LimitRow: Identifiable {
-    let window: LimitWindow
-    var id: LimitWindow { window }
-    /// Nil until the first reading, or after the window has reset.
-    var reading: LimitReading?
-    var forecast: Forecast?
-    var isOld = false
-
-    @MainActor static func all(_ limits: LimitStore, now: Date) -> [LimitRow] {
-        [LimitWindow.week, .fiveHour].map { w in
-            let status = limits.status(of: w, now: now)
-            guard status == .fresh || status == .stale, let r = limits.current(w), let f = limits.forecast(w, now: now) else { return LimitRow(window: w) }
-            return LimitRow(window: w, reading: r, forecast: f, isOld: status == .stale)
-        }
-    }
-
-    @MainActor static func isUnavailable(_ limits: LimitStore, now: Date) -> Bool {
-        LimitWindow.allCases.allSatisfy { limits.status(of: $0, now: now) == .unavailable }
-    }
-
-    /// The limit that matters most: an exhausted one stops every chat, then comes the one that runs out first or gets closest to the end.
-    static func critical(_ rows: [LimitRow]) -> LimitRow? {
-        func rank(_ r: LimitRow) -> (Int, Double) {
-            guard let f = r.forecast else { return (4, 0) }
-            if f.state == .out { return (0, -(r.reading?.resetsAt.timeIntervalSinceReferenceDate ?? 0)) }
-            if let date = f.runsOutAt { return (r.isOld ? 3 : 1, date.timeIntervalSinceReferenceDate) }
-            return (r.isOld ? 3 : 2, -f.projected)
-        }
-        return rows.filter { $0.reading != nil }.min { rank($0) < rank($1) }
-    }
-
+extension LimitRow {
     var tint: Color {
         guard let forecast, !isOld else { return .secondary }
         return .risk(forecast.state)
-    }
-
-    @MainActor func words(now: Date) -> String {
-        guard let reading, let forecast else { return "in attesa di una lettura" }
-        return isOld ? "\(LimitsText.percent(reading.used)) letto \(LimitsText.age(reading.readAt, now: now))"
-            : LimitsText.short(forecast, reading, now: now)
-    }
-
-    @MainActor func spoken(now: Date) -> String {
-        "\(window.label): \(reading.map { "\(Int($0.used.rounded())) per cento, " } ?? "")\(words(now: now))"
     }
 }
 
@@ -382,16 +341,16 @@ private struct LimitRuler: View {
                 }
             }
             if !isOut {
-                let dry = f.runsOutAt.map { "finisce \(LimitsText.day($0, now: now)) ~\(LimitsText.time($0))" }
-                let label = context.resolve(Text(dry ?? "arriverà \(LimitsText.to(f.projected))")
-                    .font(.system(size: 11)).foregroundStyle(dry == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(row.tint)))
+                let dry = f.runsOutAt != nil
+                let label = context.resolve(Text(row.bar(now: now))
+                    .font(.system(size: 11)).foregroundStyle(dry ? AnyShapeStyle(row.tint) : AnyShapeStyle(.secondary)))
                 let w = label.measure(in: size).width
-                if dry != nil, end - used >= w + 24 {
+                if dry, end - used >= w + 24 {
                     // On a plate, or the hatching would run through the words.
                     let plate = CGRect(x: end - w - 18, y: top + 2, width: w + 12, height: h - 4)
                     context.fill(Path(roundedRect: plate, cornerRadius: 3), with: .style(.background))
                     context.draw(label, at: CGPoint(x: plate.midX, y: plate.midY))
-                } else if dry == nil, size.width - end >= w + 12 {
+                } else if !dry, size.width - end >= w + 12 {
                     context.draw(label, at: CGPoint(x: end + 6, y: top + h / 2), anchor: .leading)
                 }
             }
@@ -402,28 +361,15 @@ private struct LimitRuler: View {
         .frame(height: Self.barHeight + 24)
     }
 
-    /// The days are as wide as their active hours, so that they match the tick of the even pace.
     private func ticks(_ context: GraphicsContext, _ size: CGSize, _ r: LimitReading, y: CGFloat) {
-        let calendar = Calendar.current
-        let end = r.resetsAt, start = end.addingTimeInterval(-row.window.length)
-        let isWeek = row.window == .week
-        let total = isWeek ? hours.activeTime(from: start, to: end, calendar: calendar) : row.window.length
-        guard total > 0 else { return }
-        func x(_ date: Date) -> CGFloat {
-            let part = isWeek ? hours.activeTime(from: start, to: date, calendar: calendar) : date.timeIntervalSince(start)
-            return size.width * part / total
-        }
-        var from = calendar.dateInterval(of: isWeek ? .day : .hour, for: start)?.start ?? start
-        while from < end {
-            guard let next = calendar.date(byAdding: isWeek ? .day : .hour, value: 1, to: from) else { return }
-            let a = x(max(from, start)), b = x(min(next, end))
-            if from > start { context.fill(Path(CGRect(x: a, y: y, width: 1, height: 4)), with: .style(.tertiary)) }
-            if b - a >= (isWeek ? 26 : 40) {
-                let isNow = from <= now && now < next
-                context.draw(Text(isWeek ? LimitsText.dayName(from) : LimitsText.time(from)).font(.system(size: 10.5, weight: isNow ? .semibold : .regular))
-                    .foregroundStyle(isNow ? .primary : .tertiary), at: CGPoint(x: a + 4, y: y + 1), anchor: .topLeading)
+        for (i, tick) in WeekLines.ticks(window: row.window, resetsAt: r.resetsAt, hours: hours, now: now).enumerated() {
+            let a = size.width * tick.from, b = size.width * tick.to
+            // The first tick starts at the window's start, which has no mark.
+            if i > 0 { context.fill(Path(CGRect(x: a, y: y, width: 1, height: 4)), with: .style(.tertiary)) }
+            if b - a >= (row.window == .week ? 26 : 40) {
+                context.draw(Text(tick.label).font(.system(size: 10.5, weight: tick.isNow ? .semibold : .regular))
+                    .foregroundStyle(tick.isNow ? .primary : .tertiary), at: CGPoint(x: a + 4, y: y + 1), anchor: .topLeading)
             }
-            from = next
         }
     }
 }
@@ -445,24 +391,17 @@ private struct WeekChart: View {
     private static let axis: CGFloat = 38
     private static let foot: CGFloat = 18
 
-    private var end: Date { reading.resetsAt }
-    private var start: Date { end.addingTimeInterval(-LimitWindow.week.length) }
-
     var body: some View {
-        let spans = hours.spans(from: start, to: end)
-        let total = spans.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) }
-        let even = line(from: start, value: 0, to: end, rate: total > 0 ? 100 / total : 0)
-        let projection = forecast.state == .out || total == 0 ? [] : line(from: now, value: reading.used, to: forecast.runsOutAt ?? end, rate: forecast.projected / total)
-        let used = usedPoints
+        let lines = WeekLines(reading: reading, forecast: forecast, history: history, hours: hours, now: now)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 ClaudeIcon(size: 13)
                 Text("Settimana").fontWeight(.semibold)
                 Spacer()
-                Text(caption(even: even, used: used, projection: projection, hasBreaks: hasBreaks(spans)))
+                Text(caption(lines))
                     .font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
             }
-            Canvas { context, size in draw(context, size, spans: spans, even: even, projection: projection, used: used) }
+            Canvas { context, size in draw(context, size, lines) }
                 .frame(height: 190)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .onContinuousHover { phase in
@@ -473,53 +412,21 @@ private struct WeekChart: View {
         }
     }
 
-    /// Points where the slope changes.
-    private func line(from: Date, value: Double, to: Date, rate: Double) -> [Point] {
-        var points: [Point] = [(from, value)], v = value
-        for span in hours.spans(from: from, to: to) {
-            points.append((span.start, v))
-            v = min(100, v + rate * span.end.timeIntervalSince(span.start))
-            points.append((span.end, v))
-        }
-        points.append((to, v))
-        return points
-    }
-
-    /// The recorded use, from 0 at the start of the window to the last reading.
-    private var usedPoints: [Point] {
-        var points = history.filter { abs($0.resetsAt.timeIntervalSince(end)) < 300 && $0.readAt <= reading.readAt }
-            .sorted { $0.readAt < $1.readAt }.map { Point($0.readAt, $0.used) }
-        if points.last?.date != reading.readAt { points.append((reading.readAt, reading.used)) }
-        return [(start, 0)] + points + [(now, reading.used)]
-    }
-
-    private func hasBreaks(_ spans: [(start: Date, end: Date)]) -> Bool {
-        spans.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) } < LimitWindow.week.length - 3700
-    }
-
-    private func value(_ points: [Point], at date: Date) -> Double? {
-        guard let first = points.first, let last = points.last, date >= first.date, date <= last.date else { return nil }
-        for (a, b) in zip(points, points.dropFirst()) where date <= b.date {
-            let length = b.date.timeIntervalSince(a.date)
-            return length <= 0 ? b.value : a.value + (b.value - a.value) * date.timeIntervalSince(a.date) / length
-        }
-        return last.value
-    }
-
-    private func date(at x: CGFloat, width: CGFloat) -> Date {
+    private func date(at x: CGFloat, width: CGFloat, start: Date) -> Date {
         start.addingTimeInterval(LimitWindow.week.length * min(1, max(0, (x - Self.axis) / max(1, width - Self.axis))))
     }
 
-    private func caption(even: [Point], used: [Point], projection: [Point], hasBreaks: Bool) -> String {
-        guard let pointer else { return hasBreaks ? "ombreggiate: ore non attive" : "" }
-        let date = date(at: pointer, width: width)
-        let pace = LimitsText.percent(value(even, at: date) ?? 0)
+    private func caption(_ lines: WeekLines) -> String {
+        guard let pointer else { return lines.hasBreaks ? "ombreggiate: ore non attive" : "" }
+        let date = date(at: pointer, width: width, start: lines.start)
+        let pace = LimitsText.percent(WeekLines.value(lines.even, at: date) ?? 0)
         let past = date <= now
-        let here = value(past ? used : projection, at: date).map(LimitsText.percent) ?? "–"
+        let here = WeekLines.value(past ? lines.used : lines.projection, at: date).map(LimitsText.percent) ?? "–"
         return "\(LimitsText.moment(date, now: now)): \(here) \(past ? "usato" : "previsto"), ritmo \(pace)"
     }
 
-    private func draw(_ context: GraphicsContext, _ size: CGSize, spans: [(start: Date, end: Date)], even: [Point], projection: [Point], used: [Point]) {
+    private func draw(_ context: GraphicsContext, _ size: CGSize, _ lines: WeekLines) {
+        let start = lines.start, end = lines.end, spans = lines.spans, even = lines.even, projection = lines.projection, used = lines.used
         let x0 = Self.axis, x1 = size.width - 1, y0: CGFloat = 8, y1 = size.height - Self.foot
         func x(_ d: Date) -> CGFloat { x0 + (x1 - x0) * d.timeIntervalSince(start) / LimitWindow.week.length }
         func y(_ v: Double) -> CGFloat { y1 - (y1 - y0) * min(100, max(0, v)) / 100 }
@@ -541,14 +448,13 @@ private struct WeekChart: View {
         for v in [50.0, 100] {
             context.draw(Text(LimitsText.percent(v)).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.tertiary), at: CGPoint(x: x0 - 6, y: y(v)), anchor: .trailing)
         }
-        var day = Calendar.current.startOfDay(for: start)
-        while day < end, let next = Calendar.current.date(byAdding: .day, value: 1, to: day) {
-            let a = x(max(day, start))
-            if day > start { context.fill(Path(CGRect(x: a, y: y1, width: 1, height: 5)), with: .color(.primary.opacity(0.2))) }
-            if x(min(next, end)) - a >= 28 {
-                context.draw(Text(LimitsText.dayName(day)).font(.system(size: 10.5)).foregroundStyle(.tertiary), at: CGPoint(x: a + 4, y: y1 + 4), anchor: .topLeading)
+        for (i, day) in lines.days.enumerated() {
+            let a = x(day.from)
+            // The first day starts at the window's start, which has no mark.
+            if i > 0 { context.fill(Path(CGRect(x: a, y: y1, width: 1, height: 5)), with: .color(.primary.opacity(0.2))) }
+            if x(day.to) - a >= 28 {
+                context.draw(Text(day.label).font(.system(size: 10.5)).foregroundStyle(.tertiary), at: CGPoint(x: a + 4, y: y1 + 4), anchor: .topLeading)
             }
-            day = next
         }
         // The stretch without any left.
         if let runsOut = forecast.runsOutAt {
@@ -581,7 +487,7 @@ private struct WeekChart: View {
         func name(_ text: String, _ style: some ShapeStyle, of points: [Point], isUpper: Bool) {
             let words = label(text, style)
             let s = words.measure(in: size)
-            func height(_ at: CGFloat) -> CGFloat { y(value(points, at: date(at: at, width: size.width)) ?? points.last?.value ?? 100) }
+            func height(_ at: CGFloat) -> CGFloat { y(WeekLines.value(points, at: date(at: at, width: size.width, start: start)) ?? points.last?.value ?? 100) }
             var right = x1 - 4
             if isUpper { while right - s.width > x0, height(right) - s.height - 4 < y0 + 2 { right -= 8 } }
             let top = isUpper ? height(right) - s.height - 4 : min(y1 - s.height - 2, height(right - s.width) + 4)

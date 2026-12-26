@@ -115,6 +115,11 @@ final class Engine {
         case "limits.read":
             let tooSoon = limits.updateNow()
             return ["availableAt": tooSoon.map { LimitsText.time($0) } ?? NSNull()]
+        case "limits.setHours":
+            guard let days = p.values["days"] as? [Int], let start = p.int("start"), let end = p.int("end"),
+                  !days.isEmpty, days.allSatisfy((1...7).contains), 0 <= start, start < end, end <= 1440 else { throw EngineError.invalid("hours") }
+            limits.hours = ActiveHours(days: Set(days), start: start, end: end)
+            return [:]
         case "limits.state": return EngineMessages.limits(limits, now: .now)
         default: throw EngineError(code: "unknownMethod", message: "Richiesta sconosciuta: \(method)")
         }
@@ -327,8 +332,8 @@ final class Engine {
         case "chat.stopTask":
             let item = try tool(p, in: c)
             guard await c.stopTask(item) else { throw EngineError(code: "failed", message: "Claude Code non ha interrotto il comando.") }
-        case "chat.agent": return try await agent(p, in: c)
-        case "chat.shellOutput": return try await shellOutput(p, in: c)
+        case "chat.agent": return try await agent(try tool(p, in: c), p, in: c)
+        case "chat.shellOutput": return try await shellOutput(try tool(p, in: c), p, in: c)
         case "chat.openTerminal":
             guard !c.isBusy || p.bool("confirmed") == true else { throw EngineError(code: "busy", message: "Passando al terminale il lavoro in corso verrà interrotto; la conversazione resta salvata.") }
             c.switchToTerminal()
@@ -373,30 +378,6 @@ final class Engine {
         let id = try p.string("item")
         guard let item = c.items.last(where: { $0.id == id }), case .tool(let call) = item.content else { throw EngineError.invalid("item") }
         return call
-    }
-
-    private func agent(_ p: Params, in c: LiveChat) async throws -> JSONObject {
-        let call = try tool(p, in: c), minimum = p.int("minimum") ?? 80, isRunning = call.shownOutcome == .running
-        guard let session = c.transcriptURL else { return ["found": false] }
-        let page = await Task.detached { () -> (items: [ChatItem], hasMore: Bool)? in
-            TranscriptReader.agentURL(startedBy: call.id, session: session)
-                .flatMap { TranscriptReader(url: $0, isAgent: true, isRunning: isRunning) }?.previousPage(minimum: minimum)
-        }.value
-        guard let page else { return ["found": false] }
-        return ["found": true, "hasMore": page.hasMore, "items": page.items.map { EngineMessages.item($0, project: c.projectPath) }]
-    }
-
-    private func shellOutput(_ p: Params, in c: LiveChat) async throws -> JSONObject {
-        let call = try tool(p, in: c), known = p.int("size")
-        if let file = call.details.backgroundOutput {
-            switch await Task.detached(operation: { ShellFile.read(file, knownSize: known) }).value {
-            case .unchanged: return ["unchanged": true]
-            case .missing: return ["missing": true]
-            case .read(let text, let isCut, let size): return ["text": text, "isCut": isCut, "size": size]
-            }
-        }
-        guard let text = await c.taskOutput(call) else { return ["missing": true] }
-        return ["text": text, "isCut": false]
     }
 
     // MARK: Changes

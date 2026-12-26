@@ -8,6 +8,7 @@ namespace ClaudeCollection.Views;
 sealed class Dialogs(FrameworkElement owner)
 {
     readonly SemaphoreSlim one = new(1);
+    ContentDialog? shown;
 
     public async Task<ContentDialogResult> Show(ContentDialog dialog)
     {
@@ -15,10 +16,14 @@ sealed class Dialogs(FrameworkElement owner)
         try
         {
             dialog.XamlRoot = owner.XamlRoot;
+            shown = dialog;
             return await dialog.ShowAsync();
         }
-        finally { one.Release(); }
+        finally { shown = null; one.Release(); }
     }
+
+    /// As if the user had closed it.
+    public void Dismiss() => shown?.Hide();
 
     public Task Tell(string title, string text) => Show(new ContentDialog { Title = title, Content = Ui.Text(text, wrap: true), CloseButtonText = "OK" });
 

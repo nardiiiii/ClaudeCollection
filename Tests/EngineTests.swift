@@ -162,6 +162,44 @@ import Testing
         for key in whole.0.keys { #expect(data([fields[key]!]) == data([whole.0[key]!]), "\(key)") }
     }
 
+    /// The preview of an agent must tell who writes to it, and must not send the whole conversation again every second.
+    @MainActor @Test func anAgentIsReadAgainOnlyWhenItWritesMore() async throws {
+        let world = FakeWorld(), engine = engine(world) { _ in }, folder = temporaryFolder()
+        let agents = folder.appendingPathComponent("s/subagents")
+        try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
+        try Data(#"{"toolUseId":"ag1"}"#.utf8).write(to: agents.appendingPathComponent("agent-a.meta.json"))
+        try Data("""
+            {"type":"user","uuid":"u","isSidechain":true,"message":{"role":"user","content":"controlla"}}
+            {"type":"assistant","uuid":"a","isSidechain":true,"message":{"role":"assistant","content":[{"type":"text","text":"fatto"}]}}
+
+            """.utf8).write(to: agents.appendingPathComponent("agent-a.jsonl"))
+        world.transcript = folder.appendingPathComponent("s.jsonl")
+        let call = ToolCall(id: "ag1", name: "Agent", input: ["prompt": "controlla"]), chat = world.chat()
+        let first = try await engine.agent(call, Params([:]), in: chat)
+        #expect((first["items"] as? [JSONObject])?.map { $0["kind"] as? String } == ["instructions", "assistant"])
+        let again = try await engine.agent(call, Params(["size": try #require(first["size"])]), in: chat)
+        #expect(again["unchanged"] as? Bool == true && again["items"] == nil)
+        // Claude Code may not have written the file yet.
+        world.transcript = nil
+        let missing = try await engine.agent(call, Params([:]), in: chat)
+        #expect((missing["items"] as? [JSONObject])?.map { $0["text"] as? String } == ["controlla"])
+    }
+
+    /// A value that JSON cannot hold would lose the message, or stop the engine.
+    @MainActor @Test(arguments: [0, 42, 100] as [Double]) func limitsAreAlwaysValidJSON(used: Double) {
+        let limits = LimitStore(fileURL: temporaryFolder().appendingPathComponent("limits.json"), defaults: temporaryDefaults(),
+                                read: { LimitAnswer(result: .unavailable, account: nil) }, isInForeground: { false })
+        #expect(JSONSerialization.isValidJSONObject(EngineMessages.limits(limits, now: .now)))
+        limits.receive(LimitSnapshot(values: [.week: LimitValue(used: used, resetsAt: .now + 3 * 86400), .fiveHour: LimitValue(used: used, resetsAt: .now + 3600)]), account: "A")
+        // Without active hours the calculations divide by zero.
+        for hours in [ActiveHours.standard, ActiveHours(days: [], start: 0, end: 0)] {
+            limits.hours = hours
+            let message = EngineMessages.limits(limits, now: .now)
+            #expect(JSONSerialization.isValidJSONObject(message))
+            #expect(message["chart"] is JSONObject)
+        }
+    }
+
     @Test func deletesForGoodOnlyWhenConfirmed() async throws {
         let file = temporaryFolder().appendingPathComponent("a.txt")
         #expect(FileManager.default.createFile(atPath: file.path, contents: nil))

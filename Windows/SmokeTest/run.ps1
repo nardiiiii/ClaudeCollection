@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 if (-not $env:CI) { throw 'Questa prova scrive in ~\.claude e nelle preferenze: si esegue solo su GitHub.' }
 Set-Location (Split-Path (Split-Path $PSScriptRoot))
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms, Microsoft.VisualBasic
 $shots = New-Item 'dist\schermate' -ItemType Directory -Force
 
 dotnet publish Windows\SmokeTest\FakeClaude\FakeClaude.csproj -c Release -r win-x64 --self-contained -o "$HOME\.local\bin"
@@ -74,6 +74,28 @@ function Wait-Content($path, $text) {
   throw "$path non contiene: $text"
 }
 function Select-Tab($name) { (Find $name ListItem).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
+# Un pulsante il cui nome non è noto in anticipo, per esempio una percentuale
+function Find-Text($pattern, $seconds = 20) {
+  $until = (Get-Date).AddSeconds($seconds)
+  $mine = [System.Windows.Automation.PropertyCondition]::new($uia::ProcessIdProperty, $app.Id)
+  while ((Get-Date) -lt $until) {
+    if ($app.HasExited) { throw "L'app si è chiusa da sola, codice $($app.ExitCode)" }
+    foreach ($window in $uia::RootElement.FindAll('Children', $mine)) {
+      foreach ($element in $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
+        if ($element.Current.Name -match $pattern) { return $element }
+      }
+    }
+    Start-Sleep -Milliseconds 300
+  }
+  throw "Non trovato un testo: $pattern"
+}
+# Preme il pulsante se compare entro pochi secondi, altrimenti va avanti
+function Press-IfShown($name, $seconds = 3) {
+  try { Find $name Button $seconds | Out-Null } catch { return }
+  Press $name
+}
+# I limiti si chiedono solo con la finestra in primo piano
+function Focus-App { [Microsoft.VisualBasic.Interaction]::AppActivate($app.Id) | Out-Null }
 
 try {
   Find 'demo' Text | Out-Null
@@ -96,9 +118,22 @@ try {
   Start-Sleep 4 # il primo diagramma avvia una pagina a parte
   Screenshot '4-risposta'
 
+  # Un agente e un comando in background, ancora in corso
+  Press 'Controlla i test'
+  Find 'Chiudi' Button | Out-Null
+  Screenshot '4c-agente'
+  Press 'Chiudi'
+  Press 'npm run dev'
+  Find 'Interrompi' Button | Out-Null
+  Screenshot '4d-comando'
+  Press 'Interrompi'
+  Press 'Chiudi'
+
   # I tasti vanno alla finestra in primo piano: premere i pulsanti da qui non ce la porta
   (Find 'Messaggio').SetFocus()
   Press 'Passa al terminale incorporato'
+  # C'è ancora un agente in corso: la chat è occupata e l'app chiede conferma
+  Press 'Interrompi e passa'
   Wait-Content "$demo\terminale.txt" 'avviato'
   Find 'Torna alla chat' Button | Out-Null
   Start-Sleep 1
@@ -123,12 +158,28 @@ try {
   Find 'File cambiati (1)' Text | Out-Null
   Screenshot '7-commit'
 
+  # Limiti: la percentuale più urgente sta nel pannello della barra laterale
+  Focus-App
+  try { $limit = Find-Text '71%|42%' 15 } catch { [System.Windows.Forms.SendKeys]::SendWait('{F5}'); $limit = Find-Text '71%|42%' 30 }
+  Write-Output "Limite mostrato: $($limit.Current.Name)"
+  Press 'Dettaglio dei limiti'
+  Find 'Chiudi' Button | Out-Null
+  Screenshot '8-limiti'
+  Press 'Chiudi'
+
+  # Elenco delle chat aperte
+  Press 'Mostra l''elenco delle chat aperte'
+  Screenshot '9-chat-aperte'
+
   # Si esce con il terminale ancora aperto
   Set-Content "$demo\terminale.txt" ''
   Select-Tab 'Chat'
   Press 'Passa al terminale incorporato'
+  Press-IfShown 'Interrompi e passa'
   Wait-Content "$demo\terminale.txt" 'avviato'
   $app.CloseMainWindow() | Out-Null
+  # Con un lavoro in corso l'app chiede conferma prima di uscire
+  Press-IfShown 'Interrompi ed esci' 10
   if (-not $app.WaitForExit(15000)) { throw "L'app non si chiude" }
   if ($app.ExitCode -ne 0) { throw "L'app si chiude con un errore: $($app.ExitCode)" }
   Start-Sleep 2

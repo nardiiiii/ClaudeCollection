@@ -22,7 +22,6 @@ sealed partial class Sidebar : Grid
     readonly ObservableCollection<Row> rows = [];
     readonly ListView list;
     readonly StackPanel empty = new() { Spacing = 12, Margin = new Thickness(20), VerticalAlignment = VerticalAlignment.Center };
-    readonly StackPanel limits = new() { Spacing = 4, Margin = new Thickness(16, 8, 16, 12) };
     bool isUpdating;
 
     public Sidebar(MainWindow window)
@@ -38,7 +37,7 @@ sealed partial class Sidebar : Grid
             ListOptions(),
             Ui.IconButton(Icons.Refresh, "Aggiorna (F5)", () => window.Dialogs.Run(store.Reload)),
             Ui.IconButton(Icons.Settings, "Impostazioni", () => window.Dialogs.Run(window.ShowSettings)));
-        var top = Ui.Column(6, search, tools);
+        var top = Ui.Column(6, search, new LimitsPanel(window), tools);
         top.Margin = new Thickness(12, 4, 12, 4);
         Children.Add(top);
 
@@ -52,11 +51,10 @@ sealed partial class Sidebar : Grid
         list.SelectionChanged += (_, _) => { if (!isUpdating && list.SelectedItem is Row { Selectable: true } row) store.Select(row.Path); };
         Children.Add(list.At(1));
         Children.Add(empty.At(1));
-        Children.Add(limits.At(2));
+        Children.Add(new OpenChatsPanel(window).At(2));
 
         store.RowsChanged += Update;
         store.SelectionChanged += Select;
-        store.LimitsChanged += ShowLimits;
         Update();
     }
 
@@ -199,23 +197,5 @@ sealed partial class Sidebar : Grid
             menu.Items.Add(Ui.Item("Copia percorso", () => Ui.Copy(path), Icons.Copy));
         };
         return menu;
-    }
-
-    void ShowLimits()
-    {
-        limits.Children.Clear();
-        foreach (var limit in store.Limits.List("windows"))
-        {
-            if (limit["used"] == null) continue;
-            var line = Ui.Columns(Ui.Rest, Ui.Fit);
-            line.Children.Add(Ui.Text(limit.Text("name"), 12, secondary: true));
-            line.Children.Add(Ui.Text(limit.Text("short"), 12).At(0, 1));
-            var used = new ProgressBar { Minimum = 0, Maximum = 100, Value = limit.Number("used") };
-            if (limit.Text("risk") == "over") used.Foreground = Ui.Red();
-            else if (limit.Text("risk") == "tight") used.Foreground = Ui.Orange();
-            var item = Ui.Column(3, line, used);
-            ToolTipService.SetToolTip(item, $"{limit.Text("verdict")}\n{limit.Text("age")}".Trim());
-            limits.Children.Add(item);
-        }
     }
 }

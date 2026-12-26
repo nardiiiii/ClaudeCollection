@@ -30,6 +30,13 @@
   const DRAWING_LIMIT = 50000; // longer Mermaid sources stay code
   const DRAWINGS_LIMIT = 200;
   const DRAWING_ERROR = 'Il diagramma ha errori: ecco il testo.';
+  const PREVIEW_ORIGIN = 'https://preview.local/';
+  const PREVIEW_WAIT_MS = 5000;
+  const PREVIEW_MAX_HEIGHT = 10000; // whatever a page reports, it is clamped to this
+  const PREVIEW_UNAVAILABLE = "L'anteprima non è disponibile.";
+  const WIDGET_START = 200;
+  const WIDGET_MAX = 480;
+  const DEFAULT_EMPTY = emptyNote.textContent;
 
   const entries = new Map(); // id -> { item, node, ui }
   let order = [];
@@ -353,6 +360,145 @@
   zoom.addEventListener('click', (event) => { if (event.target === zoom) zoom.close(); });
   document.getElementById('zoom-close').addEventListener('click', () => zoom.close());
 
+  // ---- Previews: Claude's HTML runs in a sandboxed frame at another address, never in this page ----
+
+  const previewDialog = document.getElementById('preview');
+  let dialogFrame = null; // what the dialog shows: a frame, or the note
+  let dialogTicket = 0; // an answer meant for an earlier opening must not reach a later one
+  let previewSeq = 0;
+  const previewWaiting = new Map(); // key -> callback(refused) while the host keeps the HTML
+  const previewFrames = new Map(); // frame in a conversation -> callback(height)
+  const startOnScreen = new WeakMap(); // widget -> callback, run once it comes near the screen
+  const nearScreen = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      nearScreen.unobserve(entry.target);
+      const start = startOnScreen.get(entry.target);
+      if (start) start();
+    }
+  }, { root: scroller, rootMargin: '200px 0px' });
+
+  function newPreviewKey() {
+    return 'p' + Date.now().toString(36) + (++previewSeq).toString(36);
+  }
+
+  // done(key) once the host keeps the HTML, done(null) if it refuses or does not answer.
+  // holder.preview remembers the key, so a redrawn widget does not send its HTML again.
+  function keepPreview(html, holder, done) {
+    if (holder.preview && holder.preview.html === html) {
+      done(holder.preview.key);
+      return;
+    }
+    const key = newPreviewKey();
+    const timer = setTimeout(() => {
+      previewWaiting.delete(key);
+      done(null);
+    }, PREVIEW_WAIT_MS);
+    previewWaiting.set(key, (refused) => {
+      clearTimeout(timer);
+      if (refused) {
+        done(null);
+        return;
+      }
+      holder.preview = { html, key };
+      done(key);
+    });
+    post({ type: 'preview', key, html });
+  }
+
+  function applyPreviewReady(message) {
+    const answer = previewWaiting.get(message.key);
+    if (!answer) return;
+    previewWaiting.delete(message.key);
+    answer(message.refused === true);
+  }
+
+  // Only once the host has the HTML under its key: the address is what loads it.
+  function previewIframe(key) {
+    const frame = el('iframe', 'preview-frame');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.title = 'Anteprima';
+    frame.src = PREVIEW_ORIGIN + key;
+    return frame;
+  }
+
+  // Only the windows of our frames may report a height, and it is clamped.
+  function applyPreviewHeight(event) {
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    const height = data.previewHeight;
+    if (typeof height !== 'number' || !Number.isFinite(height) || height <= 0) return;
+    for (const [frame, onHeight] of previewFrames) {
+      if (!frame.isConnected) {
+        previewFrames.delete(frame);
+      } else if (frame.contentWindow === event.source) {
+        onHeight(Math.min(height, PREVIEW_MAX_HEIGHT));
+        return;
+      }
+    }
+  }
+  window.addEventListener('message', applyPreviewHeight);
+
+  // A widget is as high as its page, up to WIDGET_MAX; a taller one opens in full in the dialog.
+  function widgetBlock(html, ui) {
+    const area = el('div', 'widget-area');
+    area.style.height = WIDGET_START + 'px';
+    const more = button('Mostra tutto', 'more-btn', () => openPreviewDialog(html, ui));
+    more.hidden = true;
+    const box = el('div', 'widget');
+    box.append(area, more);
+    startOnScreen.set(box, () => {
+      keepPreview(html, ui, (key) => {
+        if (!box.isConnected) return;
+        if (!key) {
+          area.replaceChildren(el('p', 'note', PREVIEW_UNAVAILABLE));
+          return;
+        }
+        const frame = previewIframe(key);
+        previewFrames.set(frame, (height) => {
+          withScroll(() => {
+            area.style.height = Math.min(height, WIDGET_MAX) + 'px';
+            more.hidden = height <= WIDGET_MAX;
+          }, false);
+        });
+        area.append(frame);
+      });
+    });
+    nearScreen.observe(box);
+    return box;
+  }
+
+  function openPreviewDialog(html, holder) {
+    if (previewDialog.open) return;
+    const ticket = ++dialogTicket;
+    withScroll(() => previewDialog.showModal(), false);
+    keepPreview(html, holder, (key) => {
+      if (ticket !== dialogTicket || !previewDialog.open) return;
+      dialogFrame = key ? previewIframe(key) : el('p', 'note', PREVIEW_UNAVAILABLE);
+      previewDialog.append(dialogFrame);
+    });
+  }
+
+  // Closing takes the frame away, so that its scripts stop. Esc closes; a click outside does not.
+  previewDialog.addEventListener('close', () => {
+    if (previewDialog.open) return;
+    withScroll(() => {
+      if (dialogFrame) dialogFrame.remove();
+      dialogFrame = null;
+    }, false);
+  });
+  document.getElementById('preview-close').addEventListener('click', () => previewDialog.close());
+
+  // Finished HTML code keeps its text and gets a button that previews it.
+  function addPreviewButtons(body) {
+    body.querySelectorAll('pre > code').forEach((code) => {
+      if (!/^language-htm(l)?$/i.test(code.getAttribute('class') || '')) return;
+      const html = code.textContent;
+      code.parentElement.after(button('Anteprima', 'preview-btn', () => openPreviewDialog(html, {})));
+    });
+  }
+
   // ---- Scrolling ----
 
   function isAtBottom() {
@@ -446,6 +592,7 @@
   }
 
   function applyChrome() {
+    emptyNote.textContent = typeof fields.emptyText === 'string' ? fields.emptyText : DEFAULT_EMPTY;
     olderButton.hidden = !fields.hasOlder;
     olderButton.disabled = !!fields.isLoadingHistory;
     activityBox.hidden = !fields.activity;
@@ -475,8 +622,11 @@
     const body = node.querySelector('.md');
     body.replaceChildren(markdownFragment(item.text || ''));
     node.querySelector('.copy').hidden = !!item.isStreaming;
-    // Colouring waits for the end of the message: it would be redone at every step.
-    if (!item.isStreaming) colorMarkdownCode(body);
+    // Colouring and previews wait for the end of the message: they would be redone at every step.
+    if (!item.isStreaming) {
+      colorMarkdownCode(body);
+      addPreviewButtons(body);
+    }
   }
 
   function buildAssistant(item) {
@@ -543,9 +693,10 @@
     return details;
   }
 
-  function buildThinking(item, ui) {
-    const wrap = el('div', 'thinking');
-    wrap.append(lazyDetails('fold', el('summary', '', 'Ragionamento'), ui,
+  // Reasoning and instructions: text folded away until it is opened.
+  function buildFolded(kind, title, item, ui) {
+    const wrap = el('div', kind);
+    wrap.append(lazyDetails('fold', el('summary', '', title), ui,
       () => textBlock(codeLines(item.text || '', null, null), 'text', ui)));
     return wrap;
   }
@@ -683,6 +834,7 @@
     const diff = item.diff || null;
     const diffInPreview = !!diff && item.outcome === 'succeeded';
     const checklistLatest = !!item.checklist && fields.latestChecklist === item.id;
+    const widget = item.outcome === 'succeeded' && typeof item.widget === 'string' ? item.widget : '';
 
     const summary = el('summary', 'tool-row');
     summary.append(el('span', 'tool-title', item.title || item.tool || ''));
@@ -699,6 +851,7 @@
     const preview = el('div', 'tool-preview');
     if (item.images && item.images.length) preview.append(thumbRow(item.images));
     if (item.caption) preview.append(el('div', 'caption', item.caption));
+    if (widget) preview.append(widgetBlock(widget, ui));
     if (diffInPreview) preview.append(renderDiff(diff, ui));
     if (checklistLatest) preview.append(checklistNode(item.checklist));
     if (item.background) {
@@ -713,7 +866,8 @@
     switch (item.kind) {
       case 'user': node = buildUser(item); break;
       case 'assistant': node = buildAssistant(item); break;
-      case 'thinking': node = buildThinking(item, ui); break;
+      case 'thinking': node = buildFolded('thinking', 'Ragionamento', item, ui); break;
+      case 'instructions': node = buildFolded('instructions', 'Istruzioni di Claude', item, ui); break;
       case 'notice': node = buildNotice(item); break;
       case 'tool': node = buildTool(item, ui); break;
       case 'diff': node = renderDiff(item, ui); break;
@@ -867,6 +1021,7 @@
       case 'theme': applyTheme(message); break;
       case 'tokens': applyTokenReply(message); break;
       case 'drawing': applyDrawing(message); break;
+      case 'previewReady': applyPreviewReady(message); break;
       default: break;
     }
   }

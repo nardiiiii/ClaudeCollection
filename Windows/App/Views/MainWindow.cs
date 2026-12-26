@@ -20,6 +20,10 @@ sealed partial class MainWindow : Window
     readonly FilesPage files;
     readonly GitPage git;
     readonly SelectorBar tabs = new() { Padding = new Thickness(12, 0, 12, 0) };
+    /// The chat tab is the one shown.
+    public bool ShowsChats => tabs.SelectedItem == chatTab;
+    public event Action? TabChanged;
+
     readonly SelectorBarItem chatTab = new() { Text = "Chat" }, filesTab = new() { Text = "File" }, gitTab = new() { Text = "Git" };
     readonly Sidebar sidebar;
     readonly Grid content = new();
@@ -72,7 +76,7 @@ sealed partial class MainWindow : Window
         Shortcut(root, VirtualKey.Number2, VirtualKeyModifiers.Control, () => Go(filesTab));
         Shortcut(root, VirtualKey.Number3, VirtualKeyModifiers.Control, () => Go(gitTab));
 
-        tabs.SelectionChanged += (_, _) => { ShowSelection(); ShowTools(); };
+        tabs.SelectionChanged += (_, _) => { ShowSelection(); ShowTools(); TabChanged?.Invoke(); };
         Store.SelectionChanged += () => { ShowSelection(); ShowTools(); };
         Store.OpenChatsChanged += ShowSelection;
         Store.ChatShown += () => tabs.SelectedItem = chatTab;
@@ -154,6 +158,7 @@ sealed partial class MainWindow : Window
     {
         if (isQuitting) return;
         e.Cancel = true;
+        Dialogs.Dismiss(); // the question below would wait behind it
         var busy = Store.BusyChats;
         if (busy > 0 && !await Dialogs.Confirm(busy == 1 ? "Una chat è ancora al lavoro" : $"{busy} chat sono ancora al lavoro",
             "Uscendo, il lavoro in corso verrà interrotto. Le conversazioni restano salvate.", "Interrompi ed esci")) return;
@@ -209,6 +214,9 @@ sealed partial class MainWindow : Window
             }
         }
     }
+
+    /// What an agent or a command in the background is doing.
+    public Task ShowBackground(string chat, string item, bool isAgent) => isAgent ? new AgentDetail(this, chat, item).Show() : new ShellDetail(this, chat, item).Show();
 
     public async Task LaunchInTerminal(string path, string? session = null) =>
         ExternalTerminal.Open(await Store.Engine.Ask("terminal.command", new() { ["path"] = path, ["session"] = session }));
@@ -272,7 +280,7 @@ sealed partial class MainWindow : Window
         var version = typeof(MainWindow).Assembly.GetName().Version;
         var panel = Ui.Column(16,
             Ui.Column(8, Ui.Text("Cartelle dei progetti", bold: true), roots, Ui.Button("Aggiungi cartella…", () => Dialogs.Run(async () => { await AddRoot(); ListRoots(); }))),
-            flat, destination, flags, claude, Ui.Text($"ClaudeCollection {version?.ToString(3)}", 12, secondary: true));
+            flat, destination, flags, new ActiveHours(this), claude, Ui.Text($"ClaudeCollection {version?.ToString(3)}", 12, secondary: true));
         await Dialogs.Show(new ContentDialog { Title = "Impostazioni", CloseButtonText = "Fine", Content = new ScrollViewer { Content = panel, Padding = new Thickness(0, 0, 16, 0) } });
         if (destination.SelectedIndex >= 0) p.Terminal = destination.SelectedIndex == 1 ? "terminal" : "app";
         p.Flat = flat.IsOn;

@@ -23,7 +23,7 @@ func engine() -> Package { Package(
             sources: ["Engine", "Platform", "Projects"]
                 + ["ChatManager", "ClaudeLocator", "ClaudeProcess", "ClaudeProtocol", "CodeTokens", "FileDiff", "LiveChat", "MessageAttachments",
                    "PromptHistory", "ShellOutput", "SlashSearch", "ToolDescription", "ToolDetails", "TranscriptReader"].map { "Chat/\($0).swift" }
-                + ["Forecast", "LimitStore", "LimitsText"].map { "Limits/\($0).swift" }
+                + ["Forecast", "LimitRow", "LimitStore", "LimitsText", "WeekLines"].map { "Limits/\($0).swift" }
                 + ["GitCommand", "GitGraph", "GitParser", "GitStore"].map { "Git/\($0).swift" },
             swiftSettings: [swift5, .define("ENGINE")]),
         .executableTarget(name: "collection-engine", dependencies: ["ClaudeCollection"], path: "EngineMain/Main", swiftSettings: [swift5]),
