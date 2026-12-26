@@ -220,6 +220,10 @@ try {
   Find 'Fine' Button | Out-Null
   Screenshot '14-impostazioni'
   Press 'Fine'
+  Press 'Dettaglio dei limiti'
+  Find 'Chiudi' Button | Out-Null
+  Screenshot '15-scuro-limiti'
+  Press 'Chiudi'
 
   # Si esce con il terminale ancora aperto
   Set-Content "$demo\terminale.txt" ''

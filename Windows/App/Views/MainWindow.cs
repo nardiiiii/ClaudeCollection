@@ -127,6 +127,7 @@ sealed partial class MainWindow : Window
 
     void ShowSelection()
     {
+        if (isQuitting) return; // the last events of the engine can arrive after the window has gone
         var isChat = Store.Selected == null || tabs.SelectedItem == chatTab;
         tabs.Visibility = Store.Selected == null ? Visibility.Collapsed : Visibility.Visible;
         Store.SetChatOnScreen(isChat && AppWindow.IsVisible);
@@ -147,6 +148,7 @@ sealed partial class MainWindow : Window
 
     void ShowTools()
     {
+        if (isQuitting) return;
         var path = Store.Selected;
         bool isFiles = path != null && tabs.SelectedItem == filesTab, isGit = path != null && tabs.SelectedItem == gitTab;
         files.Visibility = isFiles ? Visibility.Visible : Visibility.Collapsed;
@@ -167,6 +169,7 @@ sealed partial class MainWindow : Window
 
     public void BringToFront()
     {
+        if (isQuitting) return;
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         AppWindow.Show();
         Activate();

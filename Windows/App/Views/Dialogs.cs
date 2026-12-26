@@ -17,6 +17,11 @@ sealed class Dialogs(FrameworkElement owner)
         try
         {
             dialog.XamlRoot = owner.XamlRoot;
+            // On its own it would keep part of the colours the app started with, if Windows has changed theme since.
+            dialog.RequestedTheme = owner.ActualTheme;
+            void Follow(FrameworkElement sender, object e) => dialog.RequestedTheme = owner.ActualTheme;
+            owner.ActualThemeChanged += Follow;
+            dialog.Closed += (_, _) => owner.ActualThemeChanged -= Follow;
             shown = dialog;
             return await dialog.ShowAsync();
         }
