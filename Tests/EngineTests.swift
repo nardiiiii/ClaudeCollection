@@ -93,14 +93,14 @@ import Testing
     /// Reopening it would otherwise wait forever for the old terminal.
     @MainActor @Test func aChatClosedInTheTerminalEndsWithIt() async throws {
         var asked: [String] = []
-        let claude = ClaudeInstallation(binary: existingProgram, environment: [:], version: nil)
-        let engine = Engine(send: { ($0["event"] as? String).map { asked.append($0) } }, defaults: temporaryDefaults(), cache: nil,
-                            limitsFile: temporaryFolder().appendingPathComponent("limits.json"), locate: { claude })
-        let folder = temporaryFolder().path
+        let world = FakeWorld(), folder = temporaryFolder().path
+        let engine = engine(world) { ($0["event"] as? String).map { asked.append($0) } }
         _ = try await engine.answer("folder.trust", Params(["path": folder]))
         let id = try #require(try await engine.answer("chat.open", Params(["path": folder]))["chat"] as? String)
         weak var chat = engine.chats.chat(id: id)
+        world.transports[0].becomeReady()
         _ = try await engine.answer("chat.openTerminal", Params(["chat": id]))
+        world.transports[0].exit()
         try await waitUntil { chat?.surface == .embeddedTerminal }
         _ = try await engine.answer("chat.close", Params(["chat": id]))
         #expect(asked.contains("chat.terminalStop"))

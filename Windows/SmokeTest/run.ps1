@@ -96,11 +96,14 @@ try {
   Start-Sleep 4 # il primo diagramma avvia una pagina a parte
   Screenshot '4-risposta'
 
+  # I tasti vanno alla finestra in primo piano: premere i pulsanti da qui non ce la porta
+  (Find 'Messaggio').SetFocus()
   Press 'Passa al terminale incorporato'
   Wait-Content "$demo\terminale.txt" 'avviato'
   Find 'Torna alla chat' Button | Out-Null
   Start-Sleep 1
-  (New-Object -ComObject WScript.Shell).AppActivate($app.Id) | Out-Null
+  $focus = $uia::FocusedElement.Current
+  "In primo piano: $($focus.ControlType.ProgrammaticName) | $($focus.Name) | $($focus.ClassName) | processo $($focus.ProcessId), app $($app.Id)"
   [System.Windows.Forms.SendKeys]::SendWait('ciao dal terminale{ENTER}')
   Wait-Content "$demo\terminale.txt" 'ricevuto: ciao dal terminale'
   Screenshot '4b-terminale'

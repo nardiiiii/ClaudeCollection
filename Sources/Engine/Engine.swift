@@ -32,12 +32,12 @@ final class Engine {
     init(send: @escaping (JSONObject) -> Void, defaults: UserDefaults = .standard, cache: InstallationCache? = .standard,
          limitsFile: URL? = nil,
          locate: @escaping () async -> ClaudeInstallation? = ClaudeLocator.locate,
-         makeBackend: (@MainActor (String, String, ClaudeInstallation, [String]) -> ChatBackend)? = nil) {
+         makeBackend: @escaping @MainActor (String, String, ClaudeInstallation, [String]) -> ChatBackend = ChatBackend.live) {
         self.send = send
         self.defaults = defaults
         let emit: (String, JSONObject) -> Void = { send(["event": $0, "params": $1]) }
-        chats = ChatManager(defaults: defaults, cache: cache, locate: locate, makeBackend: makeBackend ?? { [terminals] id, path, installation, extra in
-            var backend = ChatBackend.live(id: id, path: path, installation: installation, extra: extra)
+        chats = ChatManager(defaults: defaults, cache: cache, locate: locate, makeBackend: { [terminals] id, path, installation, extra in
+            var backend = makeBackend(id, path, installation, extra)
             backend.openTerminal = { start, mode, model, onChange, onExit in
                 let terminal = RemoteTerminal(chat: id, emit: emit, onChange: onChange, onExit: onExit)
                 terminals.all[id] = terminal

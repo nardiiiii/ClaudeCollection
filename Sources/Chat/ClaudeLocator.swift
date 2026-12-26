@@ -154,7 +154,11 @@ struct InstallationCache {
     func save(_ installation: ClaudeInstallation) {
         guard let data = try? JSONEncoder().encode(installation) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600])
+        // Windows refuses to replace a file while another program reads it, for example an antivirus.
+        for _ in 1...5 {
+            if FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) { return }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
     }
 }
 

@@ -304,6 +304,8 @@
     picture.addEventListener('click', () => openZoom(picture));
     picture.decode().then(() => {
       if (token !== drawing.token || !drawing.figure.isConnected) return;
+      // An SVG without its own size would fill the column: it stays at its natural width at most.
+      picture.style.maxWidth = 'min(100%, ' + picture.naturalWidth + 'px)';
       drawing.picture = picture;
       showDrawing(drawing);
     }, () => {
