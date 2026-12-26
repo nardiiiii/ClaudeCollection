@@ -112,7 +112,7 @@
 - Verificato nel codice sorgente: `GithubSource` esamina le ultime 10 release e salta quelle senza il file `releases.<canale>.json`. Copre FR-021. Se più di 10 release di fila uscissero solo per Mac, l'app non troverebbe aggiornamenti: accettabile, da ricontrollare quando si aggiorna Velopack.
 - L'app Mac cerca nell'ultima release un file che termina con `-arm64.dmg`: i file Windows non la disturbano, purché ogni ultima release contenga il DMG.
 
-**Limiti noti**: la documentazione descrive il ritorno alla vecchia versione solo quando i file sono bloccati. Un'app non firmata può essere segnalata da SmartScreen. La disinstallazione cancella l'intera cartella dell'app: le preferenze stanno altrove.
+**Limiti noti**: la documentazione descrive il ritorno alla vecchia versione solo quando i file sono bloccati. Verificato nel codice di Velopack 1.2.161: la cartella `current` viene rinominata, poi sostituita da quella nuova già estratta. Uno spegnimento tra le due operazioni, o un blocco della seconda per più di 30 tentativi, lascia l'app senza `current`: si ripara eseguendo di nuovo il programma di installazione, che non tocca i dati. Un'app non firmata può essere segnalata da SmartScreen. La disinstallazione cancella l'intera cartella dell'app: le preferenze stanno altrove.
 
 **Alternatives considered**: MSIX (richiede un certificato); programma di installazione tradizionale con aggiornamento scritto da noi (più codice delicato).
 

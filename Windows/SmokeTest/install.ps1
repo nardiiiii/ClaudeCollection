@@ -31,11 +31,14 @@ function Wait-For($what, $condition, $seconds = 60) {
     Start-Sleep -Milliseconds 300
   }
 }
-# L'app installata che si è riaperta da sola, diversa da quella di prima.
+# L'app installata che si è riaperta da sola. Durante la sostituzione lo stesso programma viene eseguito anche senza finestra, per un istante.
 function Wait-Reopened($old) {
-  Wait-For "l'app si riapre" { Get-Process ClaudeCollection -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $old -and $_.Path -eq $exe } } 120
-  $script:app = Get-Process ClaudeCollection | Where-Object { $_.Id -ne $old -and $_.Path -eq $exe } | Select-Object -First 1
+  $reopened = { Get-Process ClaudeCollection -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $old -and $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
+  Wait-For "l'app si riapre" $reopened 120
+  $script:app = & $reopened
   $null = $app.Handle
+  Start-Sleep 1
+  [Microsoft.VisualBasic.Interaction]::AppActivate($app.Id)
 }
 # Ciò che l'utente ritroverebbe dopo: preferenze, dati dell'app, chat di Claude Code.
 $kept = @{
@@ -119,7 +122,7 @@ try {
   Screenshot 'errore-installazione'
   throw
 } finally {
-  foreach ($log in "$root\Velopack.log", "$root\velopack.log", "$env:LOCALAPPDATA\velopack\velopack.log", "$env:TEMP\velopack.log" | Select-Object -Unique) {
+  foreach ($log in "$root\Velopack.log", "$root\velopack.log", "$env:LOCALAPPDATA\velopack\velopack.log", "$env:LOCALAPPDATA\velopack\velopack_ClaudeCollectionApp.log" | Select-Object -Unique) {
     if (Test-Path $log) { "--- $log"; Get-Content $log -Tail 80 }
   }
   Get-Content "$env:APPDATA\ClaudeCollection\errori.log" -Tail 40 -ErrorAction SilentlyContinue

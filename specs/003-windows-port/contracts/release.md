@@ -4,15 +4,16 @@ Attua FR-019–022. La versione è una sola, `CFBundleShortVersionString` in `In
 
 ## Lavori
 
-> **Stato attuale**: finché Windows non si pubblica, i lavori `engine-linux`, `windows-app` e `windows-test` stanno in un file separato, `.github/workflows/windows.yml`. L'indipendenza dal Mac è totale: `release.yml` non li conosce. La tabella descrive l'arrivo, da attuare con la fase 7.
+> **Stato attuale**: `release.yml` (`build`, `release`, `tag`, `release-windows`) richiama `windows.yml`, che contiene i lavori Windows e gira da solo sul ramo `windows`. L'aggiunta alla release non è mai stata eseguita: manca la prova in una copia del repository (T081).
 
 | Lavoro | Macchina | Dipende da | Contenuto |
 |--------|----------|------------|-----------|
 | `build` | macOS | – | come oggi: test e DMG |
 | `release` | Linux | **solo `build`** | come oggi: pubblica la release con il DMG |
 | `engine-linux` | Linux | – | test della logica, motore statico |
-| `windows` | Windows | `engine-linux` | test, motore Windows, interfaccia, pacchetto Velopack |
-| `release-windows` | Linux | `release`, `windows` | aggiunge i file alla release già pubblicata |
+| `windows` | Windows | `tag`, se richiesto | richiama `windows.yml`: test, motore Windows, interfaccia, pacchetto Velopack, prova di installazione |
+| `tag` | Linux | – | solo nell'avvio manuale con un tag: controlla che la release esista e sia da completare |
+| `release-windows` | Linux | `release` o `tag`, `windows` | aggiunge i file alla release già pubblicata |
 
 Conseguenze:
 
@@ -26,16 +27,18 @@ Conseguenze:
 | File | Per |
 |------|-----|
 | `ClaudeCollection-<versione>-arm64.dmg` | Mac; nome invariato, lo cercano le app installate |
-| `ClaudeCollection-win-Setup.exe` | prima installazione in Windows; nome da confermare con lo strumento |
-| `ClaudeCollection-<versione>-full.nupkg`, eventuale `-delta.nupkg` | aggiornamento Windows |
+| `ClaudeCollection-<versione>-win-Setup.exe` | prima installazione in Windows |
+| `ClaudeCollectionApp-<versione>-full.nupkg` | aggiornamento Windows, sempre completo |
 | `releases.win.json` | elenco letto dall'app Windows; va caricato **per ultimo** |
 
-L'ordine evita che un'app Windows trovi l'elenco prima dei pacchetti. Il motore Linux sta dentro il pacchetto Windows.
+L'ordine evita che un'app Windows trovi l'elenco prima dei pacchetti. Il motore Linux starà dentro il pacchetto Windows, con WSL.
+
+L'identificativo `ClaudeCollectionApp` decide la cartella di installazione, `%LocalAppData%\ClaudeCollectionApp`, che la disinstallazione svuota. Non può essere `ClaudeCollection`: lì l'app tiene allegati e altri dati. Dopo la prima pubblicazione non va più cambiato, o le app installate non troverebbero gli aggiornamenti.
 
 ## Pubblicare Windows in ritardo
 
 - **Errore passeggero**: "Re-run failed jobs" su GitHub ripete solo la parte Windows e completa la stessa release.
-- **Errore nel codice**: dopo la correzione, avvio manuale del flusso con il tag della release da completare. Compila solo Windows, con la versione di quel tag, e aggiunge i file. Rifiuta un tag che ha già `releases.win.json`.
+- **Errore nel codice**: dopo la correzione, avvio manuale del flusso con il tag della release da completare. Si avvia da `main`, compila solo Windows, con la versione di quel tag, e aggiunge i file. Rifiuta un tag che ha già `releases.win.json`.
 
 ## Prima della prima versione completa
 
