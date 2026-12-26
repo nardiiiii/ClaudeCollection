@@ -2,7 +2,8 @@ import Foundation
 import Testing
 @testable import ClaudeCollection
 
-@Suite struct EngineTests {
+/// One at a time: each engine takes the place of the previous one in `ChangeHub`, which in the real program has only one.
+@Suite(.serialized) struct EngineTests {
     @Test func windowsArgumentsSurviveTheirOnlyLine() {
         #expect(WindowsArguments.quote("semplice") == "semplice")
         #expect(WindowsArguments.quote("") == "\"\"")
@@ -105,6 +106,41 @@ import Testing
         #expect(try await rows([:]) == ["0:\(root.lastPathComponent)", "1:beta", "1:gruppo", "2:alfa"])
         #expect(try await rows(["search": "alf"]).suffix(2) == ["1:gruppo", "2:alfa"])
         #expect(try await rows(["favorites": [Paths.join(base, "beta")]]).contains("1:beta") == false)
+    }
+
+    /// The interface rebuilds the Git view from what changed: anything missing would stay old on screen.
+    @MainActor @Test func gitEventsRebuildTheSnapshot() async throws {
+        let repo = try TemporaryRepository()
+        try repo.write("a\n", to: "a.txt")
+        try repo.commit("uno")
+        var fields: JSONObject = [:], rows: [JSONObject] = []
+        let engine = engine(FakeWorld()) { message in
+            let p = message["params"] as? JSONObject ?? [:]
+            switch message["event"] as? String {
+            case "git.changed": fields.merge(p["fields"] as! JSONObject) { $1 }
+            case "git.history": rows = rows.prefix(p["from"] as! Int) + (p["rows"] as! [JSONObject])
+            default: break
+            }
+        }
+        func show() async throws -> (JSONObject, [JSONObject]) {
+            let all = try await engine.answer("git.show", Params(["path": repo.path]))
+            return (all["fields"] as! JSONObject, all["rows"] as! [JSONObject])
+        }
+        (fields, rows) = try await show()
+        try await waitUntil { rows.count == 1 && (fields["history"] as? JSONObject)?["isLoaded"] as? Bool == true }
+        try repo.write("b\n", to: "a.txt")
+        try repo.write("x\ny\n", to: "nuovo.txt")
+        _ = try await engine.answer("git.refresh", Params([:]))
+        try await waitUntil { rows.count == 2 && (fields["changes"] as? [JSONObject])?.last?["added"] as? Int == 2 }
+        try repo.commit("due")
+        _ = try await engine.answer("git.refresh", Params([:]))
+        try await waitUntil { rows.first?["subject"] as? String == "due" }
+        _ = try await engine.answer("git.select", Params(["commit": rows[0]["id"]!]))
+        try await waitUntil { (fields["fileContent"] as? JSONObject)?["kind"] as? String == "diff" }
+        let whole = try await show()
+        func data(_ value: Any) -> Data { try! JSONSerialization.data(withJSONObject: value, options: .sortedKeys) }
+        #expect(data(rows) == data(whole.1))
+        for key in whole.0.keys { #expect(data([fields[key]!]) == data([whole.0[key]!]), "\(key)") }
     }
 
     @Test func deletesForGoodOnlyWhenConfirmed() async throws {

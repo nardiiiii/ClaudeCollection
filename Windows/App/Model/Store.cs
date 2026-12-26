@@ -45,16 +45,20 @@ sealed class Store
     public IReadOnlyList<string> MissingRoots { get; private set; } = [];
     public JsonObject Limits { get; private set; } = [];
     public Dictionary<string, ChatState> Chats { get; } = [];
+    public GitState Git { get; } = new();
     public IReadOnlyList<JsonObject> OpenChats { get; private set; } = [];
     public int BusyChats => OpenChats.Count(c => c.Flag("isBusy"));
 
     /// Chat on screen in each project.
     readonly Dictionary<string, string> visible = new(StringComparer.OrdinalIgnoreCase);
     bool hasRestarted;
+    bool isChatOnScreen = true;
     int rowsRequest;
 
     public event Action? RowsChanged;
     public event Action? SelectionChanged;
+    /// A chat was opened or called back, from anywhere.
+    public event Action? ChatShown;
     /// The saved chats of the selected project may have changed.
     public event Action? ChatListChanged;
     /// An event of a chat, already applied to its `ChatState`.
@@ -185,6 +189,9 @@ sealed class Store
         await Engine.Ask("configure", new JsonObject { ["extraFlags"] = flags });
     }
 
+    /// The engine keeps the Git state fresh only while its view is on screen.
+    public Task ShowGit(string path) => Engine.Ask("git.show", new() { ["path"] = path });
+
     // Chats
 
     public async Task OpenChat(string path, string? session, string? title, bool acceptOutdated)
@@ -203,6 +210,7 @@ sealed class Store
     {
         visible[path] = id;
         Selected = path;
+        ChatShown?.Invoke();
         SelectionChanged?.Invoke();
         RowsChanged?.Invoke();
         ReportDisplayed();
@@ -242,9 +250,17 @@ sealed class Store
         catch (EngineException) { }
     }
 
+    /// False while another tab covers the chat.
+    public void SetChatOnScreen(bool value)
+    {
+        if (value == isChatOnScreen) return;
+        isChatOnScreen = value;
+        ReportDisplayed();
+    }
+
     async void ReportDisplayed()
     {
-        try { await Engine.Ask("configure", new JsonObject { ["displayedChat"] = VisibleChat?.Id }); }
+        try { await Engine.Ask("configure", new JsonObject { ["displayedChat"] = isChatOnScreen ? VisibleChat?.Id : null }); }
         catch (EngineException) { }
     }
 
@@ -283,6 +299,8 @@ sealed class Store
             case "chat.attention":
                 if (p.Text("kind") != "needsAnswer" && Same(p.Text("path"), Selected)) ChatListChanged?.Invoke();
                 break;
+            case "git.snapshot": Git.Reset(p.Text("path"), p); break;
+            case "git.changed" or "git.history": Git.Receive(name, p); break;
             case "limits.changed":
                 Limits = p;
                 LimitsChanged?.Invoke();

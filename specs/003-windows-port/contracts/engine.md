@@ -47,11 +47,26 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 | `composer.search` | `chat`, `text`, `cursor` → elenco "/" filtrato |
 | `code.tokens` | `language` o `path`, `text` → parti da colorare |
 | `limits.read`, `limits.state` | nuova lettura; letture e previsione |
-| `files.*` | `list`, `newFolder`, `newFile`, `rename`, `copy`, `move`; `delete` è definitiva e chiede `confirmed: true` |
+| `files.*` | `list`, `search` (al massimo 500 risultati), `newFolder`, `newFile`, `rename`, `copy`, `move`; `delete` è definitiva e chiede `confirmed: true` |
 
 Le conversioni di percorso per WSL (`paths.*`) si aggiungono con la fase 5.
 
-Le richieste della vista Git si aggiungono con lo stesso schema quando la funzione esiste sul Mac.
+### Vista Git
+
+Il motore legge soltanto, con le regole di `specs/004-git-view/contracts/git-commands.md`, e tiene aggiornato un solo progetto, finché la vista è sullo schermo.
+
+| Metodo | Parametri → risultato |
+|--------|-----------------------|
+| `git.show` | `path` → `path`, `fields` con tutti i campi, `rows` con tutta la cronologia letta |
+| `git.hide` | `path`; smette di aggiornare |
+| `git.refresh` | rilegge; lo fanno da soli anche `projects.scan` e la fine di un turno di Claude nello stesso repository |
+| `git.select` | `commit`, `change` o `file`: id, o `null` |
+| `git.setAllBranches` | `value` |
+| `git.older` | altri commit, se `history.hasOlder` |
+
+Campi: `phase` (`loading`, `ready`, `unavailable`), `error`, `problem`, `repository`, `isInside`, `head`, `upstream`, `operation`, `allBranches`, `fileCount`, `changes`, `selectedChange`, `changeContent`, `history`, `selectedCommit`, `commit`, `commitProblem`, `selectedFile`, `fileContent`. Le modifiche non ancora in un commit sono la prima riga, con id `uncommitted`.
+
+Le linee del grafo (`incoming`, `outgoing`) sono numeri a gruppi di tre: colonna di partenza, colonna di arrivo, colore. Le righe dei file nuovi si contano solo per i primi 200.
 
 ## Eventi
 
@@ -63,6 +78,8 @@ Le richieste della vista Git si aggiungono con lo stesso schema quando la funzio
 | `chat.text` | testo da aggiungere in coda a un elemento |
 | `chat.attention` | finita, attende l'utente, fallita: per notifiche e indicatori |
 | `limits.changed` | nuove letture |
+| `git.changed` | `path` e solo i campi cambiati |
+| `git.history` | `path`, `from`, `rows`: le righe da `from` in poi sostituiscono quelle precedenti |
 | `chat.terminal`, `chat.terminalStop` | programma, argomenti, cartella e ambiente del terminale incorporato; richiesta di chiuderlo |
 
 Regole:

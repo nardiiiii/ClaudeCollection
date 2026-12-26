@@ -164,8 +164,8 @@ description: "Task list per ClaudeCollection per Windows"
 - [ ] T073 [US4] Creare `Windows/App/Views/HtmlPreview.cs`: anteprima isolata, senza rete né file (R4)
 - [ ] T074 [US4] Aggiungere a `Windows/App/Views/Composer.xaml` elenco "/", richiamo con ↑ e ↓, allegati da selezione, trascinamento e appunti, screenshot compresi. **Fatto in `Composer.cs`; da provare trascinamento e appunti su un PC**
 - [ ] T075 [P] [US4] Creare `Windows/App/Views/OpenChatsPanel.xaml`: chat aperte con stato, e indicatori nella barra laterale
-- [ ] T076 [P] [US4] Creare `Windows/App/Views/FilesPage.xaml`: navigazione, nuova cartella, rinomina, copia, spostamento, trascinamento, anteprima con spazio
-- [ ] T077 [US4] Creare `Sources/Engine/GitRequests.swift` e `Windows/App/Views/GitPage.xaml` per la vista Git di `specs/004-git-view/spec.md`, con `git` cercato nell'ambiente del progetto
+- [X] T076 [P] [US4] Creare `Windows/App/Views/FilesPage.cs`: navigazione, nuova cartella, rinomina, copia, spostamento, trascinamento, anteprima con spazio. **Da provare su un PC: trascinamento e appunti con Esplora file**
+- [X] T077 [US4] Creare `Sources/Engine/GitRequests.swift` e `Windows/App/Views/GitPage.cs` per la vista Git di `specs/004-git-view/spec.md`, con `git` cercato nell'ambiente del progetto
 - [ ] T078 [US4] (PC, Claude) Confrontare ogni voce del `README.md` tra Mac e PC e scrivere lì le differenze dichiarate con il motivo (FR-004, SC-010)
 
 **Checkpoint**: parità raggiunta.
@@ -192,7 +192,7 @@ description: "Task list per ClaudeCollection per Windows"
 
 **Independent Test**: tabella di FR-014, voce per voce
 
-- [ ] T082 [P] [US6] Creare `Windows/App/Shell/RecycleBin.cs`: Cestino di Windows, conferma esplicita dove non esiste; usarlo in `Windows/App/Views/FilesPage.xaml` (FR-017)
+- [X] T082 [P] [US6] Creare `Windows/App/Model/RecycleBin.cs`: Cestino di Windows, conferma esplicita dove non esiste; usarlo in `Windows/App/Views/FilesPage.cs` (FR-017)
 - [ ] T083 [P] [US6] Creare `Windows/App/Shell/Notifications.cs`: fine, errore e attesa solo per chat non visibili, senza testo della conversazione, clic che apre la chat
 - [ ] T084 [P] [US6] Creare `Windows/App/Shell/TrayIcon.cs`: menu con progetti e chat recenti, app attiva a finestra chiusa
 - [ ] T085 [P] [US6] Creare `Windows/App/Shell/Shortcuts.cs`: scorciatoie con Ctrl, Esplora file, VS Code e copia del percorso

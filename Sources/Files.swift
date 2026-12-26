@@ -327,19 +327,7 @@ struct FileBrowser: View {
         searching = true
         let rootURL = root, hidden = showHidden
         Task.detached(priority: .userInitiated) {
-            let skip: Set<String> = ["node_modules", ".git", "build", "DerivedData", ".build", "Pods", ".venv", "__pycache__"]
-            var found: [FileNode] = []
-            let opts: FileManager.DirectoryEnumerationOptions = hidden ? [.skipsPackageDescendants] : [.skipsHiddenFiles, .skipsPackageDescendants]
-            if let en = FileManager.default.enumerator(at: rootURL, includingPropertiesForKeys: [.isDirectoryKey], options: opts) {
-                while let u = en.nextObject() as? URL {
-                    if skip.contains(u.lastPathComponent) { en.skipDescendants(); continue }
-                    if u.lastPathComponent.localizedCaseInsensitiveContains(q) {
-                        found.append(FileNode(url: u, showHidden: hidden))
-                        if found.count >= 500 { break }
-                    }
-                }
-            }
-            let results = found
+            let results = FileNode.search(q, in: rootURL, showHidden: hidden)
             await MainActor.run {
                 if self.search.trimmingCharacters(in: .whitespaces) == q {
                     self.searchResults = results

@@ -2,6 +2,12 @@ import Foundation
 import Testing
 @testable import ClaudeCollection
 
+#if os(Windows)
+let gitBinary = GitCommand.findBinary() ?? "git non trovato"
+#else
+let gitBinary = "/usr/bin/git"
+#endif
+
 /// A repository in a temporary folder, away from the user's configuration.
 final class TemporaryRepository {
     let url: URL
@@ -10,15 +16,17 @@ final class TemporaryRepository {
     init() throws {
         let name = FileManager.default.temporaryDirectory.appendingPathComponent("git-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: name, withIntermediateDirectories: true)
-        url = URL(fileURLWithPath: String(cString: realpath(name.path, nil)!))
+        url = URL(fileURLWithPath: realPath(name.path))
         try git("init", "-q", "-b", "main")
+        // On by default in Git for Windows.
+        try git("config", "core.autocrlf", "false")
     }
     deinit { try? FileManager.default.removeItem(at: url) }
 
     @discardableResult
     func git(_ arguments: String...) throws -> String {
         let p = Process(), out = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        p.executableURL = URL(fileURLWithPath: gitBinary)
         p.arguments = ["-C", path, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"] + arguments
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
         env["GIT_CONFIG_GLOBAL"] = "/dev/null"
@@ -101,7 +109,10 @@ func waitUntil(_ condition: () -> Bool) async throws {
         try repo.write("a\nb\nc\n", to: "f.txt")
         try repo.write("m\nn\no\n", to: "z.md")
         try repo.write("k\nk\n", to: "k.x")
-        try? FileManager.default.removeItem(atPath: trace)
+        // The trap must work, or the test would prove nothing.
+        try repo.git("status")
+        try #require(FileManager.default.fileExists(atPath: trace))
+        try FileManager.default.removeItem(atPath: trace)
         let index = try Data(contentsOf: URL(fileURLWithPath: repo.path + "/.git/index"))
 
         let git = store()

@@ -47,6 +47,19 @@ final class FileNode: Identifiable, Hashable {
             }
     }
 
+    /// Every file of a project with this text in its name, except in folders of generated or downloaded files. Stops at 500.
+    static func search(_ text: String, in root: URL, showHidden: Bool) -> [FileNode] {
+        let skip: Set<String> = ["node_modules", ".git", "build", "DerivedData", ".build", "Pods", ".venv", "__pycache__"]
+        var found: [FileNode] = []
+        let opts: FileManager.DirectoryEnumerationOptions = showHidden ? [.skipsPackageDescendants] : [.skipsHiddenFiles, .skipsPackageDescendants]
+        guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: opts) else { return [] }
+        while found.count < 500, let u = en.nextObject() as? URL {
+            if skip.contains(u.lastPathComponent) { en.skipDescendants(); continue }
+            if u.lastPathComponent.localizedCaseInsensitiveContains(text) { found.append(FileNode(url: u, showHidden: showHidden)) }
+        }
+        return found
+    }
+
     static func == (a: FileNode, b: FileNode) -> Bool { a.url == b.url && a.modified == b.modified }
     func hash(into h: inout Hasher) { h.combine(url) }
 }

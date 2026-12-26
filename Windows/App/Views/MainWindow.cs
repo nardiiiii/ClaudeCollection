@@ -17,9 +17,15 @@ sealed partial class MainWindow : Window
     public Dialogs Dialogs { get; }
     readonly ProjectPage project;
     readonly ChatPage chat;
+    readonly FilesPage files;
+    readonly GitPage git;
+    readonly SelectorBar tabs = new() { Padding = new Thickness(12, 0, 12, 0) };
+    readonly SelectorBarItem chatTab = new() { Text = "Chat" }, filesTab = new() { Text = "File" }, gitTab = new() { Text = "Git" };
     readonly Sidebar sidebar;
     readonly Grid content = new();
     readonly InfoBar notice = new() { Severity = InfoBarSeverity.Warning, IsOpen = false, Margin = new Thickness(12), Visibility = Visibility.Collapsed };
+    /// The project whose Git state the engine keeps fresh.
+    string? gitPath;
     bool isQuitting;
 
     public MainWindow()
@@ -41,12 +47,16 @@ sealed partial class MainWindow : Window
         sidebar = new Sidebar(this);
         project = new ProjectPage(this);
         chat = new ChatPage(this);
-        var right = Ui.Rows(Ui.Fit, Ui.Rest).At(0, 1);
+        files = new FilesPage(this);
+        git = new GitPage(this);
+        foreach (var tab in new[] { chatTab, filesTab, gitTab }) tabs.Items.Add(tab);
+        tabs.SelectedItem = chatTab;
+        var right = Ui.Rows(Ui.Fit, Ui.Fit, Ui.Rest).At(0, 1);
         right.Background = Ui.Tint(12);
         right.Children.Add(notice.At(0));
-        right.Children.Add(content.At(1));
-        content.Children.Add(project);
-        content.Children.Add(chat);
+        right.Children.Add(tabs.At(1));
+        right.Children.Add(content.At(2));
+        foreach (var page in new UIElement[] { project, files, git, chat }) content.Children.Add(page);
         var columns = Ui.Columns(new GridLength(300), Ui.Rest).At(1);
         columns.Children.Add(sidebar);
         columns.Children.Add(right);
@@ -58,8 +68,15 @@ sealed partial class MainWindow : Window
         Shortcut(root, VirtualKey.N, VirtualKeyModifiers.Control, () => Store.Selected is { } path ? Launch(path) : Task.CompletedTask);
         Shortcut(root, VirtualKey.N, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, NewProject);
 
-        Store.SelectionChanged += ShowSelection;
+        Shortcut(root, VirtualKey.Number1, VirtualKeyModifiers.Control, () => Go(chatTab));
+        Shortcut(root, VirtualKey.Number2, VirtualKeyModifiers.Control, () => Go(filesTab));
+        Shortcut(root, VirtualKey.Number3, VirtualKeyModifiers.Control, () => Go(gitTab));
+
+        tabs.SelectionChanged += (_, _) => { ShowSelection(); ShowTools(); };
+        Store.SelectionChanged += () => { ShowSelection(); ShowTools(); };
         Store.OpenChatsChanged += ShowSelection;
+        Store.ChatShown += () => tabs.SelectedItem = chatTab;
+        Store.Engine.Exited += () => gitPath = null; // a new engine does not know it
         Store.Failed += message => { notice.Message = message; notice.IsOpen = true; notice.Visibility = Visibility.Visible; };
         notice.Closed += (_, _) => notice.Visibility = Visibility.Collapsed; // closed, it would still keep its margin
         Activated += (_, e) => { if (root.IsLoaded) Store.SetForeground(e.WindowActivationState != WindowActivationState.Deactivated); };
@@ -89,12 +106,41 @@ sealed partial class MainWindow : Window
 
     void ShowSelection()
     {
-        var open = Store.VisibleChat;
+        var isChat = Store.Selected == null || tabs.SelectedItem == chatTab;
+        tabs.Visibility = Store.Selected == null ? Visibility.Collapsed : Visibility.Visible;
+        Store.SetChatOnScreen(isChat);
+        var open = isChat ? Store.VisibleChat : null;
         // Before its content: a hidden control cannot take the focus.
         chat.Visibility = open == null ? Visibility.Collapsed : Visibility.Visible;
-        chat.Show(open);
-        project.Visibility = open == null ? Visibility.Visible : Visibility.Collapsed;
-        if (open == null) project.Show(Store.Selected);
+        if (isChat) chat.Show(open);
+        project.Visibility = isChat && open == null ? Visibility.Visible : Visibility.Collapsed;
+        if (isChat && open == null) project.Show(Store.Selected);
+    }
+
+    Task Go(SelectorBarItem tab)
+    {
+        if (Store.Selected != null) tabs.SelectedItem = tab;
+        return Task.CompletedTask;
+    }
+
+    void ShowTools()
+    {
+        var path = Store.Selected;
+        bool isFiles = path != null && tabs.SelectedItem == filesTab, isGit = path != null && tabs.SelectedItem == gitTab;
+        files.Visibility = isFiles ? Visibility.Visible : Visibility.Collapsed;
+        git.Visibility = isGit ? Visibility.Visible : Visibility.Collapsed;
+        if (isFiles) files.Show(path);
+        var wanted = isGit ? path : null;
+        // The same project again: the engine has already refreshed it, and a new start would lose the position in the list.
+        if (Store.Same(wanted, gitPath)) return;
+        var previous = gitPath;
+        gitPath = wanted;
+        Dialogs.Run(async () =>
+        {
+            if (wanted == null) { await Store.Engine.Ask("git.hide", new() { ["path"] = previous }); return; }
+            await Store.ShowGit(wanted);
+            if (Store.Same(wanted, gitPath)) git.Show();
+        });
     }
 
     public void BringToFront()

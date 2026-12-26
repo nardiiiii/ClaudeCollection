@@ -15,6 +15,7 @@ final class Engine {
     let defaults: UserDefaults
     let chats: ChatManager
     private(set) var limits: LimitStore!
+    private var git: GitBridge!
     private var bridges: [String: ChatBridge] = [:]
     private var isInForeground = true
     private var acceptsOutdated = false
@@ -47,6 +48,7 @@ final class Engine {
         })
         limits = LimitStore(fileURL: limitsFile ?? LimitStore.defaultFileURL, defaults: defaults, read: { [chats] in await chats.readLimits() },
                             isInForeground: { [weak self] in self?.isInForeground ?? false })
+        git = GitBridge(store: GitStore(defaults: defaults), emit: emit)
         ChangeHub.onChange = { [weak self] in self?.changed($0) }
         chats.isDisplayed = { [weak self] in self?.isInForeground == true && self?.displayedChat == $0.id }
         chats.onLimits = { [weak self] in self?.limits.receive($0, account: $1) }
@@ -75,6 +77,7 @@ final class Engine {
     func answer(_ method: String, _ p: Params) async throws -> JSONObject {
         if method.hasPrefix("files.") { return try await FileRequests.answer(method, p) }
         if method.hasPrefix("chat."), method != "chat.open" { return try await answerChat(method, p) }
+        if method.hasPrefix("git.") { return try git.answer(method, p) }
         switch method {
         case "hello":
             return ["version": EngineMain.version, "system": Self.system, "home": Paths.native(FileManager.default.homeDirectoryForCurrentUser),
@@ -150,6 +153,7 @@ final class Engine {
         let files = Set(found.flatMap(\.chats))
         chatMeta = chatMeta.filter { files.contains($0.key) }
         projects = found
+        git.store.refresh()
         let latest = found.max { ($0.lastActivity ?? .distantPast) < ($1.lastActivity ?? .distantPast) }?.path
         let missing = roots.filter { !FileManager.default.fileExists(atPath: $0) }
         return ["count": found.count, "latest": latest ?? NSNull(), "missingRoots": missing]
@@ -391,12 +395,14 @@ final class Engine {
         if let chat = object as? LiveChat { bridges[chat.id]?.changed() }
         if object === chats { scheduleList() }
         if object === limits { sendLimits() }
+        if object === git.store { git.changed() }
     }
 
     private func happened(_ event: LiveChat.Event, in chat: LiveChat) {
         bridges[chat.id]?.changed(isUrgent: event != .changed)
         scheduleList()
         guard event != .changed else { return }
+        if event == .finished || event == .failed { git.store.chatFinished(in: chat.projectPath) }
         emit("chat.attention", [
             "chat": chat.id, "path": chat.projectPath, "title": chat.title, "project": URL(fileURLWithPath: chat.projectPath).lastPathComponent,
             "kind": event == .finished ? "finished" : event == .needsAnswer ? "needsAnswer" : "failed",

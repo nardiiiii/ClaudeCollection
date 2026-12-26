@@ -5,7 +5,7 @@ import Testing
 /// The formats come from the real Git, so that a mistake about them cannot hide in a made-up sample.
 @Suite struct GitParserTests {
     private func open(_ repo: TemporaryRepository) async throws -> GitCommand {
-        try await GitCommand.open(repo.path, binary: "/usr/bin/git").git
+        try await GitCommand.open(repo.path, binary: gitBinary).git
     }
     private func status(_ repo: TemporaryRepository) async throws -> GitStatus {
         GitParser.status(try await open(repo).run(["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"]))

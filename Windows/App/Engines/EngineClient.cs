@@ -81,6 +81,7 @@ sealed class EngineClient
         var result = message["result"] as JsonObject ?? [];
         // Before whoever asked for it goes on: later events may already be in the queue.
         if (result["rev"] is not null) Event?.Invoke("chat.snapshot", result);
+        else if (result["rows"] is not null && result["fields"] is not null) Event?.Invoke("git.snapshot", result);
         task.SetResult(result);
     }
 

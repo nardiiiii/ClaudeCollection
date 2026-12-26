@@ -16,6 +16,20 @@ foreach ($name in 'demo', 'cartella\altro') {
   Set-Content "$root\$name\CLAUDE.md" "# $name"
 }
 $root = (Get-Item $root).FullName; $demo = "$root\demo"
+function Git { git -C $demo -c user.name=Prova -c user.email=prova@example.com @args; if ($LASTEXITCODE) { throw "git $args" } }
+Git init -q -b main
+Git add -A
+Git commit -q -m 'Primo passo'
+Git switch -q -c ramo
+Set-Content "$demo\ramo.txt" 'ramo'
+Git add -A
+Git commit -q -m 'Lavoro sul ramo'
+Git switch -q main
+New-Item "$demo\sorgenti" -ItemType Directory | Out-Null
+Set-Content "$demo\sorgenti\codice.swift" "let uno = 1`nprint(uno)"
+Git add -A
+Git commit -q -m 'Aggiunge il codice'
+Git merge -q --no-ff -m 'Unisce il ramo' ramo
 $saved = New-Item "$HOME\.claude\projects\$($demo -replace '[^A-Za-z0-9]', '-')" -ItemType Directory -Force
 $line = @{ type = 'user'; uuid = 'a'; sessionId = '11111111-1111-4111-8111-111111111111'; timestamp = '2026-12-26T10:00:00.000Z'; message = @{ role = 'user'; content = 'Una chat salvata' } }
 Set-Content "$saved\11111111-1111-4111-8111-111111111111.jsonl" ($line | ConvertTo-Json -Compress)
@@ -52,6 +66,7 @@ function Find($name, $type, $seconds = 20) {
   throw "Non trovato: $name ($type)"
 }
 function Press($name) { (Find $name Button).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Select-Tab($name) { (Find $name ListItem).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
 
 try {
   Find 'demo' Text | Out-Null
@@ -72,6 +87,18 @@ try {
   for ($i = 0; $i -lt 50 -and -not (Test-Path "$demo\prova.txt"); $i++) { Start-Sleep -Milliseconds 200 }
   if (-not (Test-Path "$demo\prova.txt")) { throw 'Il file approvato non esiste' }
   Screenshot '4-risposta'
+
+  Select-Tab 'File'
+  Find 'prova.txt' Text | Out-Null
+  Screenshot '5-file'
+  Set-Content "$demo\sorgenti\codice.swift" "let uno = 1`nlet due = 2`nprint(uno + due)"
+  Select-Tab 'Git'
+  Find 'Unisce il ramo' Text | Out-Null
+  Find 'codice.swift' Text | Out-Null
+  Screenshot '6-git'
+  (Find 'Aggiunge il codice' ListItem).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+  Find 'File cambiati (1)' Text | Out-Null
+  Screenshot '7-commit'
 
   $app.CloseMainWindow() | Out-Null
   if (-not $app.WaitForExit(15000)) { throw "L'app non si chiude" }

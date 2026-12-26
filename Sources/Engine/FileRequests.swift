@@ -13,11 +13,11 @@ enum FileRequests {
     private static func perform(_ method: String, _ p: Params) throws -> JSONObject {
         switch method {
         case "files.list":
-            let nodes = FileNode.list(url(try p.string("path")), showHidden: p.bool("showHidden") ?? false)
-            return ["files": nodes.map { n -> JSONObject in
-                ["path": Paths.native(n.url), "name": n.name, "isDirectory": n.isDirectory, "size": n.size ?? NSNull(),
-                 "date": n.modified.map(EngineMessages.date) ?? NSNull()]
-            }]
+            return files(FileNode.list(url(try p.string("path")), showHidden: p.bool("showHidden") ?? false))
+        case "files.search":
+            let text = try p.string("text").trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { return files([]) }
+            return files(FileNode.search(text, in: url(try p.string("path")), showHidden: p.bool("showHidden") ?? false))
         case "files.newFolder": return ["path": Paths.native(try FileOps.newFolder(in: url(p.string("folder"))))]
         case "files.newFile": return ["path": Paths.native(try FileOps.newFile(in: url(p.string("folder"))))]
         case "files.rename":
@@ -37,6 +37,13 @@ enum FileRequests {
         default: throw EngineError(code: "unknownMethod", message: "Richiesta sconosciuta: \(method)")
         }
         return [:]
+    }
+
+    private static func files(_ nodes: [FileNode]) -> JSONObject {
+        ["files": nodes.map { n -> JSONObject in
+            ["path": Paths.native(n.url), "name": n.name, "isDirectory": n.isDirectory, "size": n.size ?? NSNull(),
+             "date": n.modified.map(EngineMessages.date) ?? NSNull()]
+        }]
     }
 
     private static func url(_ path: String) -> URL { URL(fileURLWithPath: path) }

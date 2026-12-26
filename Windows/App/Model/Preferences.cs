@@ -22,6 +22,7 @@ sealed class Preferences
     /// "recent" or "name".
     public string Sort { get; set; } = "recent";
     public bool Flat { get; set; }
+    public bool ShowHiddenFiles { get; set; }
 
     static readonly JsonSerializerOptions options = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     static string FilePath => Path.Combine(Log.Folder, "preferenze.json");

@@ -41,7 +41,7 @@ import Testing
         let git = GitStore(defaults: UserDefaults(suiteName: "git-\(UUID().uuidString)")!, locate: {
             calls += 1
             if calls == 1 { await withCheckedContinuation { waiting = $0 } }
-            return "/usr/bin/git"
+            return gitBinary
         })
         git.show(first.path)
         try await waitUntil { waiting != nil }
@@ -49,7 +49,7 @@ import Testing
         try await waitUntil { git.phase == .ready }
         waiting?.resume()
         try await Task.sleep(for: .milliseconds(300))
-        #expect(git.repository?.root == second.path)
+        #expect(Paths.same(git.repository?.root ?? "", second.path))
         #expect(git.phase == .ready)
     }
 }

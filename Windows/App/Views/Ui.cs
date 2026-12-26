@@ -14,6 +14,8 @@ static class Icons
     public const string Add = "\uE710", Folder = "\uE8B7", Refresh = "\uE72C", Settings = "\uE713", Star = "\uE734", StarFilled = "\uE735";
     public const string Send = "\uE724", Attach = "\uE723", Right = "\uE76C", Down = "\uE70D", Back = "\uE72B", Close = "\uE8BB", Stop = "\uE71A";
     public const string More = "\uE712", Filter = "\uE71C", Chat = "\uE8BD", NewFolder = "\uE8F4", Copy = "\uE8C8";
+    public const string Edit = "\uE70F", Remove = "\uE738", Rename = "\uE8AC", Warning = "\uE7BA", Lock = "\uE72E", Package = "\uE7B8", Cloud = "\uE753", Tag = "\uE8EC";
+    public const string File = "\uE8A5", Import = "\uE8B5", Delete = "\uE74D", Show = "\uE890", Hide = "\uED1A", Paste = "\uE77F", Open = "\uE8A7";
 }
 
 /// Short ways to build controls: there are no XAML files.
