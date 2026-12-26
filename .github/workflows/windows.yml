@@ -45,8 +45,13 @@ jobs:
           if-no-files-found: error
 
   windows:
+    name: windows-${{ matrix.part }}
     runs-on: windows-2025
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [app, test]
     steps:
       - uses: actions/checkout@v4
       - name: Installa Swift
@@ -66,27 +71,31 @@ jobs:
             if ($sdk) { "SDKROOT=$sdk" | Add-Content $env:GITHUB_ENV }
           }
       - uses: actions/setup-dotnet@v4
+        if: matrix.part == 'app'
         with:
           dotnet-version: 10.0.x
       - name: App
+        if: matrix.part == 'app'
         shell: pwsh
         run: ./scripts/build-windows.ps1
       - uses: actions/upload-artifact@v4
+        if: matrix.part == 'app'
         with:
           name: ClaudeCollection-windows
           path: dist/windows
           if-no-files-found: error
       - name: Prova della finestra con un finto Claude
+        if: matrix.part == 'app'
         timeout-minutes: 8
         shell: pwsh
         run: ./Windows/SmokeTest/run.ps1
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'app' }}
         with:
           name: schermate
           path: dist/schermate
       - name: Test della logica
-        if: ${{ !cancelled() }}
+        if: matrix.part == 'test'
         timeout-minutes: 10
         shell: pwsh
         run: swift test

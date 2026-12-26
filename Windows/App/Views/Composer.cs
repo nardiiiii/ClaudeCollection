@@ -247,7 +247,7 @@ sealed partial class Composer : Grid
         else if (content.Contains(StandardDataFormats.Bitmap) && !content.Contains(StandardDataFormats.Text))
         {
             e.Handled = true;
-            window.Dialogs.Run(async () => Attach([await SavePicture(content)]));
+            window.Dialogs.Run(async () => Attach(new[] { await SavePicture(content) }));
         }
     }
 
