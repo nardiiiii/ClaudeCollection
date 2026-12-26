@@ -1,5 +1,19 @@
 import Foundation
 
+extension Data {
+    /// Writes the whole file or nothing. Windows refuses to put a file in its place while another program,
+    /// for example an antivirus, is reading it: there it tries again for a moment.
+    func writeWhole(to url: URL) throws {
+        #if os(Windows)
+        for _ in 1...5 {
+            if (try? write(to: url, options: .atomic)) != nil { return }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        #endif
+        try write(to: url, options: .atomic)
+    }
+}
+
 // What Foundation offers only on Apple systems.
 #if !canImport(Darwin)
 #if os(Windows)

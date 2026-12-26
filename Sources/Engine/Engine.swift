@@ -229,7 +229,7 @@ final class Engine {
         }
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
         // Without a marker the scanner would not recognize the new folder as a project.
-        try "# \(name)\n".write(to: url.appendingPathComponent("CLAUDE.md"), atomically: true, encoding: .utf8)
+        try Data("# \(name)\n".utf8).writeWhole(to: url.appendingPathComponent("CLAUDE.md"))
         return ["path": Paths.native(url.standardizedFileURL)]
     }
 

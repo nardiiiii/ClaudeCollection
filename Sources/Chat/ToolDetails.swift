@@ -94,7 +94,7 @@ enum ImageStore {
         do {
             // Screenshots may be private.
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try data.write(to: url, options: .atomic)
+            try data.writeWhole(to: url)
             return url
         } catch { return nil }
     }
