@@ -1,0 +1,116 @@
+# Prova tecnica per l'edizione Windows (specs/003-windows-port, fase 1). Parte a ogni invio sul ramo windows, non pubblica nulla.
+name: Prova Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows]
+    paths: [Windows/**, .github/workflows/spike-windows.yml]
+
+permissions:
+  contents: read
+
+env:
+  SWIFT: 6.4.4
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: Windows/Spike
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./prepare.sh
+      - name: Programma per WSL, senza dipendenze
+        run: |
+          apt-get update -q && apt-get install -yq curl
+          curl -fsSLo /tmp/sdk.tar.gz "https://download.swift.org/swift-$SWIFT-release/static-sdk/swift-$SWIFT-RELEASE/swift-$SWIFT-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz"
+          swift sdk install /tmp/sdk.tar.gz --checksum 3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c
+          swift build --swift-sdk x86_64-swift-linux-musl --scratch-path .build-static -c release --product spike -Xlinker -s
+          mkdir -p uscita
+          cp "$(find .build-static -type f -name spike -perm -u+x | head -n 1)" uscita/spike-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parte-linux
+          path: Windows/Spike/uscita
+          if-no-files-found: error
+      - name: Chiusura dei processi
+        run: ./uscita/spike-linux processi
+      - name: Test della logica
+        if: ${{ !cancelled() }}
+        run: swift test
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: Windows/Spike
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copia della logica
+        shell: bash
+        run: ./prepare.sh
+      - name: Installa Swift
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\swift.exe"
+          curl.exe -fsSLo $file "https://download.swift.org/swift-$env:SWIFT-release/windows10/swift-$env:SWIFT-RELEASE/swift-$env:SWIFT-RELEASE-windows10.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          $signature = Get-AuthenticodeSignature $file
+          if ($signature.Status -ne 'Valid') { throw "Firma non valida: $($signature.Status)" }
+          "Firmato da $($signature.SignerCertificate.Subject)"
+          $setup = Start-Process $file -ArgumentList '/quiet', '/norestart' -Wait -PassThru
+          if ($setup.ExitCode -notin 0, 3010) { throw "Installazione non riuscita: $($setup.ExitCode)" }
+          # L'installazione cambia l'ambiente dell'utente, non quello dei passi già avviati.
+          foreach ($scope in 'Machine', 'User') {
+            [Environment]::GetEnvironmentVariable('Path', $scope) -split ';' | Where-Object { $_ } | Add-Content $env:GITHUB_PATH
+            $sdk = [Environment]::GetEnvironmentVariable('SDKROOT', $scope)
+            if ($sdk) { "SDKROOT=$sdk" | Add-Content $env:GITHUB_ENV }
+          }
+      - name: Programma per Windows
+        shell: pwsh
+        run: |
+          swift --version
+          swift build -c release --product spike
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item uscita -ItemType Directory | Out-Null
+          Copy-Item (Join-Path (swift build -c release --show-bin-path) 'spike.exe') uscita
+          # Il PC di prova può non avere né Swift né le librerie di Visual C++.
+          $runtime = ($env:Path -split ';' | Where-Object { $_ -and (Test-Path (Join-Path $_ 'swiftCore.dll')) } | Select-Object -First 1)
+          if (-not $runtime) { throw 'Librerie di Swift non trovate' }
+          Copy-Item "$runtime\*.dll" uscita
+          Copy-Item "$env:SystemRoot\System32\vcruntime140*.dll", "$env:SystemRoot\System32\msvcp140*.dll" uscita
+          Copy-Item LEGGIMI.md uscita
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parte-windows
+          path: Windows/Spike/uscita
+          if-no-files-found: error
+      - name: Chiusura dei processi
+        shell: pwsh
+        run: .\uscita\spike.exe processi
+      - name: Test della logica
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: swift test
+
+  pacchetto:
+    # Anche con test falliti: i due programmi servono comunque sul PC.
+    if: ${{ !cancelled() }}
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: parte-*
+          path: prova
+          merge-multiple: true
+      - run: test -s prova/spike.exe && test -s prova/spike-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prova-windows
+          path: prova

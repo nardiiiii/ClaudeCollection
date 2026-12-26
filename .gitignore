@@ -12,3 +12,9 @@ AppIcon.iconset/
 # editor
 .vscode/
 *.xcuserstate
+
+# Windows edition
+Windows/**/bin/
+Windows/**/obj/
+Windows/Spike/Sources/ClaudeCollection/
+Windows/Spike/Tests/
