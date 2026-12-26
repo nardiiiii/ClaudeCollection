@@ -8,10 +8,19 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.2
 done
 mkdir -p "$mnt"
-# hdiutil fails now and then with "Resource temporarily unavailable": try again before giving up.
+# The device of the disk image, if it is attached. The system may list /var as /private/var.
+device() {
+  hdiutil info | awk -v dmg="$dmg" '
+    /^image-path/ { path = substr($0, index($0, ": ") + 2); found = (path == dmg || path == "/private" dmg) }
+    found && /^\/dev\/disk/ { print $1; exit }'
+}
+# Now and then hdiutil fails with "Resource temporarily unavailable" and leaves the image attached
+# but not mounted. Every further attempt then fails too, unless the image is detached first.
 attach() {
   for wait in 1 2 3 0; do
     hdiutil attach "$dmg" -nobrowse -readonly -noverify -mountpoint "$mnt" && return 0
+    stale="$(device)"
+    if [ -n "$stale" ]; then hdiutil detach "$stale" -force; fi
     sleep "$wait"
   done
   return 1
