@@ -65,6 +65,9 @@ sealed class ShellDetail(MainWindow window, string chat, string item)
         stopError.Foreground = Ui.Red();
         stop.Visibility = Visibility.Collapsed;
 
+        // The dialog is as wide as its content.
+        body.Width = Math.Clamp((window.Content.XamlRoot?.Size.Width ?? 800) - 120, 320, 680);
+
         using var closed = new CancellationTokenSource();
         dialog = new ContentDialog { Title = "Comando in background", CloseButtonText = "Chiudi", Content = body };
         dialog.Resources["ContentDialogMaxWidth"] = 760.0;

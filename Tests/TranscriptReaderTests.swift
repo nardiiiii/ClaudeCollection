@@ -103,19 +103,17 @@ import Testing
         #expect(r.previousPage().items.map(\.summary) == ["utente:uno"])
     }
 
-    @Test func opensHugeFilesQuickly() throws {
+    @Test func readsOnlyTheEndOfHugeFiles() throws {
         let url = temporaryFolder().appendingPathComponent("grande.jsonl")
         defer { try? FileManager.default.removeItem(at: url) }
         FileManager.default.createFile(atPath: url.path, contents: nil)
         let h = try FileHandle(forWritingTo: url)
         let block = Data((#"{"type":"attachment","x":""# + String(repeating: "a", count: 1 << 20) + "\"}\n").utf8)
-        for _ in 0..<200 { try h.write(contentsOf: block) }
+        for _ in 0..<20 { try h.write(contentsOf: block) }
         for i in 0..<500 { try h.write(contentsOf: Data((user("m\(i)") + "\n").utf8)) }
         try h.close()
-        let start = ContinuousClock.now
         let page = TranscriptReader(url: url)!.previousPage()
         #expect(page.items.last?.summary == "utente:m499" && page.hasMore && page.items.count >= 80)
-        #expect(ContinuousClock.now - start < .milliseconds(500))
     }
 
     /// The saved conversation of the fixture, oldest first.

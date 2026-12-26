@@ -79,6 +79,7 @@ sealed class LimitsDetail(MainWindow window)
         var words = Ui.Column(3,
             Ui.Text(limit.Text("one"), 17, secondary: isOld, bold: true, wrap: true),
             Ui.Text(limit.Text("two"), 13, secondary: true, wrap: true));
+        words.Margin = new Thickness(10, 0, 0, 0);
         var row = Ui.Columns(new GridLength(3), Ui.Rest);
         row.Margin = new Thickness(0, 0, column == 0 ? 20 : 0, 0);
         row.Children.Add(new Rectangle { RadiusX = 1, RadiusY = 1, Fill = TintOf(limit) });
@@ -283,9 +284,12 @@ sealed class LimitsDetail(MainWindow window)
             if (text == "" || points.Count == 0) return;
             var label = LimitDraw.Label(text, 11, brush);
             var size = LimitDraw.Measure(label);
-            var at = LimitWeek.At(points, week.End) ?? points[^1].Y;
-            var top = upper ? Math.Max(y0 + 2, Y(at) - size.Height - 4) : Math.Min(y1 - size.Height - 2, Y(at) + 4);
-            var left = x1 - 4 - size.Width;
+            double Height(double x) => Y(LimitWeek.At(points, week.Start + (week.End - week.Start) * (x - x0) / (x1 - x0)) ?? points[^1].Y);
+            var right = x1 - 4;
+            // Lines only go up: the upper name moves left until it fits above its right end, the lower one stays under its left end.
+            if (upper) while (right - size.Width > x0 && Height(right) - size.Height - 4 < y0 + 2) right -= 8;
+            var left = right - size.Width;
+            var top = upper ? Height(right) - size.Height - 4 : Math.Min(y1 - size.Height - 2, Height(left) + 4);
             if (week.RunsOut is double r && left + size.Width > X(r)) LimitDraw.Fill(c, left - 4, top - 1, size.Width + 8, size.Height + 2, LimitColors.Theme("ContentDialogBackground"), 3);
             LimitDraw.Place(c, label, left, top);
         }

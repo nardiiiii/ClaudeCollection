@@ -463,7 +463,7 @@
         const frame = previewIframe(key);
         previewFrames.set(frame, (height) => {
           withScroll(() => {
-            area.style.height = Math.min(height, WIDGET_MAX) + 'px';
+            area.style.height = Math.min(height + 2, WIDGET_MAX) + 'px'; // 2: the border of the frame
             more.hidden = height <= WIDGET_MAX;
           }, false);
         });
