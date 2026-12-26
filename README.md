@@ -17,6 +17,7 @@ App per macOS che raccoglie tutti i tuoi progetti di [Claude Code](https://claud
 - Tiene al lavoro **più chat insieme**, con indicatori nell'elenco dei progetti, notifiche e un riquadro in basso nella barra laterale con tutte le chat aperte e il loro stato
 - Elenca le **chat precedenti** di ogni progetto e le riprende, anche se iniziate nel terminale
 - Vista **File** stile Finder: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino
+- Vista **Git** di sola lettura: grafo dei rami e dei commit, che parte dalle modifiche in corso, con i file e il diff di ogni passo
 - Preferiti, ricerca, icona nella barra dei menu e scorciatoie da tastiera
 
 ## Requisiti
@@ -25,6 +26,7 @@ App per macOS che raccoglie tutti i tuoi progetti di [Claude Code](https://claud
 - macOS 26 (Tahoe) o successivo
 - Xcode o i Command Line Tools (`xcode-select --install`) per compilare
 - Claude Code 2.1.358 o successivo (il comando `claude` deve funzionare nel Terminale)
+- Git 2.31 o successivo, solo per la vista Git
 
 ## Compilare ed eseguire
 
@@ -49,6 +51,7 @@ Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è 
 | `Sources/Chat/` | chat dentro l'app: dialogo con Claude Code, conversazione, consensi, terminale incorporato, notifiche |
 | `Sources/Limits/` | limiti dell'abbonamento: letture, previsione, riquadro e grafico |
 | `Sources/Files.swift` | vista File (navigazione e operazioni sui file) |
+| `Sources/Git/` | vista Git: lettura del repository, modifiche, cronologia e grafo |
 | `Sources/Updates.swift` | controllo e installazione degli aggiornamenti |
 | `Resources/web/` | pagina e librerie che disegnano formule e diagrammi, copiate nell'app dagli script |
 | `Tests/` | test automatici, con messaggi di Claude Code registrati in `Tests/Fixtures/` |

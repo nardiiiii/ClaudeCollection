@@ -283,6 +283,7 @@ final class Store: ObservableObject {
 
     let chats = ChatManager(cache: .standard)
     let limits: LimitStore
+    let git = GitStore()
     let notifier = Notifier()
     /// Set by a view, the only place where SwiftUI provides it.
     var openMainWindow: () -> Void = {}
@@ -331,6 +332,7 @@ final class Store: ObservableObject {
     private var reloadTask: Task<Void, Never>?
 
     func reload() {
+        git.refresh()
         reloadTask?.cancel()
         let roots = roots
         guard !roots.isEmpty else { projects = []; loading = false; return }
@@ -502,7 +504,10 @@ final class Store: ObservableObject {
     }
 
     private func chatChanged(_ chat: LiveChat, _ event: LiveChat.Event) {
-        if event == .finished || event == .failed { refreshSessions(of: chat.projectPath) }
+        if event == .finished || event == .failed {
+            refreshSessions(of: chat.projectPath)
+            git.chatFinished(in: chat.projectPath)
+        }
         if Notifier.shouldNotify(event, isInFront: NSApp.isActive && isDisplayed(chat)) {
             notifier.notify(event, chatID: chat.id, title: chat.title, project: URL(fileURLWithPath: chat.projectPath).lastPathComponent)
         }
@@ -625,7 +630,7 @@ extension NSImage {
 }
 
 enum DetailTab: String, CaseIterable, Identifiable {
-    case chats, files
+    case chats, files, git
     var id: String { rawValue }
 }
 
@@ -896,6 +901,8 @@ struct ProjectDetail: View {
                     }
                 case .files:
                     FileBrowser(rootPath: project.path)
+                case .git:
+                    GitView(git: store.git, project: project)
                 }
             }
         }
@@ -916,10 +923,11 @@ struct ProjectDetail: View {
                 Picker("Vista", selection: $store.detailTab) {
                     Label { Text("Chat") } icon: { Image(nsImage: .claudeLogo) }.tag(DetailTab.chats)
                     Label("File", systemImage: "doc").tag(DetailTab.files)
+                    Label("Git", systemImage: "arrow.triangle.branch").tag(DetailTab.git)
                 }
                 .pickerStyle(.segmented)
                 .labelStyle(.iconOnly)
-                .help("Passa tra chat (⌘1) e file (⌘2)")
+                .help("Passa tra chat (⌘1), file (⌘2) e Git (⌘3)")
 
                 Button { store.reload() } label: {
                     Label("Aggiorna", systemImage: "arrow.clockwise")
@@ -1274,6 +1282,7 @@ struct ClaudeCollectionApp: App {
                 Picker("Vista", selection: $store.detailTab) {
                     Text("Chat").tag(DetailTab.chats).keyboardShortcut("1")
                     Text("File").tag(DetailTab.files).keyboardShortcut("2")
+                    Text("Git").tag(DetailTab.git).keyboardShortcut("3")
                 }
                 .pickerStyle(.inline)
                 Divider()

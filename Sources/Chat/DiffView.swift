@@ -7,6 +7,8 @@ struct DiffView: View {
     let limit: Int
     var isApplied = true
     var maxHeight: CGFloat?
+    /// Without it the view is only the lines: no header to open or close, and no box around them.
+    var showsHeader = true
     @Environment(\.projectPath) private var projectPath
     @State private var isOpen = true
     @State private var showsAll = false
@@ -22,10 +24,15 @@ struct DiffView: View {
         let rows = Self.rows(of: diff)
         let total = rows.count { $0.line != nil }
         VStack(alignment: .leading, spacing: 6) {
-            header
-            if isOpen { content(rows, total: total) }
+            if showsHeader { header }
+            if isOpen || !showsHeader { content(rows, total: total) }
         }
+        .frame(maxWidth: showsHeader ? nil : .infinity, maxHeight: showsHeader ? nil : .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onChange(of: diff.path) { _, _ in
+            // Without a header the lines cannot be closed again: a new file starts with the first ones.
+            if !showsHeader { showsAll = false }
+        }
         .task(id: diff) {
             let source = diff
             let lines = await Task.detached(priority: .userInitiated) { Self.render(source) }.value
@@ -52,8 +59,8 @@ struct DiffView: View {
                     }
                     .font(.caption.monospacedDigit())
                 }
-                if diff.kind == .created {
-                    Text("File nuovo").font(.caption).foregroundStyle(.secondary)
+                if let word = kindWord {
+                    Text(word).font(.caption).foregroundStyle(.secondary)
                 }
                 if !isApplied {
                     Text("Non applicata").font(.caption).foregroundStyle(.red)
@@ -67,8 +74,18 @@ struct DiffView: View {
         .accessibilityHint(isOpen ? "Nasconde le differenze" : "Mostra le differenze")
     }
 
+    /// The word that names a change other than an update; nil for an update.
+    private var kindWord: String? {
+        switch diff.kind {
+        case .created: "File nuovo"
+        case .deleted: "File eliminato"
+        case .renamed: "File rinominato"
+        case .updated: nil
+        }
+    }
+
     private var headerLabel: String {
-        var parts = [(diff.kind == .created ? "File nuovo " : "Modifica a ") + path]
+        var parts = [(kindWord.map { $0 + " " } ?? "Modifica a ") + path]
         if diff.unavailable == nil {
             parts.append(Self.count(diff.added, "riga aggiunta", "righe aggiunte"))
             parts.append(Self.count(diff.removed, "riga tolta", "righe tolte"))
@@ -95,7 +112,11 @@ struct DiffView: View {
                     .padding(8)
             }
         }
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .background {
+            if showsHeader {
+                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.quaternary.opacity(0.4))
+            }
+        }
     }
 
     /// One horizontal scroll for the whole body, so the lines stay aligned while a long one is scrolled.
@@ -105,7 +126,7 @@ struct DiffView: View {
         let limit = maxHeight ?? Self.maxRowsHeight
         let height = CGFloat(shown.count) * Self.rowHeight
         return Group {
-            if height <= limit {
+            if showsHeader, height <= limit {
                 // Without a vertical scroll of its own, which would stop the one of the conversation.
                 ScrollView(.horizontal) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -121,7 +142,9 @@ struct DiffView: View {
                     .frame(minWidth: max(width, longestWidth(shown)), alignment: .leading)
                 }
                 .defaultScrollAnchor(.topLeading)
-                .frame(height: limit)
+                // Without a header the lines may take any height, as the page allows; with one they keep the fixed box.
+                .frame(maxWidth: showsHeader ? nil : .infinity, minHeight: showsHeader ? limit : nil,
+                       maxHeight: showsHeader ? limit : .infinity, alignment: .topLeading)
             }
         }
         .font(.system(.caption, design: .monospaced))
@@ -280,5 +303,6 @@ struct DiffView: View {
 extension DiffView: Equatable {
     nonisolated static func == (a: DiffView, b: DiffView) -> Bool {
         a.diff == b.diff && a.limit == b.limit && a.isApplied == b.isApplied && a.maxHeight == b.maxHeight
+            && a.showsHeader == b.showsHeader
     }
 }

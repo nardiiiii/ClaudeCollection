@@ -2,7 +2,7 @@ import Foundation
 
 /// One change to one file, as shown in a permission request and in an action. See data-model.md of specs/002-chat-parity.
 struct FileDiff: Equatable, Sendable {
-    enum Kind: Sendable { case created, updated }
+    enum Kind: Sendable { case created, updated, deleted, renamed }
     enum Source: Sendable { case proposed, applied }
     enum Unavailable: Sendable { case binary, tooLarge }
 
@@ -104,6 +104,28 @@ extension FileDiff {
         return result
     }
 
+    /// A file that exists only on disk, shown as created: every line is added. Reads `path`, shows `shownPath`.
+    /// A symbolic link is shown by its target text, which is never read: following it could leave the project.
+    static func untracked(path: String, shownAs shownPath: String) -> FileDiff? {
+        let manager = FileManager.default
+        // attributesOfItem does not follow links, so a link is seen as a link.
+        guard let attributes = try? manager.attributesOfItem(atPath: path) else { return nil }
+        let type = attributes[.type] as? FileAttributeType
+        if type == .typeSymbolicLink {
+            guard let target = try? manager.destinationOfSymbolicLink(atPath: path) else { return nil }
+            return compare(old: "", new: target, path: shownPath, kind: .created, source: .applied)
+        }
+        guard type == .typeRegular else { return nil }
+        if let size = attributes[.size] as? Int, size > maxFileBytes {
+            return unavailable(shownPath, kind: .created, reason: .tooLarge)
+        }
+        guard let data = manager.contents(atPath: path) else { return nil }
+        guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+            return unavailable(shownPath, kind: .created, reason: .binary)
+        }
+        return compare(old: "", new: text, path: shownPath, kind: .created, source: .applied)
+    }
+
     /// Built from the patch Claude Code attaches to a finished change. Patch lines start with a space, `+`, `-` or `\`.
     static func applied(path: String, isNew: Bool, patch: [(oldStart: Int, newStart: Int, lines: [String])], content: String?) -> FileDiff {
         let kind: Kind = isNew ? .created : .updated
@@ -115,8 +137,9 @@ extension FileDiff {
             var old = hunk.oldStart, new = hunk.newStart
             var rows: [DiffLine] = []
             for raw in hunk.lines {
-                let text = displayText(String(raw.dropFirst()))
-                switch raw.first ?? " " {
+                // Scalars, because an accent at the start of a line would join the sign into one Character.
+                let text = displayText(String(raw.unicodeScalars.dropFirst()))
+                switch raw.unicodeScalars.first ?? " " {
                 case "+":
                     rows.append(DiffLine(kind: .added, text: text, oldNumber: nil, newNumber: new))
                     new += 1
