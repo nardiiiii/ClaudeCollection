@@ -1,0 +1,219 @@
+using ClaudeCollection.Engines;
+using ClaudeCollection.Model;
+using ClaudeCollection.Terminal;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.Windows.Storage.Pickers;
+using Windows.System;
+
+namespace ClaudeCollection.Views;
+
+sealed partial class MainWindow : Window
+{
+    public Store Store { get; } = new();
+    public Dialogs Dialogs { get; }
+    readonly ProjectPage project;
+    readonly ChatPage chat;
+    readonly Sidebar sidebar;
+    readonly Grid content = new();
+    readonly InfoBar notice = new() { Severity = InfoBarSeverity.Warning, IsOpen = false, Margin = new Thickness(12) };
+    bool isQuitting;
+
+    public MainWindow()
+    {
+        Title = "ClaudeCollection";
+        SystemBackdrop = new MicaBackdrop();
+        ExtendsContentIntoTitleBar = true;
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 860));
+        var icon = Path.Combine(AppContext.BaseDirectory, "ClaudeCollection.ico");
+        if (File.Exists(icon)) AppWindow.SetIcon(icon);
+
+        var root = Ui.Rows(new GridLength(40), Ui.Rest);
+        Dialogs = new Dialogs(root);
+        var bar = new Grid { Padding = new Thickness(16, 0, 0, 0) }.At(0);
+        bar.Children.Add(Ui.Text("ClaudeCollection", 12));
+        root.Children.Add(bar);
+        SetTitleBar(bar);
+
+        sidebar = new Sidebar(this);
+        project = new ProjectPage(this);
+        chat = new ChatPage(this);
+        var right = Ui.Rows(Ui.Fit, Ui.Rest).At(0, 1);
+        right.Background = Ui.Tint(12);
+        right.Children.Add(notice.At(0));
+        right.Children.Add(content.At(1));
+        content.Children.Add(project);
+        content.Children.Add(chat);
+        var columns = Ui.Columns(new GridLength(300), Ui.Rest).At(1);
+        columns.Children.Add(sidebar);
+        columns.Children.Add(right);
+        root.Children.Add(columns);
+        Content = root;
+
+        Shortcut(root, VirtualKey.F5, VirtualKeyModifiers.None, Store.Reload);
+        Shortcut(root, VirtualKey.R, VirtualKeyModifiers.Control, Store.Reload);
+        Shortcut(root, VirtualKey.N, VirtualKeyModifiers.Control, () => Store.Selected is { } path ? Launch(path) : Task.CompletedTask);
+        Shortcut(root, VirtualKey.N, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, NewProject);
+
+        Store.SelectionChanged += ShowSelection;
+        Store.OpenChatsChanged += ShowSelection;
+        Store.Failed += message => { notice.Message = message; notice.IsOpen = true; };
+        Activated += (_, e) => { if (root.IsLoaded) Store.SetForeground(e.WindowActivationState != WindowActivationState.Deactivated); };
+        AppWindow.Closing += Closing;
+        root.Loaded += (_, _) => Dialogs.Run(Store.Start);
+        ShowSelection();
+    }
+
+    void Shortcut(UIElement on, VirtualKey key, VirtualKeyModifiers modifiers, Func<Task> action)
+    {
+        var shortcut = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
+        shortcut.Invoked += (_, e) => { e.Handled = true; Dialogs.Run(action); };
+        on.KeyboardAccelerators.Add(shortcut);
+        on.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+    }
+
+    void ShowSelection()
+    {
+        var open = Store.VisibleChat;
+        chat.Show(open);
+        chat.Visibility = open == null ? Visibility.Collapsed : Visibility.Visible;
+        project.Visibility = open == null ? Visibility.Visible : Visibility.Collapsed;
+        if (open == null) project.Show(Store.Selected);
+    }
+
+    public void BringToFront()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
+        AppWindow.Show();
+        Activate();
+    }
+
+    async void Closing(AppWindow sender, AppWindowClosingEventArgs e)
+    {
+        if (isQuitting) return;
+        e.Cancel = true;
+        var busy = Store.BusyChats;
+        if (busy > 0 && !await Dialogs.Confirm(busy == 1 ? "Una chat è ancora al lavoro" : $"{busy} chat sono ancora al lavoro",
+            "Uscendo, il lavoro in corso verrà interrotto. Le conversazioni restano salvate.", "Interrompi ed esci")) return;
+        isQuitting = true;
+        AppWindow.Hide();
+        await Store.Engine.Close();
+        Application.Current.Exit();
+    }
+
+    // Actions shared by the views
+
+    /// Every way to start or resume a chat ends here.
+    public async Task Launch(string path, string? session = null, string? title = null)
+    {
+        if (Store.Preferences.Terminal == "")
+        {
+            if (await Dialogs.AskDestination() is not { } choice) return;
+            Store.Preferences.Terminal = choice;
+            Store.Preferences.Save();
+        }
+        if (Store.Preferences.Terminal == "terminal") { await LaunchInTerminal(path, session); return; }
+        var acceptsOutdated = false;
+        while (true)
+        {
+            try
+            {
+                await Store.OpenChat(path, session, title, acceptsOutdated);
+                return;
+            }
+            catch (EngineException e) when (e.Code == "untrusted")
+            {
+                if (!await Dialogs.Confirm("Ti fidi di questa cartella?", $"{path}\n\n{e.Message}", "Mi fido")) return;
+                await Store.Engine.Ask("folder.trust", new() { ["path"] = path });
+            }
+            catch (EngineException e) when (e.Code == "claudeOutdated" && !acceptsOutdated)
+            {
+                if (!await Dialogs.Confirm("Claude Code va aggiornato", e.Message, "Continua lo stesso")) return;
+                acceptsOutdated = true;
+            }
+            catch (EngineException e) when (e.Code is "claudeMissing" or "folderMissing" or "invalidOptions")
+            {
+                await Dialogs.Tell(e.Code switch
+                {
+                    "claudeMissing" => "Claude Code non è installato",
+                    "folderMissing" => "La cartella del progetto non è disponibile",
+                    _ => "Controlla le opzioni extra",
+                }, e.Message);
+                return;
+            }
+        }
+    }
+
+    public async Task LaunchInTerminal(string path, string? session = null) =>
+        ExternalTerminal.Open(await Store.Engine.Ask("terminal.command", new() { ["path"] = path, ["session"] = session }));
+
+    public async Task ContinueLast(string path)
+    {
+        var chats = await Store.Engine.Ask("chats.list", new() { ["path"] = path });
+        if (chats.List("chats").FirstOrDefault() is { } last) await Launch(path, last.Text("id"), last.Text("title"));
+    }
+
+    public async Task AddRoot()
+    {
+        var result = await new FolderPicker(AppWindow.Id).PickSingleFolderAsync();
+        if (result?.Path is { Length: > 0 } path) await Store.AddRoot(path);
+    }
+
+    public async Task NewProject()
+    {
+        var roots = Store.Roots.ToList();
+        if (roots.Count == 0) { await AddRoot(); return; }
+        var name = new TextBox { Header = "Nome", PlaceholderText = "nome-del-progetto" };
+        var where = new ComboBox { Header = "Cartella", ItemsSource = roots, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var dialog = new ContentDialog
+        {
+            Title = "Nuovo progetto", PrimaryButtonText = "Crea", CloseButtonText = "Annulla", DefaultButton = ContentDialogButton.Primary, IsPrimaryButtonEnabled = false,
+            Content = Ui.Column(12, Ui.Text("Verrà creata una cartella con un CLAUDE.md.", wrap: true), name, where),
+        };
+        name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = name.Text.Trim() != "";
+        if (await Dialogs.Show(dialog) != ContentDialogResult.Primary) return;
+        var made = await Store.Engine.Ask("projects.create", new() { ["name"] = name.Text.Trim(), ["root"] = roots[where.SelectedIndex] });
+        await Store.Reload();
+        Store.Select(made.Text("path"));
+        await Launch(made.Text("path"));
+    }
+
+    public async Task ShowSettings()
+    {
+        var p = Store.Preferences;
+        var roots = new StackPanel { Spacing = 4 };
+        void ListRoots()
+        {
+            roots.Children.Clear();
+            foreach (var path in Store.Roots.ToList())
+            {
+                var row = Ui.Columns(Ui.Rest, Ui.Fit);
+                row.Children.Add(Ui.Text(path));
+                row.Children.Add(Ui.Button("Rimuovi", () => Dialogs.Run(async () => { await Store.RemoveRoot(path); ListRoots(); })).At(0, 1));
+                roots.Children.Add(row);
+            }
+        }
+        ListRoots();
+        var destination = new ComboBox { Header = "Apri le chat in", ItemsSource = new List<string> { "Questa app", "Terminale" }, SelectedIndex = p.Terminal switch { "app" => 0, "terminal" => 1, _ => -1 }, PlaceholderText = "Chiedi alla prima chat" };
+        var flags = new TextBox { Header = "Opzioni extra", PlaceholderText = "es. --model opus", Text = p.ExtraFlags };
+        var flat = new ToggleSwitch { Header = "Mostra i progetti in un elenco unico", OnContent = "Sì", OffContent = "No", IsOn = p.Flat };
+        var claude = Ui.Text("Claude Code: ricerca in corso…", 12, secondary: true, wrap: true);
+        Dialogs.Run(async () =>
+        {
+            var status = await Store.Engine.Ask("claude.status");
+            claude.Text = status.Flag("installed") ? $"Claude Code {status.Text("version")}: {status.Text("path")}" : "Claude Code non trovato";
+        });
+        var version = typeof(MainWindow).Assembly.GetName().Version;
+        var panel = Ui.Column(16,
+            Ui.Column(8, Ui.Text("Cartelle dei progetti", bold: true), roots, Ui.Button("Aggiungi cartella…", () => Dialogs.Run(async () => { await AddRoot(); ListRoots(); }))),
+            flat, destination, flags, claude, Ui.Text($"ClaudeCollection {version?.ToString(3)}", 12, secondary: true));
+        await Dialogs.Show(new ContentDialog { Title = "Impostazioni", CloseButtonText = "Fine", Content = new ScrollViewer { Content = panel, Padding = new Thickness(0, 0, 16, 0) } });
+        if (destination.SelectedIndex >= 0) p.Terminal = destination.SelectedIndex == 1 ? "terminal" : "app";
+        p.Flat = flat.IsOn;
+        await Store.Changed();
+        if (flags.Text.Trim() != p.ExtraFlags) await Store.SetExtraFlags(flags.Text.Trim());
+    }
+}

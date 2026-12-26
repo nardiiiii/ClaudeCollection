@@ -198,13 +198,18 @@ import Testing
 
     @Test func attachmentsAloneAreSentOnceAndAgainOnRetry() {
         let (c, t) = world.readyChat()
-        c.attach([URL(fileURLWithPath: "/tmp/a b.png")])
+        #if os(Windows)
+        let path = "C:\\tmp\\a b.png"
+        #else
+        let path = "/tmp/a b.png"
+        #endif
+        c.attach([URL(fileURLWithPath: path)])
         c.sendDraft()
         #expect(c.attachments.isEmpty)
         #expect(c.title == "a b.png")
         t.onEvents([.turnEnded(isError: true, message: "rete assente")])
         c.perform(.retry)
-        #expect(t.messages == ["@\"/tmp/a b.png\"", "@\"/tmp/a b.png\""])
+        #expect(t.messages == ["@\"\(path)\"", "@\"\(path)\""])
     }
 
     @Test func expiredLoginOffersTheTerminal() throws {

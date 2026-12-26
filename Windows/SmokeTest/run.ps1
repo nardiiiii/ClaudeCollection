@@ -1,0 +1,85 @@
+# Apre l'app compilata in dist\windows, la usa come farebbe una persona e salva le schermate in dist\schermate.
+# Usa un finto Claude Code. Scrive nella cartella dell'utente, quindi gira solo sui computer di GitHub.
+$ErrorActionPreference = 'Stop'
+if (-not $env:CI) { throw 'Questa prova scrive in ~\.claude e nelle preferenze: si esegue solo su GitHub.' }
+Set-Location (Split-Path (Split-Path $PSScriptRoot))
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+$shots = New-Item 'dist\schermate' -ItemType Directory -Force
+
+dotnet publish Windows\SmokeTest\FakeClaude\FakeClaude.csproj -c Release -r win-x64 --self-contained -o "$HOME\.local\bin"
+if ($LASTEXITCODE) { exit 1 }
+
+# Due progetti, uno con una chat salvata
+$root = "$env:RUNNER_TEMP\progetti"
+foreach ($name in 'demo', 'cartella\altro') {
+  New-Item "$root\$name" -ItemType Directory -Force | Out-Null
+  Set-Content "$root\$name\CLAUDE.md" "# $name"
+}
+$root = (Get-Item $root).FullName; $demo = "$root\demo"
+$saved = New-Item "$HOME\.claude\projects\$($demo -replace '[^A-Za-z0-9]', '-')" -ItemType Directory -Force
+$line = @{ type = 'user'; uuid = 'a'; sessionId = '11111111-1111-4111-8111-111111111111'; timestamp = '2026-12-26T10:00:00.000Z'; message = @{ role = 'user'; content = 'Una chat salvata' } }
+Set-Content "$saved\11111111-1111-4111-8111-111111111111.jsonl" ($line | ConvertTo-Json -Compress)
+New-Item "$env:APPDATA\ClaudeCollection" -ItemType Directory -Force | Out-Null
+@{ version = 1; terminal = 'app'; roots = @(@{ environment = 'windows'; path = $root }) } | ConvertTo-Json -Depth 4 | Set-Content "$env:APPDATA\ClaudeCollection\preferenze.json"
+
+$uia = [System.Windows.Automation.AutomationElement]
+$app = Start-Process 'dist\windows\ClaudeCollection.exe' -PassThru
+
+function Screenshot($name) {
+  Start-Sleep -Milliseconds 1200
+  $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $picture = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
+  [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+  $picture.Save("$shots\$name.png")
+}
+function Find($name, $type, $seconds = 20) {
+  $until = (Get-Date).AddSeconds($seconds)
+  $mine = [System.Windows.Automation.PropertyCondition]::new($uia::ProcessIdProperty, $app.Id)
+  $both = [System.Windows.Automation.AndCondition]::new(
+    [System.Windows.Automation.PropertyCondition]::new($uia::NameProperty, $name),
+    [System.Windows.Automation.PropertyCondition]::new($uia::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type))
+  while ((Get-Date) -lt $until) {
+    if ($app.HasExited) { throw "L'app si è chiusa da sola, codice $($app.ExitCode)" }
+    foreach ($window in $uia::RootElement.FindAll('Children', $mine)) {
+      $found = $window.FindFirst('Descendants', $both)
+      if ($found -and $found.Current.IsEnabled) { return $found }
+    }
+    Start-Sleep -Milliseconds 300
+  }
+  throw "Non trovato: $name ($type)"
+}
+function Press($name) { (Find $name Button).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+
+try {
+  Find 'demo' Text | Out-Null
+  Find 'Una chat salvata' Text | Out-Null
+  Screenshot '1-progetti'
+  Press 'Nuova chat'
+  Find 'Mi fido' Button | Out-Null
+  Screenshot '2-fiducia'
+  Press 'Mi fido'
+  $box = Find 'Messaggio' Edit
+  $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Crea un file di prova')
+  Press 'Invia (Invio)'
+  Find 'Approva' Button | Out-Null
+  Screenshot '3-consenso'
+  if (Test-Path "$demo\prova.txt") { throw 'Il file esiste prima del consenso' }
+  Press 'Approva'
+  Find 'Fatto: il file è pronto.' Text | Out-Null
+  Screenshot '4-risposta'
+  if (-not (Test-Path "$demo\prova.txt")) { throw 'Il file approvato non esiste' }
+
+  $app.CloseMainWindow() | Out-Null
+  if (-not $app.WaitForExit(15000)) { throw "L'app non si chiude" }
+  Start-Sleep 2
+  $left = Get-Process claude, collection-engine -ErrorAction SilentlyContinue
+  if ($left) { throw "Processi rimasti: $($left.Name -join ', ')" }
+  Write-Output 'Prova riuscita'
+} catch {
+  Screenshot 'errore'
+  throw
+} finally {
+  if (-not $app.HasExited) { $app.Kill() }
+  Get-Content "$env:APPDATA\ClaudeCollection\errori.log" -ErrorAction SilentlyContinue | Select-Object -First 80
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = (Get-Date).AddMinutes(-5) } -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message
+}

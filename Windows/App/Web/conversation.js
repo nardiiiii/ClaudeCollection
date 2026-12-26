@@ -1,0 +1,712 @@
+/* Conversation page for the Windows edition, shown in WebView2.
+ * Chat text is never parsed as HTML: only Markdown goes through markdown-it
+ * and then DOMPurify. */
+(function () {
+  'use strict';
+
+  const host = window.chrome && window.chrome.webview;
+  // Outside WebView2 (plain browser) messages to the host are dropped.
+  const post = (message) => { if (host) host.postMessage(message); };
+
+  const scroller = document.getElementById('scroll');
+  const itemsBox = document.getElementById('items');
+  const olderButton = document.getElementById('older');
+  const emptyNote = document.getElementById('empty');
+  const activityBox = document.getElementById('activity');
+  const activityText = document.getElementById('activity-text');
+  const activityTime = document.getElementById('activity-time');
+  const toBottomButton = document.getElementById('to-bottom');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  const SCROLL_SLACK = 40;
+  const TEXT_LINES = 12;
+  const DIFF_LINES = 20;
+  const IMAGE_BASE = 'https://files.local/';
+  const TOKEN_KINDS = new Set(['keyword', 'string', 'comment', 'number']);
+  const ACTION_LABELS = { retry: 'Riprova', reopen: 'Riapri', login: 'Accedi', openSettings: 'Apri Impostazioni' };
+  const OUTCOME_LABELS = { running: 'In corso', failed: 'Non riuscita', denied: 'Rifiutata', interrupted: 'Interrotta' };
+  const DIFF_KIND_LABELS = { created: 'Nuovo file', updated: 'Modificato', deleted: 'Eliminato', renamed: 'Rinominato' };
+  const STEP_LABELS = { done: 'Fatto', running: 'In corso', pending: 'Da fare' };
+
+  const entries = new Map(); // id -> { item, node, ui }
+  let order = [];
+  let fields = {};
+  let pendingBelow = false; // content arrived while the user was above the bottom
+  let tokenSeq = 0;
+  const pendingTokens = new Map(); // key -> colouring targets
+  const dirtyIds = new Set();
+  let frameQueued = false;
+
+  // ---- Markdown ----
+
+  const md = window.markdownit({ html: false, linkify: true, breaks: false });
+  // Remote images are not loaded: they become a text link.
+  md.renderer.rules.image = (tokens, index) => {
+    const token = tokens[index];
+    const src = token.attrGet('src') || '';
+    const label = md.utils.escapeHtml(token.content || src);
+    return src ? '<a href="' + md.utils.escapeHtml(src) + '">' + label + '</a>' : label;
+  };
+
+  const purify = window.DOMPurify;
+  // Only the language class of code blocks survives: it drives colouring.
+  purify.addHook('uponSanitizeAttribute', (node, data) => {
+    if (data.attrName !== 'class') return;
+    const keep = node.nodeName === 'CODE' && /^language-[\w+-]+$/.test(data.attrValue);
+    if (!keep) data.keepAttr = false;
+  });
+  const PURIFY_CONFIG = {
+    RETURN_DOM_FRAGMENT: true,
+    FORBID_TAGS: ['img', 'style', 'form', 'input'],
+    FORBID_ATTR: ['style', 'id'],
+    ALLOW_DATA_ATTR: false,
+  };
+
+  function markdownFragment(text) {
+    return purify.sanitize(md.render(text), PURIFY_CONFIG);
+  }
+
+  // ---- Small helpers ----
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function button(label, cls, onClick) {
+    const node = el('button', cls, label);
+    node.type = 'button';
+    node.addEventListener('click', onClick);
+    return node;
+  }
+
+  function appendAll(parent, nodes) {
+    const fragment = document.createDocumentFragment();
+    for (const node of nodes) fragment.append(node);
+    parent.append(fragment);
+  }
+
+  function newUi() {
+    return { open: false, full: new Set() };
+  }
+
+  function baseName(path) {
+    return String(path).split(/[\\/]/).pop() || String(path);
+  }
+
+  function formatDate(ms) {
+    const date = new Date(ms);
+    return isNaN(date) ? '' : date.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+  }
+
+  function fileChip(path) {
+    const chip = button(baseName(path), 'chip', () => post({ type: 'file', path }));
+    chip.title = path;
+    return chip;
+  }
+
+  function chipRow(paths) {
+    const row = el('div', 'chips');
+    for (const path of paths) row.append(fileChip(path));
+    return row;
+  }
+
+  function thumbRow(paths) {
+    const row = el('div', 'thumbs');
+    for (const path of paths) {
+      const img = el('img', 'thumb');
+      img.alt = 'Immagine allegata';
+      img.loading = 'lazy';
+      img.src = IMAGE_BASE + encodeURIComponent(path);
+      row.append(img);
+    }
+    return row;
+  }
+
+  // ---- Colouring: code is coloured by the host, then the spans are built here ----
+
+  function requestTokens(targets, language, path, text) {
+    if (!targets.length || !text) return;
+    const key = 'k' + (++tokenSeq);
+    pendingTokens.set(key, targets);
+    post({ type: 'tokens', key, language, path, text });
+  }
+
+  function colorMarkdownCode(body) {
+    body.querySelectorAll('pre > code').forEach((code) => {
+      const match = /language-([\w+-]+)/.exec(code.getAttribute('class') || '');
+      if (!match) return;
+      const text = code.textContent;
+      requestTokens([{ el: code, start: 0, text }], match[1], null, text);
+    });
+  }
+
+  function applySpans(node, text, tokens) {
+    const fragment = document.createDocumentFragment();
+    let pos = 0;
+    for (const [start, length, kind] of tokens) {
+      const from = Math.max(start, pos);
+      const to = Math.min(start + length, text.length);
+      if (to <= from) continue;
+      if (from > pos) fragment.append(text.slice(pos, from));
+      fragment.append(el('span', 'tk-' + kind, text.slice(from, to)));
+      pos = to;
+    }
+    if (pos < text.length) fragment.append(text.slice(pos));
+    node.replaceChildren(fragment);
+  }
+
+  // Each target is one text node whose start is an offset in the whole sent text.
+  function colorTargets(targets, tokens) {
+    const sorted = tokens
+      .filter((t) => Array.isArray(t) && Number.isInteger(t[0]) && Number.isInteger(t[1]) && t[1] > 0 && TOKEN_KINDS.has(t[2]))
+      .sort((a, b) => a[0] - b[0]);
+    let first = 0;
+    for (const target of targets) {
+      const start = target.start;
+      const end = start + target.text.length;
+      while (first < sorted.length && sorted[first][0] + sorted[first][1] <= start) first++;
+      if (!target.el.isConnected) continue;
+      const local = [];
+      for (let k = first; k < sorted.length && sorted[k][0] < end; k++) {
+        const from = Math.max(sorted[k][0], start);
+        const to = Math.min(sorted[k][0] + sorted[k][1], end);
+        if (to > from) local.push([from - start, to - from, sorted[k][2]]);
+      }
+      applySpans(target.el, target.text, local);
+    }
+  }
+
+  function applyTokenReply(message) {
+    const targets = pendingTokens.get(message.key);
+    if (!targets) return;
+    pendingTokens.delete(message.key);
+    colorTargets(targets, Array.isArray(message.tokens) ? message.tokens : []);
+  }
+
+  // ---- Scrolling ----
+
+  function isAtBottom() {
+    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= SCROLL_SLACK;
+  }
+
+  function scrollToBottom() {
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  // First item whose bottom is inside the view; binary search over the list.
+  function anchorItem() {
+    const kids = itemsBox.children;
+    const top = scroller.getBoundingClientRect().top;
+    let lo = 0;
+    let hi = kids.length - 1;
+    let found = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (kids[mid].getBoundingClientRect().bottom > top) {
+        found = kids[mid];
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
+      }
+    }
+    return found;
+  }
+
+  function updateToBottom() {
+    const bottom = isAtBottom();
+    if (bottom) pendingBelow = false;
+    toBottomButton.hidden = bottom || !pendingBelow;
+  }
+
+  // Follows the bottom only if the user was there; otherwise keeps the visible item in place.
+  function withScroll(change, grewBelow) {
+    const wasAtBottom = isAtBottom();
+    const anchor = wasAtBottom ? null : anchorItem();
+    const anchorTop = anchor ? anchor.getBoundingClientRect().top : 0;
+    change();
+    if (wasAtBottom) {
+      scrollToBottom();
+    } else {
+      if (anchor && anchor.isConnected) {
+        scroller.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+      }
+      if (grewBelow) pendingBelow = true;
+    }
+    updateEmpty();
+    updateToBottom();
+  }
+
+  scroller.addEventListener('scroll', updateToBottom, { passive: true });
+
+  toBottomButton.addEventListener('click', () => {
+    pendingBelow = false;
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+    updateToBottom();
+  });
+
+  olderButton.addEventListener('click', () => post({ type: 'loadOlder' }));
+
+  // The page never navigates: the host decides what to do with a link.
+  function openLink(event) {
+    const link = event.target instanceof Element ? event.target.closest('a') : null;
+    if (!link) return;
+    event.preventDefault();
+    if (event.type === 'click') post({ type: 'link', url: link.getAttribute('href') || '' });
+  }
+  for (const type of ['click', 'auxclick', 'dragstart']) document.addEventListener(type, openLink, true);
+
+  // Heights settle after a change, because distant items are not laid out and pictures load later.
+  let sticks = true;
+  scroller.addEventListener('scroll', () => { sticks = isAtBottom(); }, { passive: true });
+  new ResizeObserver(() => { if (sticks) scrollToBottom(); }).observe(document.getElementById('column'));
+
+  // ---- Activity and empty state ----
+
+  function updateEmpty() {
+    emptyNote.hidden = itemsBox.children.length > 0 || !!fields.activity;
+  }
+
+  function tickActivity() {
+    const activity = fields.activity;
+    if (!activity) return;
+    const started = typeof activity.startedAt === 'number' ? activity.startedAt : Date.now();
+    const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    activityTime.textContent = minutes > 0 ? minutes + ' min ' + (seconds % 60) + ' s' : seconds + ' s';
+  }
+
+  function applyChrome() {
+    olderButton.hidden = !fields.hasOlder;
+    olderButton.disabled = !!fields.isLoadingHistory;
+    activityBox.hidden = !fields.activity;
+    if (fields.activity) {
+      activityText.textContent = fields.activity.text || '';
+      tickActivity();
+    }
+    if (typeof fields.state === 'string') document.documentElement.dataset.state = fields.state;
+  }
+
+  setInterval(tickActivity, 1000);
+
+  // ---- Item builders ----
+
+  function buildUser(item) {
+    const wrap = el('div', 'user');
+    const bubble = el('div', 'bubble');
+    if (item.text) bubble.append(el('div', 'bubble-text', item.text));
+    if (item.files && item.files.length) bubble.append(chipRow(item.files));
+    if (item.images && item.images.length) bubble.append(thumbRow(item.images));
+    wrap.append(bubble);
+    if (item.date) wrap.append(el('div', 'stamp', formatDate(item.date)));
+    return wrap;
+  }
+
+  function renderAssistantBody(node, item) {
+    const body = node.querySelector('.md');
+    body.replaceChildren(markdownFragment(item.text || ''));
+    node.querySelector('.copy').hidden = !!item.isStreaming;
+    // Colouring waits for the end of the message: it would be redone at every step.
+    if (!item.isStreaming) colorMarkdownCode(body);
+  }
+
+  function buildAssistant(item) {
+    const wrap = el('div', 'assistant');
+    wrap.append(el('div', 'md'));
+    wrap.append(button('Copia', 'copy', () => post({ type: 'copy', text: item.text || '' })));
+    renderAssistantBody(wrap, item);
+    return wrap;
+  }
+
+  function codeLines(text, firstLine, targets) {
+    const nodes = [];
+    let offset = 0;
+    text.split('\n').forEach((line, index) => {
+      const row = el('div', 'line');
+      if (firstLine !== null && firstLine !== undefined) row.append(el('span', 'num', String(firstLine + index)));
+      const body = el('span', 'txt', line);
+      row.append(body);
+      if (targets) targets.push({ el: body, start: offset, text: line });
+      offset += line.length + 1;
+      nodes.push(row);
+    });
+    return nodes;
+  }
+
+  // Long texts show their first lines; ui.full remembers an expansion across rebuilds.
+  function textBlock(nodes, key, ui) {
+    const box = el('div', 'longtext');
+    if (nodes.length <= TEXT_LINES || ui.full.has(key)) {
+      appendAll(box, nodes);
+      return box;
+    }
+    const rest = el('div', 'longtext-rest');
+    rest.hidden = true;
+    appendAll(rest, nodes.slice(TEXT_LINES));
+    const toggle = button('Mostra tutto (' + nodes.length + ' righe)', 'more-btn', () => {
+      rest.hidden = false;
+      toggle.remove();
+      ui.full.add(key);
+    });
+    appendAll(box, nodes.slice(0, TEXT_LINES));
+    box.append(rest, toggle);
+    return box;
+  }
+
+  // The content is built on the first opening only; ui.open survives a rebuild.
+  function lazyDetails(cls, summary, ui, buildContent) {
+    const details = el('details', cls);
+    details.append(summary);
+    let built = false;
+    const ensure = () => {
+      if (built) return;
+      built = true;
+      details.append(buildContent());
+    };
+    details.addEventListener('toggle', () => {
+      ui.open = details.open;
+      if (details.open) ensure();
+    });
+    if (ui.open) {
+      details.open = true;
+      ensure();
+    }
+    return details;
+  }
+
+  function buildThinking(item, ui) {
+    const wrap = el('div', 'thinking');
+    wrap.append(lazyDetails('fold', el('summary', '', 'Ragionamento'), ui,
+      () => textBlock(codeLines(item.text || '', null, null), 'text', ui)));
+    return wrap;
+  }
+
+  function buildNotice(item) {
+    const wrap = el('div', 'notice notice-' + (item.notice || 'info'));
+    wrap.append(el('div', 'notice-text', item.text || ''));
+    const label = ACTION_LABELS[item.action];
+    if (label && fields.actionableNotice === item.id) {
+      wrap.append(button(label, 'action', () => post({ type: 'action', action: item.action })));
+    }
+    return wrap;
+  }
+
+  function renderDiff(diff, ui) {
+    const box = el('div', 'diff');
+    const head = el('div', 'diff-head');
+    head.append(el('span', 'diff-path', diff.shownPath || diff.path || ''));
+    const kindParts = [DIFF_KIND_LABELS[diff.kind], diff.isApplied ? '' : 'proposta'].filter(Boolean);
+    if (kindParts.length) head.append(el('span', 'diff-kind', kindParts.join(', ')));
+    head.append(el('span', 'diff-stat', '+' + (diff.added || 0) + ' −' + (diff.removed || 0)));
+    box.append(head);
+    if (diff.unavailable) {
+      box.append(el('div', 'note', diff.unavailable === 'binary' ? 'File binario' : 'File troppo grande'));
+      return box;
+    }
+
+    const expanded = ui.full.has('diff');
+    const rows = [];
+    const targets = [];
+    const lines = [];
+    let offset = 0;
+    let count = 0;
+    (diff.hunks || []).forEach((hunk, index) => {
+      if (index > 0) {
+        const separator = el('div', 'diff-sep', '…');
+        separator.hidden = !expanded && count >= DIFF_LINES;
+        rows.push(separator);
+      }
+      for (const [sign, oldNo, newNo, text] of hunk) {
+        const line = String(text === undefined || text === null ? '' : text);
+        const body = el('span', 'txt', line);
+        const kind = sign === '+' ? 'add' : sign === '-' ? 'del' : 'ctx';
+        const row = el('div', 'dl ' + kind);
+        row.append(
+          el('span', 'n', oldNo === null || oldNo === undefined ? '' : String(oldNo)),
+          el('span', 'n', newNo === null || newNo === undefined ? '' : String(newNo)),
+          el('span', 'sign', sign),
+          body,
+        );
+        row.hidden = !expanded && count >= DIFF_LINES;
+        rows.push(row);
+        targets.push({ el: body, start: offset, text: line });
+        lines.push(line);
+        offset += line.length + 1;
+        count += 1;
+      }
+    });
+    appendAll(box, rows);
+    if (count > DIFF_LINES && !expanded) {
+      const toggle = button('Mostra tutte le ' + count + ' righe', 'more-btn', () => {
+        rows.forEach((row) => { row.hidden = false; });
+        toggle.remove();
+        ui.full.add('diff');
+      });
+      box.append(toggle);
+    }
+    requestTokens(targets, null, diff.path || diff.shownPath || null, lines.join('\n'));
+    return box;
+  }
+
+  function checklistNode(steps) {
+    const list = el('ul', 'checklist');
+    for (const step of steps) {
+      const state = STEP_LABELS[step.state] ? step.state : 'pending';
+      const row = el('li', 'step step-' + state);
+      row.append(el('span', 'mark', STEP_LABELS[state]), el('span', 'step-text', step.text || ''));
+      list.append(row);
+    }
+    return list;
+  }
+
+  function sourcesList(sources) {
+    const list = el('ul', 'sources');
+    for (const source of sources) {
+      if (!source || typeof source.url !== 'string') continue;
+      const link = el('a', '', source.title || source.url);
+      link.setAttribute('href', source.url);
+      const row = el('li');
+      row.append(link);
+      list.append(row);
+    }
+    return list;
+  }
+
+  function answersList(answers) {
+    const box = el('div', 'answers');
+    for (const answer of answers) {
+      const row = el('div', 'answer');
+      row.append(el('div', 'answer-q', answer.question || ''), el('div', 'answer-a', answer.answer || ''));
+      box.append(row);
+    }
+    return box;
+  }
+
+  function codeBlock(code, ui) {
+    const box = el('div', 'code-block');
+    if (code.path) box.append(el('div', 'code-path', code.path));
+    const text = code.text || '';
+    const targets = [];
+    const nodes = codeLines(text, code.firstLine ?? 1, targets);
+    box.append(textBlock(nodes, 'code', ui));
+    requestTokens(targets, null, code.path || null, text);
+    return box;
+  }
+
+  function toolBody(item, ui, diffInPreview, checklistLatest) {
+    const box = el('div', 'tool-body');
+    if (item.diff) {
+      if (!diffInPreview) box.append(renderDiff(item.diff, ui));
+    } else if (item.details) {
+      box.append(textBlock(codeLines(item.details, null, null), 'details', ui));
+    }
+    if (item.code) box.append(codeBlock(item.code, ui));
+    if (item.result) box.append(textBlock(codeLines(item.result, null, null), 'result', ui));
+    if (item.sources && item.sources.length) box.append(sourcesList(item.sources));
+    if (item.answers && item.answers.length) box.append(answersList(item.answers));
+    if (item.files && item.files.length) box.append(chipRow(item.files));
+    if (item.savedOutput) box.append(chipRow([item.savedOutput]));
+    if (item.checklist && !checklistLatest) box.append(checklistNode(item.checklist));
+    return box;
+  }
+
+  function buildTool(item, ui) {
+    const diff = item.diff || null;
+    const diffInPreview = !!diff && item.outcome === 'succeeded';
+    const checklistLatest = !!item.checklist && fields.latestChecklist === item.id;
+
+    const summary = el('summary', 'tool-row');
+    summary.append(el('span', 'tool-title', item.title || item.tool || ''));
+    summary.append(el('span', 'tool-summary', item.summary || ''));
+    const outcome = OUTCOME_LABELS[item.outcome];
+    if (outcome) summary.append(el('span', 'tool-outcome', outcome));
+    if (diff) summary.append(el('span', 'tool-stat', '+' + (diff.added || 0) + ' −' + (diff.removed || 0)));
+
+    const wrap = el('div', 'tool');
+    wrap.append(lazyDetails('tool-fold', summary, ui,
+      () => toolBody(item, ui, diffInPreview, checklistLatest)));
+
+    // Shown without opening: pictures, the latest checklist, diffs of finished actions.
+    const preview = el('div', 'tool-preview');
+    if (item.images && item.images.length) preview.append(thumbRow(item.images));
+    if (item.caption) preview.append(el('div', 'caption', item.caption));
+    if (diffInPreview) preview.append(renderDiff(diff, ui));
+    if (checklistLatest) preview.append(checklistNode(item.checklist));
+    if (item.background) {
+      preview.append(button('Apri', 'open-bg', () => post({ type: 'background', id: item.id, kind: item.background })));
+    }
+    if (preview.childNodes.length) wrap.append(preview);
+    return wrap;
+  }
+
+  function buildItem(item, ui) {
+    let node;
+    switch (item.kind) {
+      case 'user': node = buildUser(item); break;
+      case 'assistant': node = buildAssistant(item); break;
+      case 'thinking': node = buildThinking(item, ui); break;
+      case 'notice': node = buildNotice(item); break;
+      case 'tool': node = buildTool(item, ui); break;
+      case 'diff': node = renderDiff(item, ui); break;
+      default: node = el('div', 'unknown', item.text || ''); break;
+    }
+    node.classList.add('item');
+    return node;
+  }
+
+  // Replaces the element of an item in place, keeping its UI state.
+  function rerender(id) {
+    const entry = entries.get(id);
+    if (!entry) return;
+    const next = buildItem(entry.item, entry.ui);
+    entry.node.replaceWith(next);
+    entry.node = next;
+  }
+
+  // ---- Updates from the host ----
+
+  function scheduleMarkdown(id) {
+    dirtyIds.add(id);
+    if (frameQueued) return;
+    frameQueued = true;
+    requestAnimationFrame(() => {
+      frameQueued = false;
+      const ids = [...dirtyIds];
+      dirtyIds.clear();
+      withScroll(() => {
+        for (const id of ids) {
+          const entry = entries.get(id);
+          if (entry) renderAssistantBody(entry.node, entry.item);
+        }
+      }, true);
+    });
+  }
+
+  function applySnapshot(message) {
+    entries.clear();
+    dirtyIds.clear();
+    order = [];
+    fields = Object.assign({}, message.fields || {});
+    const fragment = document.createDocumentFragment();
+    for (const item of message.items || []) {
+      const ui = newUi();
+      const node = buildItem(item, ui);
+      entries.set(item.id, { item, node, ui });
+      order.push(item.id);
+      fragment.append(node);
+    }
+    itemsBox.replaceChildren(fragment);
+    applyChrome();
+    scrollToBottom();
+    pendingBelow = false;
+    updateEmpty();
+    updateToBottom();
+  }
+
+  // The order list is authoritative; items it does not name keep their place at the end.
+  function applyOrder(list) {
+    const seen = new Set();
+    const next = [];
+    for (const id of list) {
+      if (entries.has(id) && !seen.has(id)) {
+        seen.add(id);
+        next.push(id);
+      }
+    }
+    for (const id of order) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        next.push(id);
+      }
+    }
+    order = next;
+    let prev = null;
+    for (const id of order) {
+      const node = entries.get(id).node;
+      const want = prev ? prev.nextSibling : itemsBox.firstChild;
+      if (node !== want) itemsBox.insertBefore(node, want);
+      prev = node;
+    }
+  }
+
+  function applyItems(message) {
+    let grew = false;
+    withScroll(() => {
+      const removed = message.removed || [];
+      for (const id of removed) {
+        const entry = entries.get(id);
+        if (!entry) continue;
+        entry.node.remove();
+        entries.delete(id);
+      }
+      if (removed.length) order = order.filter((id) => entries.has(id));
+
+      for (const item of message.set || []) {
+        const entry = entries.get(item.id);
+        if (entry) {
+          entry.item = item;
+          const next = buildItem(item, entry.ui);
+          entry.node.replaceWith(next);
+          entry.node = next;
+        } else {
+          const ui = newUi();
+          const node = buildItem(item, ui);
+          entries.set(item.id, { item, node, ui });
+          itemsBox.append(node);
+          order.push(item.id);
+          grew = true;
+        }
+      }
+      if (Array.isArray(message.order)) applyOrder(message.order);
+    }, grew);
+  }
+
+  function applyText(message) {
+    const entry = entries.get(message.id);
+    if (!entry || entry.item.kind !== 'assistant') return;
+    entry.item.text = (entry.item.text || '') + (message.text || '');
+    scheduleMarkdown(message.id);
+  }
+
+  function applyFields(next) {
+    const previous = fields;
+    fields = Object.assign({}, fields, next || {});
+    withScroll(() => {
+      applyChrome();
+      for (const key of ['actionableNotice', 'latestChecklist']) {
+        if (previous[key] === fields[key]) continue;
+        if (previous[key]) rerender(previous[key]);
+        if (fields[key]) rerender(fields[key]);
+      }
+    }, false);
+  }
+
+  function applyTheme(message) {
+    const root = document.documentElement;
+    root.dataset.theme = message.dark ? 'dark' : 'light';
+    if (/^#[0-9a-fA-F]{6}$/.test(message.accent || '')) root.style.setProperty('--accent', message.accent);
+  }
+
+  function handle(message) {
+    if (!message || typeof message !== 'object') return;
+    switch (message.type) {
+      case 'snapshot': applySnapshot(message); break;
+      case 'items': applyItems(message); break;
+      case 'text': applyText(message); break;
+      case 'fields': applyFields(message.fields); break;
+      case 'theme': applyTheme(message); break;
+      case 'tokens': applyTokenReply(message); break;
+      default: break;
+    }
+  }
+
+  if (host) {
+    host.addEventListener('message', (event) => handle(event.data));
+  } else {
+    window.__receive = handle;
+  }
+
+  post({ type: 'ready' });
+})();

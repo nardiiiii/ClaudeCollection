@@ -1,0 +1,39 @@
+// Stands in for Claude Code in the automatic check of the window: no account, no subscription.
+// It answers any message with some text, then asks to write a file and does it only if allowed.
+using System.Text;
+using System.Text.Json.Nodes;
+
+Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+if (args.Contains("--version")) { Console.WriteLine("2.1.358 (Claude Code)"); return; }
+
+var file = Path.Combine(Directory.GetCurrentDirectory(), "prova.txt");
+void Send(string json) { Console.Out.Write(JsonNode.Parse(json)!.ToJsonString() + "\n"); Console.Out.Flush(); }
+string Quote(string text) => JsonValue.Create(text)!.ToJsonString();
+
+while (Console.In.ReadLine() is { } line)
+{
+    if (JsonNode.Parse(line) is not JsonObject message) continue;
+    switch ((string?)message["type"])
+    {
+        case "control_request":
+            var body = (string?)message["request"]?["subtype"] == "initialize"
+                ? """{"commands":[{"name":"compact","description":"Riassume la conversazione","argumentHint":""}],"models":[],"current_permission_mode":"default","claude_code_version":"2.1.358"}""" : "{}";
+            Send($$$$"""{"type":"control_response","response":{"subtype":"success","request_id":{{{{Quote((string)message["request_id"]!)}}}},"response":{{{{body}}}}}}""");
+            break;
+        case "user":
+            foreach (var part in new[] { "Certo, **preparo** ", "il file." })
+                Send($$$$"""{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":{{{{Quote(part)}}}}}}}""");
+            Send("""{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Certo, **preparo** il file."}]}}""");
+            var input = $$$$"""{"file_path":{{{{Quote(file)}}}},"content":"prima riga\nseconda riga\n"}""";
+            Send($$$$"""{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Write","input":{{{{input}}}}}]}}""");
+            Send($$$$"""{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Write","tool_use_id":"t1","input":{{{{input}}}}}}""");
+            break;
+        case "control_response" when (string?)message["response"]?["request_id"] == "r1":
+            var isAllowed = (string?)message["response"]?["response"]?["behavior"] == "allow";
+            if (isAllowed) File.WriteAllText(file, "prima riga\nseconda riga\n");
+            Send($$$$"""{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"{{{{(isAllowed ? "File created" : "Refused")}}}}","is_error":{{{{(isAllowed ? "false" : "true")}}}}}]}}""");
+            Send($$$$"""{"type":"assistant","message":{"id":"m3","role":"assistant","content":[{"type":"text","text":"{{{{(isAllowed ? "Fatto: il file è pronto." : "Va bene, non lo creo.")}}}}"}]}}""");
+            Send("""{"type":"result","subtype":"success","is_error":false}""");
+            break;
+    }
+}

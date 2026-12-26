@@ -1,0 +1,86 @@
+using System.Runtime.InteropServices;
+using ClaudeCollection.Views;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.XamlTypeInfo;
+
+namespace ClaudeCollection;
+
+static class Program
+{
+    const string Name = @"Local\ClaudeCollection.Windows";
+
+    [STAThread]
+    static void Main()
+    {
+        // Two copies would run two processes on the same conversation. The second one only brings the first to the front.
+        using var mutex = new Mutex(true, Name, out var isFirst);
+        using var activation = new EventWaitHandle(false, EventResetMode.AutoReset, Name + ".Activate");
+        if (!isFirst)
+        {
+            AllowSetForegroundWindow(-1);
+            activation.Set();
+            return;
+        }
+        WinRT.ComWrappersSupport.InitializeComWrappers();
+        Application.Start(_ =>
+        {
+            var queue = DispatcherQueue.GetForCurrentThread();
+            SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
+            var app = new App();
+            ThreadPool.RegisterWaitForSingleObject(activation, (_, _) => queue.TryEnqueue(app.BringToFront), null, -1, false);
+        });
+    }
+
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
+}
+
+/// Without XAML files nobody generates the metadata that the standard controls look for.
+sealed partial class App : Application, IXamlMetadataProvider
+{
+    readonly XamlControlsXamlMetaDataProvider provider = new();
+    MainWindow? window;
+
+    public App()
+    {
+        UnhandledException += (_, e) =>
+        {
+            Log.Write(e.Exception);
+            e.Handled = true;
+        };
+    }
+
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        Resources.MergedDictionaries.Add(new XamlControlsResources());
+        window = new MainWindow();
+        window.Activate();
+    }
+
+    public void BringToFront() => window?.BringToFront();
+
+    public IXamlType GetXamlType(Type type) => provider.GetXamlType(type);
+    public IXamlType GetXamlType(string fullName) => provider.GetXamlType(fullName);
+    public XmlnsDefinition[] GetXmlnsDefinitions() => provider.GetXmlnsDefinitions();
+}
+
+/// Only errors of the app: never the text of a conversation.
+static class Log
+{
+    public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ClaudeCollection");
+
+    public static void Write(object what)
+    {
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            var file = Path.Combine(Folder, "errori.log");
+            if (File.Exists(file) && new FileInfo(file).Length > 1_000_000) File.Delete(file);
+            File.AppendAllText(file, $"{DateTime.Now:s} {what}\n");
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+}

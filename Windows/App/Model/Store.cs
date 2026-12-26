@@ -1,0 +1,278 @@
+using System.Text.Json.Nodes;
+using ClaudeCollection.Engines;
+
+namespace ClaudeCollection.Model;
+
+/// What the interface knows of an open chat. Its messages stay in the engine and in the page that shows them.
+sealed class ChatState(string id)
+{
+    public string Id { get; } = id;
+    public JsonObject Fields { get; set; } = [];
+    public int Revision { get; set; }
+    /// What the user is writing.
+    public string Draft { get; set; } = "";
+    public List<string> Attachments { get; } = [];
+    public string Path => Fields.Text("path");
+    public string Title => Fields.Text("title");
+}
+
+/// The state of the app. The rules are in the engine: here there are only the choices of the user and what to show.
+sealed class Store
+{
+    public EngineClient Engine { get; } = new(EngineClient.DefaultProgram);
+    public Preferences Preferences { get; } = Preferences.Load();
+    public JsonObject Rows { get; private set; } = [];
+    public string Search { get; private set; } = "";
+    public string? Selected { get; private set; }
+    public bool IsLoading { get; private set; }
+    public IReadOnlyList<string> MissingRoots { get; private set; } = [];
+    public JsonObject Limits { get; private set; } = [];
+    public Dictionary<string, ChatState> Chats { get; } = [];
+    public IReadOnlyList<JsonObject> OpenChats { get; private set; } = [];
+    public int BusyChats => OpenChats.Count(c => c.Flag("isBusy"));
+
+    /// Chat on screen in each project.
+    readonly Dictionary<string, string> visible = new(StringComparer.OrdinalIgnoreCase);
+    bool hasRestarted;
+    int rowsRequest;
+
+    public event Action? RowsChanged;
+    public event Action? SelectionChanged;
+    /// The saved chats of the selected project may have changed.
+    public event Action? ChatListChanged;
+    /// An event of a chat, already applied to its `ChatState`.
+    public event Action<ChatState, string, JsonObject>? ChatEvent;
+    public event Action? OpenChatsChanged;
+    public event Action? LimitsChanged;
+    public event Action<string>? Failed;
+
+    public IEnumerable<string> Roots => Preferences.Roots.Where(r => r.Environment == Place.Windows).Select(r => r.Path);
+    public ChatState? VisibleChat => Selected is { } path && visible.TryGetValue(path, out var id) ? Chats.GetValueOrDefault(id) : null;
+
+    public async Task Start()
+    {
+        Engine.Event += Received;
+        Engine.Exited += EngineExited;
+        Engine.Start();
+        await Configure();
+        await Reload();
+    }
+
+    async Task Configure()
+    {
+        await Engine.Ask("hello");
+        await Engine.Ask("configure", new JsonObject { ["extraFlags"] = Preferences.ExtraFlags, ["foreground"] = true, ["limits"] = true });
+        Limits = await Engine.Ask("limits.state");
+        LimitsChanged?.Invoke();
+    }
+
+    async void EngineExited()
+    {
+        Chats.Clear();
+        visible.Clear();
+        OpenChats = [];
+        SelectionChanged?.Invoke();
+        OpenChatsChanged?.Invoke();
+        // Only once: an engine that keeps ending needs the user.
+        if (hasRestarted) { Failed?.Invoke("Il motore dell'app si è chiuso di nuovo. Riavvia ClaudeCollection."); return; }
+        hasRestarted = true;
+        try
+        {
+            Engine.Start();
+            await Configure();
+            await Reload();
+            Failed?.Invoke("Il motore dell'app si è chiuso ed è stato riavviato. Le conversazioni sono salvate: puoi riaprirle dall'elenco.");
+        }
+        catch (Exception e) { Log.Write(e); Failed?.Invoke("Il motore dell'app non si riavvia. Riavvia ClaudeCollection."); }
+    }
+
+    // Projects
+
+    public async Task Reload()
+    {
+        IsLoading = true;
+        try
+        {
+            var found = await Engine.Ask("projects.scan", new JsonObject { ["roots"] = Roots.Array() });
+            MissingRoots = found.Texts("missingRoots").ToList();
+            Selected ??= found["latest"]?.GetValue<string>();
+        }
+        catch (EngineException e) when (e.Code == "cancelled") { return; } // a newer one is on its way
+        finally { IsLoading = false; }
+        await RefreshRows();
+        SelectionChanged?.Invoke();
+    }
+
+    public async Task RefreshRows()
+    {
+        var request = ++rowsRequest;
+        var p = Preferences;
+        var rows = await Engine.Ask("projects.rows", new JsonObject
+        {
+            ["search"] = Search, ["sort"] = p.Sort, ["flat"] = p.Flat,
+            ["favorites"] = p.Favorites.Select(f => f.Path).Array(), ["collapsed"] = p.Collapsed.Select(f => f.Path).Array(),
+        });
+        if (request != rowsRequest) return;
+        Rows = rows;
+        RowsChanged?.Invoke();
+    }
+
+    public Task SetSearch(string text) { Search = text; return RefreshRows(); }
+
+    public void Select(string path)
+    {
+        if (Same(path, Selected)) return;
+        Selected = path;
+        SelectionChanged?.Invoke();
+        ReportDisplayed();
+    }
+
+    public static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    public bool IsFavorite(string path) => Preferences.Favorites.Any(f => Same(f.Path, path));
+
+    public Task Toggle(List<Place> list, string path)
+    {
+        if (list.RemoveAll(p => Same(p.Path, path)) == 0) list.Add(Place.Local(path));
+        return Changed();
+    }
+
+    /// A single root stays open, otherwise one row would be left.
+    public Task CollapseAll()
+    {
+        Preferences.Collapsed = Rows.List("containers").Where(c => !(c.Flag("isRoot") && Preferences.Roots.Count == 1))
+            .Select(c => Place.Local(c.Text("path"))).ToList();
+        return Changed();
+    }
+
+    public Task Changed() { Preferences.Save(); return RefreshRows(); }
+
+    public Task AddRoot(string path)
+    {
+        if (!Preferences.Roots.Any(r => Same(r.Path, path))) Preferences.Roots.Add(Place.Local(path));
+        Preferences.Save();
+        return Reload();
+    }
+
+    /// Only stops listing it: nothing on disk changes.
+    public Task RemoveRoot(string path)
+    {
+        Preferences.Roots.RemoveAll(r => Same(r.Path, path));
+        Preferences.Save();
+        return Reload();
+    }
+
+    public async Task SetExtraFlags(string flags)
+    {
+        Preferences.ExtraFlags = flags;
+        Preferences.Save();
+        await Engine.Ask("configure", new JsonObject { ["extraFlags"] = flags });
+    }
+
+    // Chats
+
+    public async Task OpenChat(string path, string? session, string? title, bool acceptOutdated)
+    {
+        var result = await Engine.Ask("chat.open", new JsonObject { ["path"] = path, ["session"] = session, ["title"] = title, ["acceptOutdated"] = acceptOutdated });
+        Show(path, result.Text("chat"));
+    }
+
+    public async Task ShowOpenChat(string id)
+    {
+        await Ask(id, "chat.show");
+        if (Chats.TryGetValue(id, out var chat)) Show(chat.Path, id);
+    }
+
+    void Show(string path, string id)
+    {
+        visible[path] = id;
+        Selected = path;
+        SelectionChanged?.Invoke();
+        RowsChanged?.Invoke();
+        ReportDisplayed();
+    }
+
+    /// Back to the list: an idle chat closes, one at work goes on.
+    public async Task Leave(ChatState chat)
+    {
+        visible.Remove(chat.Path);
+        SelectionChanged?.Invoke();
+        ReportDisplayed();
+        await Ask(chat.Id, "chat.leave");
+    }
+
+    public async Task CloseChat(ChatState chat, bool confirmed)
+    {
+        await Ask(chat.Id, "chat.close", new JsonObject { ["confirmed"] = confirmed });
+        visible.Remove(chat.Path);
+        SelectionChanged?.Invoke();
+        ReportDisplayed();
+    }
+
+    public Task<JsonObject> Ask(string chat, string method, JsonObject? parameters = null)
+    {
+        parameters ??= [];
+        parameters["chat"] = chat;
+        return Engine.Ask(method, parameters);
+    }
+
+    public async void SetForeground(bool isInFront)
+    {
+        try
+        {
+            await Engine.Ask("configure", new JsonObject { ["foreground"] = isInFront });
+            if (isInFront) await Reload();
+        }
+        catch (EngineException) { }
+    }
+
+    async void ReportDisplayed()
+    {
+        try { await Engine.Ask("configure", new JsonObject { ["displayedChat"] = VisibleChat?.Id }); }
+        catch (EngineException) { }
+    }
+
+    void Received(string name, JsonObject p)
+    {
+        switch (name)
+        {
+            case "chat.snapshot":
+                var id = p.Text("chat");
+                if (!Chats.TryGetValue(id, out var chat)) Chats[id] = chat = new ChatState(id);
+                chat.Fields = (JsonObject)p["fields"]!.DeepClone();
+                chat.Revision = (int)p.Number("rev");
+                ChatEvent?.Invoke(chat, name, p);
+                break;
+            case "chat.changed" or "chat.items" or "chat.text":
+                if (!Chats.TryGetValue(p.Text("chat"), out var changed)) return;
+                var revision = (int)p.Number("rev");
+                if (revision <= changed.Revision) return;
+                if (revision != changed.Revision + 1) { _ = Resynchronize(changed.Id); return; }
+                changed.Revision = revision;
+                if (p["fields"] is JsonObject fields) foreach (var (key, value) in fields) changed.Fields[key] = value?.DeepClone();
+                ChatEvent?.Invoke(changed, name, p);
+                break;
+            case "chats.changed":
+                OpenChats = p.List("open").ToList();
+                var open = OpenChats.Select(c => c.Text("id")).ToHashSet();
+                foreach (var gone in Chats.Keys.Where(k => !open.Contains(k)).ToList()) Chats.Remove(gone);
+                OpenChatsChanged?.Invoke();
+                _ = Quietly(RefreshRows);
+                break;
+            case "chat.attention":
+                if (p.Text("kind") != "needsAnswer" && Same(p.Text("path"), Selected)) ChatListChanged?.Invoke();
+                break;
+            case "limits.changed":
+                Limits = p;
+                LimitsChanged?.Invoke();
+                break;
+        }
+    }
+
+    Task Resynchronize(string id) => Quietly(() => Ask(id, "chat.snapshot"));
+
+    static async Task Quietly(Func<Task> work)
+    {
+        try { await work(); }
+        catch (EngineException e) { Log.Write(e.Code); }
+    }
+}
