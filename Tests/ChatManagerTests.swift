@@ -6,7 +6,7 @@ import Testing
 @Suite struct ChatManagerTests {
     let world = FakeWorld()
     let defaults = temporaryDefaults()
-    let claude = ClaudeInstallation(binary: "/bin/echo", environment: [:], version: "2.1.358")
+    let claude = ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358")
     let manager: ChatManager
 
     init() {
@@ -16,12 +16,12 @@ import Testing
 
     @Test func rememberedInstallationIsUsedUntilTheShellAnswers() async {
         let cache = InstallationCache(url: temporaryFolder().appendingPathComponent("env.json"))
-        cache.save(ClaudeInstallation(binary: "/bin/echo", environment: ["A": "old"], version: "2.1.358"))
+        cache.save(ClaudeInstallation(binary: existingProgram, environment: ["A": "old"], version: "2.1.358"))
         let (answers, shell) = AsyncStream.makeStream(of: ClaudeInstallation.self)
         let m = ChatManager(defaults: defaults, cache: cache, locate: { await answers.first { _ in true } },
                             makeBackend: { [world] _, _, _, _ in world.backend })
         #expect(await m.installation()?.environment["A"] == "old")
-        shell.yield(ClaudeInstallation(binary: "/bin/echo", environment: ["A": "new"], version: "2.1.358"))
+        shell.yield(ClaudeInstallation(binary: existingProgram, environment: ["A": "new"], version: "2.1.358"))
         for _ in 0..<200 where cache.load()?.environment["A"] != "new" { try? await Task.sleep(for: .milliseconds(10)) }
         #expect(await m.installation()?.environment["A"] == "new")
         #expect(cache.load()?.environment["A"] == "new")
@@ -116,6 +116,7 @@ import Testing
         #expect(chats.map(\.state) == [.suspended, .working, .ready])
     }
 
+    #if !ENGINE
     @Test func notifiesOnlyWhatIsNotOnScreen() {
         #expect(Notifier.shouldNotify(.finished, isInFront: false, defaults: defaults))
         #expect(!Notifier.shouldNotify(.finished, isInFront: true, defaults: defaults))
@@ -123,4 +124,5 @@ import Testing
         defaults.set(false, forKey: Notifier.enabledKey)
         #expect(!Notifier.shouldNotify(.needsAnswer, isInFront: false, defaults: defaults))
     }
+    #endif
 }

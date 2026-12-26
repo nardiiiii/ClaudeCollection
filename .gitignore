@@ -12,3 +12,8 @@ AppIcon.iconset/
 # editor
 .vscode/
 *.xcuserstate
+
+# Windows edition
+.build-engine/
+Windows/**/bin/
+Windows/**/obj/

@@ -225,6 +225,13 @@ protocol TerminalSession: AnyObject {
     func terminate()
 }
 
+enum TerminalTitle {
+    /// Claude Code shows a turning half circle in the title while it works.
+    static func showsWork(_ title: String) -> Bool {
+        title.first.map { "◐◓◑◒".contains($0) } ?? false
+    }
+}
+
 /// How a chat reaches the outside world; tests provide their own.
 @MainActor
 struct ChatBackend {

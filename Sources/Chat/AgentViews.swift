@@ -96,25 +96,6 @@ struct AgentSymbol: View {
     }
 }
 
-private extension ToolCall {
-    var agentTitle: String {
-        guard let text = input["description"] as? String, !text.isEmpty else { return "Agente" }
-        return text
-    }
-
-    var agentStatus: String {
-        let status = switch shownOutcome {
-        case .running: "al lavoro"
-        case .succeeded: "ha finito"
-        case .failed: "non riuscito"
-        case .denied: "rifiutato"
-        case .interrupted: "interrotto"
-        }
-        guard let actions = agent?.actions, actions > 0 else { return status }
-        return "\(status), \(actions == 1 ? "1 azione" : "\(actions) azioni")"
-    }
-}
-
 // MARK: - Conversation of an agent
 
 /// Read from the file Claude Code writes, so it is the same during the work and in saved chats.
@@ -147,7 +128,7 @@ struct AgentDetail: View {
                 AgentSymbol(outcome: call.shownOutcome)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(call.agentTitle).font(.headline).lineLimit(2)
-                    Text("\(call.input["subagent_type"] as? String ?? "general-purpose") · \(call.agentStatus)")
+                    Text("\(call.agentType) · \(call.agentStatus)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

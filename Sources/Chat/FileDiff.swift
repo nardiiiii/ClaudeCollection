@@ -212,6 +212,12 @@ extension FileDiff {
 
     /// Replaces the first occurrence, or every one; nil when `old` is not in `text`.
     private static func replace(_ old: String, with new: String, in text: String, all: Bool) -> String? {
+        var old = old, new = new
+        // Claude Code matches and writes with the line endings of the file, but always reports "\n".
+        if text.range(of: "\r\n", options: .literal) != nil, !(old + new).unicodeScalars.contains("\r") {
+            old = old.replacingOccurrences(of: "\n", with: "\r\n")
+            new = new.replacingOccurrences(of: "\n", with: "\r\n")
+        }
         guard let range = text.range(of: old, options: .literal) else { return nil }
         if all { return text.replacingOccurrences(of: old, with: new, options: .literal) }
         var copy = text

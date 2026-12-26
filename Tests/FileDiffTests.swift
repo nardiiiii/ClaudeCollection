@@ -27,6 +27,12 @@ import Testing
         #expect(first.hunks.flatMap(\.lines).filter { $0.kind == .added }.map(\.text) == ["X bar"])
     }
 
+    @Test func editIsPlacedInAFileWithWindowsLineEndings() throws {
+        let path = file("a\r\nb\r\nc\r\nd\r\n")
+        let d = try #require(FileDiff.proposed(tool: "Edit", input: ["file_path": path, "old_string": "b\nc", "new_string": "b\nX"]))
+        #expect(d.added == 1 && d.removed == 1 && d.hunks.first?.oldStart == 1)
+    }
+
     @Test func writingANewFileShowsAllLinesAsCreated() throws {
         let path = temporaryFolder().appendingPathComponent("nuovo.txt").path
         let d = try #require(FileDiff.proposed(tool: "Write", input: ["file_path": path, "content": "hello\nworld\n"]))

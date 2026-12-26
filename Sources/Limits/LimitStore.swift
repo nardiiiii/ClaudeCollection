@@ -1,4 +1,6 @@
+#if !ENGINE
 import Combine
+#endif
 import Foundation
 
 enum LimitWindow: String, Codable, CaseIterable, Sendable { case fiveHour, week }
@@ -88,7 +90,7 @@ final class LimitStore: ObservableObject {
     static var defaultFileURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return support
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "ClaudeCollection", isDirectory: true)
+            .appendingPathComponent(Paths.dataFolderName, isDirectory: true)
             .appendingPathComponent("limits.json")
     }
 
@@ -268,10 +270,8 @@ final class LimitStore: ObservableObject {
         let url = fileURL
         queue.async {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            do {
-                try data.write(to: url, options: .atomic)
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            } catch {}
+            guard (try? data.writeWhole(to: url)) != nil else { return }
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         }
     }
 }

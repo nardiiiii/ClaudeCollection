@@ -1,26 +1,5 @@
 import SwiftUI
 
-extension ToolCall {
-    /// The description Claude gave the command, else the command itself on one line.
-    var shellTitle: String {
-        if let text = input["description"] as? String, !text.isEmpty { return text }
-        let command = (input["command"] as? String ?? "")
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
-        return command.isEmpty ? "Comando" : command
-    }
-
-    var shellStatus: String {
-        switch shownOutcome {
-        case .running: "aperto"
-        case .succeeded: "ha finito"
-        case .failed: "non riuscito"
-        case .denied: "rifiutato"
-        case .interrupted: "interrotto"
-        }
-    }
-}
-
 // MARK: - Command in the background
 
 /// The command, what it has written so far, and a way to stop it while it runs.
@@ -127,9 +106,12 @@ struct ShellDetail: View {
     private func refresh() async {
         if let file = call.details.backgroundOutput {
             let known = output?.size
-            let read = await Task.detached(priority: .utility) { ShellDetail.read(file, knownSize: known) }.value
+            let read = await Task.detached(priority: .utility) { () -> ShellOutput? in
+                guard case .read(let text, let isCut, let size) = ShellFile.read(file, knownSize: known) else { return nil }
+                return ShellOutput(text: ShellDetail.attributed(text), isCut: isCut, size: size)
+            }.value
             guard !Task.isCancelled else { return }
-            if case .read(let new) = read { output = new }
+            if let read { output = read }
         } else if isRunning, let text = await chat?.taskOutput(call) {
             let attributed = await Task.detached(priority: .utility) { ShellDetail.attributed(text) }.value
             guard !Task.isCancelled else { return }
@@ -137,26 +119,6 @@ struct ShellDetail: View {
         }
         hasTried = true
     }
-
-    /// Only the end of the file: a command can write far more than the popover shows.
-    nonisolated private static func read(_ file: URL, knownSize: Int?) -> ShellRead {
-        guard let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int else { return .missing }
-        if size == knownSize { return .unchanged }
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return .missing }
-        defer { try? handle.close() }
-        let start = max(0, size - tailLength)
-        do { try handle.seek(toOffset: UInt64(start)) } catch { return .missing }
-        var data = (try? handle.readToEnd()) ?? Data()
-        let isCut = start > 0
-        if isCut {
-            // The first line may begin before the part that was read, so it is dropped. A progress bar can be a single line.
-            data = data.firstIndex(of: 0x0A).map { Data(data[($0 + 1)...]) } ?? data
-        }
-        let text = attributed(String(decoding: data, as: UTF8.self))
-        return .read(ShellOutput(text: text, isCut: isCut, size: size))
-    }
-
-    nonisolated private static let tailLength = 64 * 1024
 
     nonisolated private static func attributed(_ text: String) -> AttributedString {
         AnsiText.hasCodes(text) ? AnsiText.attributed(text) : AttributedString(text)
@@ -169,9 +131,4 @@ private struct ShellOutput: Equatable {
     var isCut: Bool
     /// The size of the file when it was read, so that an unchanged file is not read again.
     var size: Int?
-}
-
-private enum ShellRead {
-    case unchanged, missing
-    case read(ShellOutput)
 }

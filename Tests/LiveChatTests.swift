@@ -198,13 +198,18 @@ import Testing
 
     @Test func attachmentsAloneAreSentOnceAndAgainOnRetry() {
         let (c, t) = world.readyChat()
-        c.attach([URL(fileURLWithPath: "/tmp/a b.png")])
+        #if os(Windows)
+        let path = "C:\\tmp\\a b.png"
+        #else
+        let path = "/tmp/a b.png"
+        #endif
+        c.attach([URL(fileURLWithPath: path)])
         c.sendDraft()
         #expect(c.attachments.isEmpty)
         #expect(c.title == "a b.png")
         t.onEvents([.turnEnded(isError: true, message: "rete assente")])
         c.perform(.retry)
-        #expect(t.messages == ["@\"/tmp/a b.png\"", "@\"/tmp/a b.png\""])
+        #expect(t.messages == ["@\"\(path)\"", "@\"\(path)\""])
     }
 
     @Test func expiredLoginOffersTheTerminal() throws {
@@ -398,9 +403,9 @@ import Testing
     }
 
     @Test func readsWorkFromTheTitle() {
-        #expect(ClaudeTerminal.titleShowsWork("◐ Sea writing"))
-        #expect(!ClaudeTerminal.titleShowsWork("✳ Sea writing"))
-        #expect(!ClaudeTerminal.titleShowsWork(""))
+        #expect(TerminalTitle.showsWork("◐ Sea writing"))
+        #expect(!TerminalTitle.showsWork("✳ Sea writing"))
+        #expect(!TerminalTitle.showsWork(""))
     }
 
     // MARK: Activity, questions, diffs
@@ -472,7 +477,8 @@ import Testing
 
     @Test func deniedChangeKeepsTheProposedDiff() async throws {
         let file = temporaryFolder().appendingPathComponent("a.txt")
-        try "uno\ndue\n".write(to: file, atomically: true, encoding: .utf8)
+        // Not atomically: on Windows the antivirus can hold the temporary file, and renaming it fails.
+        try "uno\ndue\n".write(to: file, atomically: false, encoding: .utf8)
         let input: JSONObject = ["file_path": file.path, "old_string": "due", "new_string": "tre"]
         let (c, _) = world.readyChat()
         c.send("cambia")

@@ -1,4 +1,7 @@
-import AppKit
+import Foundation
+#if !ENGINE
+import Combine
+#endif
 
 /// What the Git view shows about the project on screen. Every load is a task that the next one of its kind cancels,
 /// and publishes only if it was not cancelled: data of the previous project never reach the new one.
@@ -127,7 +130,7 @@ final class GitStore: ObservableObject {
     /// Claude may have changed files of the same repository from another project.
     func chatFinished(in path: String) {
         guard let root = repository?.root ?? projectPath else { return }
-        if path == projectPath || (path + "/").hasPrefix(root + "/") { refresh() }
+        if path == projectPath || Paths.same(path, root) || Paths.relative(path, to: root) != nil { refresh() }
     }
 
     func refresh() {
@@ -405,14 +408,25 @@ private extension FileDiff {
 }
 
 extension GitError {
+    #if os(Windows)
+    private static let computer = "del PC"
+    private static let howToInstall = "Git non è installato. Scaricalo da git-scm.com, installalo e poi torna qui."
+    #elseif os(Linux)
+    private static let computer = "del sistema"
+    private static let howToInstall = "Git non è installato in questa distribuzione Linux. Installalo dal suo terminale, poi torna qui."
+    #else
+    private static let computer = "del Mac"
+    private static let howToInstall = "Git non è installato. Per installarlo apri Terminale ed esegui xcode-select --install, poi torna qui."
+    #endif
+
     var explanation: String {
         switch self {
-        case .missing: "Git non è installato. Per installarlo apri Terminale ed esegui xcode-select --install, poi torna qui."
+        case .missing: Self.howToInstall
         case .outdated(let version): "La versione di Git (\(version)) è troppo vecchia: serve la \(GitCommand.minimumVersion) o successiva."
         case .noRepository: "Questo progetto non fa parte di un repository Git."
         case .bare: "Questo repository non ha una copia dei file da mostrare."
-        case .unsafeOwner: "La cartella appartiene a un altro utente del Mac e Git, per sicurezza, non la legge. Se ti fidi, autorizzala da Terminale con git config --global --add safe.directory seguito dal percorso."
-        case .notOnThisMac: "Il contenuto non è su questo Mac: il repository è stato scaricato solo in parte."
+        case .unsafeOwner: "La cartella appartiene a un altro utente \(Self.computer) e Git, per sicurezza, non la legge. Se ti fidi, autorizzala dal terminale con git config --global --add safe.directory seguito dal percorso."
+        case .notOnThisMac: "Il contenuto non è su questo computer: il repository è stato scaricato solo in parte."
         case .timedOut: "Git non ha risposto in tempo."
         case .failed(let text): text.isEmpty ? "Git non è riuscito a leggere il repository." : "Git non è riuscito a leggere il repository: \(text)"
         }

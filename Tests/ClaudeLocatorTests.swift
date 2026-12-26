@@ -5,7 +5,7 @@ import Testing
 @Suite struct ClaudeLocatorTests {
     @Test func savedEnvironmentIsPrivateAndDropsWhatNoLongerExists() throws {
         let cache = InstallationCache(url: temporaryFolder().appendingPathComponent("env.json"))
-        cache.save(ClaudeInstallation(binary: "/bin/echo", environment: ["SSH_AUTH_SOCK": "/nonexistent/socket", "KEY": "x"], version: nil))
+        cache.save(ClaudeInstallation(binary: existingProgram, environment: ["SSH_AUTH_SOCK": "/nonexistent/socket", "KEY": "x"], version: nil))
         #expect(try FileManager.default.attributesOfItem(atPath: cache.url.path)[.posixPermissions] as? Int == 0o600)
         #expect(cache.load(current: ["SSH_AUTH_SOCK": "/now"])?.environment == ["SSH_AUTH_SOCK": "/now", "KEY": "x"])
         cache.save(ClaudeInstallation(binary: "/nonexistent/claude", environment: [:], version: nil))
@@ -14,7 +14,12 @@ import Testing
 
     @Test func splitsLikeAShell() {
         #expect(ExtraOptions.split("  --model opus  ") == ["--model", "opus"])
-        #expect(ExtraOptions.split("--append-system-prompt 'parla italiano' \"a \\\"b\\\"\" c\\ d ''") == ["--append-system-prompt", "parla italiano", "a \"b\"", "c d", ""])
+        #expect(ExtraOptions.split("--append-system-prompt 'parla italiano' \"a b\" ''") == ["--append-system-prompt", "parla italiano", "a b", ""])
+        #if os(Windows)
+        #expect(ExtraOptions.split("--add-dir C:\\Dati\\x") == ["--add-dir", "C:\\Dati\\x"]) // paths need no escaping there
+        #else
+        #expect(ExtraOptions.split("\"a \\\"b\\\"\" c\\ d") == ["a \"b\"", "c d"])
+        #endif
         #expect(ExtraOptions.split("") == [])
         #expect(ExtraOptions.split("--x 'aperta") == nil)
     }

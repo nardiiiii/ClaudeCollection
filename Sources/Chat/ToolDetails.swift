@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// What the result of an action holds besides its text.
@@ -75,7 +74,7 @@ extension [ChatItem] {
 enum ImageStore {
     private static let extensions = ["image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"]
     static let folder = URL.cachesDirectory
-        .appendingPathComponent(Bundle.main.bundleIdentifier ?? "ClaudeCollection").appendingPathComponent("Immagini")
+        .appendingPathComponent(Paths.dataFolderName).appendingPathComponent("Immagini")
 
     static func empty() { try? FileManager.default.removeItem(at: folder) }
 
@@ -89,13 +88,13 @@ enum ImageStore {
 
     /// The same content always has the same name, so reading a chat again writes nothing.
     static func save(_ data: Data, extension ext: String) -> URL? {
-        let name = SHA256.hash(data: data).prefix(12).map { String(format: "%02x", $0) }.joined()
+        let name = Digest.hex(data, bytes: 12)
         let url = folder.appendingPathComponent("\(name).\(ext)")
         if FileManager.default.fileExists(atPath: url.path) { return url }
         do {
             // Screenshots may be private.
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try data.write(to: url, options: .atomic)
+            try data.writeWhole(to: url)
             return url
         } catch { return nil }
     }

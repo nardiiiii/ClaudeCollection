@@ -120,3 +120,10 @@ extension ChatItem {
         }
     }
 }
+
+/// Stands for Claude where only its presence matters.
+#if os(Windows)
+let existingProgram = #"C:\Windows\System32\cmd.exe"#
+#else
+let existingProgram = "/bin/echo"
+#endif

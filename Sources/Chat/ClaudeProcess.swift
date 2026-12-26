@@ -13,6 +13,38 @@ protocol ClaudeTransport: AnyObject {
     func close()
 }
 
+#if ENGINE
+/// The same as the one below, where Foundation's `Process` cannot end what Claude leaves running.
+@MainActor
+final class ClaudeProcess: ClaudeTransport {
+    private let child: ChildProcess
+
+    init(installation: ClaudeInstallation, arguments: [String], directory: String,
+         onEvents: @escaping @MainActor ([ClaudeEvent]) -> Void,
+         onExit: @escaping @MainActor (ProcessExit) -> Void) throws {
+        let lines = LineBuffer(), errorText = LineBuffer()
+        child = try ChildProcess(program: installation.binary, arguments: arguments, environment: installation.environment, directory: directory,
+            onOutput: { data in
+                let events = lines.append(data).flatMap(ClaudeProtocol.decode(line:))
+                if !events.isEmpty { DispatchQueue.main.async { MainActor.assumeIsolated { onEvents(events) } } }
+            },
+            onErrors: { errorText.keepTail($0) },
+            onExit: { status in
+                let exit = ProcessExit(status: status, errorOutput: errorText.text)
+                DispatchQueue.main.async { MainActor.assumeIsolated { onExit(exit) } }
+            })
+    }
+
+    func send(_ command: ClaudeCommand) { child.write(command.line) }
+
+    func close() {
+        send(.interrupt)
+        child.closeInput()
+        let child = child
+        DispatchQueue.global().asyncAfter(deadline: .now() + 4) { child.kill() }
+    }
+}
+#else
 /// One `claude -p` process. Reading and writing happen off the main thread, callbacks arrive on it in order.
 @MainActor
 final class ClaudeProcess: ClaudeTransport {
@@ -75,6 +107,7 @@ final class ClaudeProcess: ClaudeTransport {
         DispatchQueue.global().asyncAfter(deadline: .now() + 4) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
     }
 }
+#endif
 
 /// Splits a byte stream into lines. Each instance is only used by one pipe's serial handler.
 final class LineBuffer: @unchecked Sendable {
