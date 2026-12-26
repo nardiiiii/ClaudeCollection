@@ -193,10 +193,10 @@ description: "Task list per ClaudeCollection per Windows"
 **Independent Test**: tabella di FR-014, voce per voce
 
 - [X] T082 [P] [US6] Creare `Windows/App/Model/RecycleBin.cs`: Cestino di Windows, conferma esplicita dove non esiste; usarlo in `Windows/App/Views/FilesPage.cs` (FR-017)
-- [ ] T083 [P] [US6] Creare `Windows/App/Shell/Notifications.cs`: fine, errore e attesa solo per chat non visibili, senza testo della conversazione, clic che apre la chat
-- [ ] T084 [P] [US6] Creare `Windows/App/Shell/TrayIcon.cs`: menu con progetti e chat recenti, app attiva a finestra chiusa
-- [ ] T085 [P] [US6] Creare `Windows/App/Shell/Shortcuts.cs`: scorciatoie con Ctrl, Esplora file, VS Code e copia del percorso
-- [ ] T086 [US6] Applicare tema chiaro e scuro, ingrandimento e Segoe Fluent Icons in `Windows/App/Themes/` e `Windows/App/Web/conversation.css` (FR-015, FR-016)
+- [X] T083 [P] [US6] Creare `Windows/App/Shell/Notifications.cs`: fine, errore e attesa solo per chat non visibili, senza testo della conversazione, clic che apre la chat. **Il clic e la comparsa si verificano solo su un PC: su GitHub i programmi girano come amministratore e Windows non mostra notifiche (T087)**
+- [X] T084 [P] [US6] Creare `Windows/App/Shell/TrayIcon.cs`: menu con progetti e chat recenti, app attiva a finestra chiusa, "Esci" e `--quit`
+- [X] T085 [P] [US6] Creare `Windows/App/Shell/Shortcuts.cs`: scorciatoie con Ctrl, Esplora file, VS Code e copia del percorso (VS Code in `CodeEditor.cs`)
+- [X] T086 [US6] Applicare tema chiaro e scuro, ingrandimento e Segoe Fluent Icons in `Windows/App/Themes/` e `Windows/App/Web/conversation.css` (FR-015, FR-016). **Senza cartella `Themes/`: i colori presi per nome si aggiornano con `Ui.Themed`**
 - [ ] T087 [US6] (PC) Verificare lo scenario 6 di `specs/003-windows-port/quickstart.md`, con due schermi a ingrandimento diverso
 
 **Checkpoint**: l'app si comporta come un'app di Windows.

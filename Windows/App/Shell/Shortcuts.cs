@@ -1,7 +1,9 @@
 using ClaudeCollection.Views;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
+using Windows.UI.Core;
 
 namespace ClaudeCollection.Shell;
 
@@ -34,15 +36,22 @@ sealed class Shortcuts
         // With a chat on screen these keys belong to its messages.
         Add(VirtualKey.Enter, Ctrl, () => window.ContinueLast(store.Selected!), () => store.Selected != null && !(window.ShowsChats && store.VisibleChat != null));
 
-        foreach (var (key, modifiers, runs) in all)
+        foreach (var (key, modifiers, runs) in all.Where(s => s.Key != Comma))
         {
             var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
             accelerator.Invoked += (_, e) => e.Handled = runs();
             root.KeyboardAccelerators.Add(accelerator);
         }
+        // Accelerators know only the keys that have a name in VirtualKey, and the comma has none.
+        root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) =>
+        {
+            if (e.Key == Comma) Press((int)Comma, IsDown(VirtualKey.Control), IsDown(VirtualKey.Shift));
+        }), true);
         // Otherwise the whole window would have a tooltip with the keys.
         root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
     }
+
+    static bool IsDown(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
 
     void AddForProject(VirtualKey key, VirtualKeyModifiers modifiers, Func<string, Task> action) =>
         Add(key, modifiers, () => action(window.Store.Selected!), () => window.Store.Selected != null);
