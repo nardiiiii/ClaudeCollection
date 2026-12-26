@@ -1,0 +1,80 @@
+# Edizione Windows: logica comune, motori e app. È separata da release.yml, così un errore qui non ferma mai la release per Mac.
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, windows]
+    paths: [Sources/**, Tests/**, EngineMain/**, Windows/**, Resources/web/**, Package.swift, Info.plist, scripts/build-windows.ps1, .github/workflows/windows.yml]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SWIFT: 6.4.4
+
+jobs:
+  engine-linux:
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test della logica
+        run: swift test
+      - name: Motore per WSL, senza dipendenze
+        run: |
+          apt-get update -q && apt-get install -yq curl
+          curl -fsSLo /tmp/sdk.tar.gz "https://download.swift.org/swift-$SWIFT-release/static-sdk/swift-$SWIFT-RELEASE/swift-$SWIFT-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz"
+          swift sdk install /tmp/sdk.tar.gz --checksum 3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c
+          swift build --swift-sdk x86_64-swift-linux-musl --scratch-path .build-static -c release --product collection-engine -Xlinker -s
+          mkdir -p dist
+          cp "$(find .build-static -type f -name collection-engine -perm -u+x | head -n 1)" dist/collection-engine-linux
+          echo '{"id":1,"method":"hello"}' | dist/collection-engine-linux | grep '"linux"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-linux
+          path: dist
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installa Swift
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\swift.exe"
+          curl.exe -fsSLo $file "https://download.swift.org/swift-$env:SWIFT-release/windows10/swift-$env:SWIFT-RELEASE/swift-$env:SWIFT-RELEASE-windows10.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          $signature = Get-AuthenticodeSignature $file
+          if ($signature.Status -ne 'Valid') { throw "Firma non valida: $($signature.Status)" }
+          $setup = Start-Process $file -ArgumentList '/quiet', '/norestart' -Wait -PassThru
+          if ($setup.ExitCode -notin 0, 3010) { throw "Installazione non riuscita: $($setup.ExitCode)" }
+          # L'installazione cambia l'ambiente dell'utente, non quello dei passi già avviati.
+          foreach ($scope in 'Machine', 'User') {
+            [Environment]::GetEnvironmentVariable('Path', $scope) -split ';' | Where-Object { $_ } | Add-Content $env:GITHUB_PATH
+            $sdk = [Environment]::GetEnvironmentVariable('SDKROOT', $scope)
+            if ($sdk) { "SDKROOT=$sdk" | Add-Content $env:GITHUB_ENV }
+          }
+      - name: App
+        shell: pwsh
+        run: ./scripts/build-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClaudeCollection-windows
+          path: dist/windows
+          if-no-files-found: error
+      - name: Test della logica
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: swift test

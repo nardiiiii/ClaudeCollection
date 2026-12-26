@@ -1,7 +1,15 @@
 import Foundation
 
-// What Foundation offers only on Apple systems. Every entry is a difference found by building: see T007.
+// What Foundation offers only on Apple systems.
 #if !canImport(Darwin)
+#if os(Windows)
+import CPlatform
+
+let SIGKILL: Int32 = 9
+func kill(_ pid: Int32, _ signal: Int32) { cc_kill_process(Int64(pid)) }
+func realpath(_ path: String, _ resolved: UnsafeMutablePointer<CChar>?) -> UnsafeMutablePointer<CChar>? { cc_real_path(path) }
+#endif
+
 extension URL {
     static var applicationSupportDirectory: URL { standard(.applicationSupportDirectory) }
     static var cachesDirectory: URL { standard(.cachesDirectory) }

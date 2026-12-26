@@ -14,7 +14,6 @@ AppIcon.iconset/
 *.xcuserstate
 
 # Windows edition
+.build-engine/
 Windows/**/bin/
 Windows/**/obj/
-Windows/Spike/Sources/ClaudeCollection/
-Windows/Spike/Tests/

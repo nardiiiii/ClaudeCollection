@@ -398,9 +398,9 @@ import Testing
     }
 
     @Test func readsWorkFromTheTitle() {
-        #expect(ClaudeTerminal.titleShowsWork("◐ Sea writing"))
-        #expect(!ClaudeTerminal.titleShowsWork("✳ Sea writing"))
-        #expect(!ClaudeTerminal.titleShowsWork(""))
+        #expect(TerminalTitle.showsWork("◐ Sea writing"))
+        #expect(!TerminalTitle.showsWork("✳ Sea writing"))
+        #expect(!TerminalTitle.showsWork(""))
     }
 
     // MARK: Activity, questions, diffs

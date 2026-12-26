@@ -46,4 +46,8 @@ intptr_t cc_standard_output(void);
 int64_t cc_current_pid(void);
 // The path without links, allocated with malloc; NULL on error. Windows only.
 char *cc_real_path(const char *path);
+// Windows only: 1 for symbolic links and junctions, 0 for everything else, files kept online included.
+int cc_is_link(const char *path);
+// Windows only: the PATH saved in the settings of the system and of the user, as it is now. Allocated with malloc; NULL on error.
+char *cc_saved_path(void);
 #endif

@@ -49,11 +49,6 @@ final class ClaudeTerminal: NSObject, TerminalSession {
         hasEnded = true
         onExit()
     }
-
-    /// Claude Code shows a turning half circle in the title while it works.
-    static func titleShowsWork(_ title: String) -> Bool {
-        title.first.map { "◐◓◑◒".contains($0) } ?? false
-    }
 }
 
 extension ClaudeTerminal: LocalProcessTerminalViewDelegate {
@@ -61,7 +56,7 @@ extension ClaudeTerminal: LocalProcessTerminalViewDelegate {
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
 
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
-        if !reportsStatus { update(working: Self.titleShowsWork(title), waiting: false) }
+        if !reportsStatus { update(working: TerminalTitle.showsWork(title), waiting: false) }
     }
 
     func programStatusChanged(source: TerminalView, records: [TerminalProgramStatus]) {
@@ -94,5 +89,22 @@ struct EmbeddedTerminalView: NSViewRepresentable {
         v.autoresizingMask = [.width, .height]
         container.addSubview(v)
         DispatchQueue.main.async { v.window?.makeFirstResponder(v) }
+    }
+}
+
+extension ChatBackend {
+    static func live(id: String, path: String, installation: ClaudeInstallation, extra: [String]) -> ChatBackend {
+        ChatBackend(
+            start: { start, mode, model, onEvents, onExit in
+                try ClaudeProcess(installation: installation,
+                                  arguments: ClaudeProtocol.streamArguments(start, mode: mode, model: model, extra: extra),
+                                  directory: path, onEvents: onEvents, onExit: onExit)
+            },
+            openTerminal: { start, mode, model, onChange, onExit in
+                ClaudeTerminal(installation: installation,
+                               arguments: ClaudeProtocol.interactiveArguments(start, mode: mode, model: model, extra: extra),
+                               directory: path, onChange: onChange, onExit: onExit)
+            },
+            transcript: { TranscriptReader.url(session: id, project: path) })
     }
 }

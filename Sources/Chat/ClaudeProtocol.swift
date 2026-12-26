@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 // The only file that knows the wire format spoken by `claude -p` with stream-json.
@@ -230,7 +229,7 @@ enum ClaudeProtocol {
     static func account(_ initialization: JSONObject) -> String? {
         guard let a = initialization["account"] as? JSONObject, let email = a["email"] as? String else { return nil }
         let organization = a["organization"] as? String ?? ""
-        return SHA256.hash(data: Data("\(email)|\(organization)".utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        return Digest.hex(Data("\(email)|\(organization)".utf8), bytes: 16)
     }
 
     // MARK: Limits and context

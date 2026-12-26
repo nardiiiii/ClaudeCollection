@@ -6,6 +6,7 @@
 #undef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
+#pragma comment(lib, "advapi32.lib")
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -157,6 +158,47 @@ char *cc_real_path(const char *path) {
     }
     free(full);
     CloseHandle(h);
+    return result;
+}
+
+int cc_is_link(const char *path) {
+    wchar_t *w = wide(path, -1, NULL);
+    if (!w) return 0;
+    WIN32_FIND_DATAW data;
+    HANDLE h = FindFirstFileW(w, &data);
+    free(w);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    FindClose(h);
+    return (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        && (data.dwReserved0 == IO_REPARSE_TAG_SYMLINK || data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT);
+}
+
+// Expands %NAMES%. NULL if missing.
+static wchar_t *registry_path(HKEY root, const wchar_t *key) {
+    DWORD size = 0;
+    if (RegGetValueW(root, key, L"Path", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, NULL, NULL, &size) != ERROR_SUCCESS) return NULL;
+    // The size asked for may not count the expansion.
+    size = size * 4 + 65536;
+    wchar_t *value = calloc(1, size + sizeof(wchar_t));
+    if (value && RegGetValueW(root, key, L"Path", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, NULL, value, &size) != ERROR_SUCCESS) { free(value); return NULL; }
+    return value;
+}
+
+char *cc_saved_path(void) {
+    wchar_t *machine = registry_path(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");
+    wchar_t *user = registry_path(HKEY_CURRENT_USER, L"Environment");
+    size_t n = (machine ? wcslen(machine) : 0) + (user ? wcslen(user) : 0) + 2;
+    wchar_t *all = calloc(n, sizeof(wchar_t));
+    char *result = NULL;
+    if (all) {
+        if (machine) wcscpy(all, machine);
+        if (machine && user) wcscat(all, L";");
+        if (user) wcscat(all, user);
+        int size = WideCharToMultiByte(CP_UTF8, 0, all, -1, NULL, 0, NULL, NULL);
+        result = size > 0 ? malloc((size_t)size) : NULL;
+        if (result) WideCharToMultiByte(CP_UTF8, 0, all, -1, result, size, NULL, NULL);
+    }
+    free(machine); free(user); free(all);
     return result;
 }
 #endif

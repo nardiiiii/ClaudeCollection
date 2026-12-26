@@ -1,7 +1,22 @@
 import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 
-/// Only gives names to pictures and accounts: CryptoKit does not exist outside Apple systems.
-enum SHA256 {
+/// Only gives names to pictures and accounts.
+enum Digest {
+    static func hex(_ data: Data, bytes: Int) -> String {
+        #if canImport(CryptoKit)
+        let digest = Array(SHA256.hash(data: data))
+        #else
+        let digest = PortableSHA256.hash(data: data)
+        #endif
+        return digest.prefix(bytes).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// CryptoKit does not exist outside Apple systems.
+enum PortableSHA256 {
     private static let k: [UInt32] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
         0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,

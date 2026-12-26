@@ -1,9 +1,10 @@
+#if ENGINE
 import CPlatform
 import Foundation
 
 /// How Windows programs find their arguments in the single line they receive.
-public enum WindowsArguments {
-    public static func commandLine(_ program: String, _ arguments: [String]) -> String {
+enum WindowsArguments {
+    static func commandLine(_ program: String, _ arguments: [String]) -> String {
         // The program follows simpler rules: no escapes, and a path cannot contain quotes.
         (["\"\(program)\""] + arguments.map(quote)).joined(separator: " ")
     }
@@ -23,10 +24,10 @@ public enum WindowsArguments {
 }
 
 /// A program run without a shell, that ends together with everything it started.
-public final class ChildProcess: @unchecked Sendable {
-    public struct Failure: Error, CustomStringConvertible {
-        public let code: Int32
-        public var description: String { "il sistema ha risposto con l'errore \(code)" }
+final class ChildProcess: @unchecked Sendable {
+    struct Failure: Error, CustomStringConvertible {
+        let code: Int32
+        var description: String { "il sistema ha risposto con l'errore \(code)" }
     }
 
     private let lock = NSLock()
@@ -34,11 +35,11 @@ public final class ChildProcess: @unchecked Sendable {
     private var isOver = false
     private var isInputClosed = false
     private let writer = DispatchQueue(label: "child.stdin")
-    public let pid: Int64
+    let pid: Int64
 
     /// `endsWithParent` is false only to see what the child leaves behind on its own.
     /// The callbacks arrive on other threads: output in order, `onExit` once, after all the output that arrives in time.
-    public init(program: String, arguments: [String], environment: [String: String], directory: String, endsWithParent: Bool = true,
+    init(program: String, arguments: [String], environment: [String: String], directory: String, endsWithParent: Bool = true,
                 onOutput: @escaping @Sendable (Data) -> Void, onErrors: @escaping @Sendable (Data) -> Void = { _ in },
                 onExit: @escaping @Sendable (Int32) -> Void) throws {
         var child = cc_child()
@@ -88,14 +89,14 @@ public final class ChildProcess: @unchecked Sendable {
         }.start()
     }
 
-    public func write(_ data: Data) {
+    func write(_ data: Data) {
         writer.async {
             guard !self.isInputClosed else { return }
             _ = data.withUnsafeBytes { cc_write(self.child.input, $0.baseAddress, $0.count) }
         }
     }
 
-    public func closeInput() {
+    func closeInput() {
         writer.async {
             guard !self.isInputClosed else { return }
             self.isInputClosed = true
@@ -103,11 +104,26 @@ public final class ChildProcess: @unchecked Sendable {
         }
     }
 
-    public var isRunning: Bool { lock.withLock { !isOver } }
+    var isRunning: Bool { lock.withLock { !isOver } }
 
     /// Ends it at once, with everything it started.
-    public func kill() { lock.withLock { if !isOver { cc_kill_tree(&child) } } }
+    func kill() { lock.withLock { if !isOver { cc_kill_tree(&child) } } }
 
     /// Ends only this process, without giving it the chance to clean up.
-    public func killAbruptly() { if isRunning { cc_kill_process(pid) } }
+    func killAbruptly() { if isRunning { cc_kill_process(pid) } }
 }
+
+extension ChildProcess {
+    /// Runs a program and collects what it prints. Nil if it does not start or does not end in time; blocks.
+    static func output(_ program: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval) -> (data: Data, status: Int32)? {
+        final class Collected: @unchecked Sendable { var data = Data(); var status: Int32 = -1; let lock = NSLock() }
+        let collected = Collected(), done = DispatchSemaphore(value: 0)
+        guard let child = try? ChildProcess(program: program, arguments: arguments, environment: environment, directory: NSTemporaryDirectory(),
+            onOutput: { data in collected.lock.withLock { collected.data.append(data) } },
+            onExit: { status in collected.lock.withLock { collected.status = status }; done.signal() }) else { return nil }
+        child.closeInput()
+        guard done.wait(timeout: .now() + timeout) == .success else { child.kill(); return nil }
+        return collected.lock.withLock { (collected.data, collected.status) }
+    }
+}
+#endif

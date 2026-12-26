@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 
 enum ProjectActivity { case working, waiting }
 
@@ -206,23 +206,6 @@ final class ChatManager: ObservableObject {
     }
 }
 
-extension ChatBackend {
-    static func live(id: String, path: String, installation: ClaudeInstallation, extra: [String]) -> ChatBackend {
-        ChatBackend(
-            start: { start, mode, model, onEvents, onExit in
-                try ClaudeProcess(installation: installation,
-                                  arguments: ClaudeProtocol.streamArguments(start, mode: mode, model: model, extra: extra),
-                                  directory: path, onEvents: onEvents, onExit: onExit)
-            },
-            openTerminal: { start, mode, model, onChange, onExit in
-                ClaudeTerminal(installation: installation,
-                               arguments: ClaudeProtocol.interactiveArguments(start, mode: mode, model: model, extra: extra),
-                               directory: path, onChange: onChange, onExit: onExit)
-            },
-            transcript: { TranscriptReader.url(session: id, project: path) })
-    }
-}
-
 /// One short Claude process that only answers about the limits.
 @MainActor
 private final class LimitProbe {
@@ -240,7 +223,7 @@ private final class LimitProbe {
         do {
             // An empty folder of the app: never a project, whose files could run code.
             let folder = URL.applicationSupportDirectory
-                .appendingPathComponent(Bundle.main.bundleIdentifier ?? "ClaudeCollection").appendingPathComponent("limits")
+                .appendingPathComponent(Paths.dataFolderName).appendingPathComponent("limits")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let p = try ClaudeProcess(installation: installation, arguments: ClaudeProtocol.limitArguments, directory: folder.path,
                                       onEvents: { $0.forEach(self.handle) }, onExit: { _ in self.finish(.unavailable) })
