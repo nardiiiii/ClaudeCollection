@@ -112,6 +112,7 @@ sealed partial class MainWindow : Window
         if (busy > 0 && !await Dialogs.Confirm(busy == 1 ? "Una chat è ancora al lavoro" : $"{busy} chat sono ancora al lavoro",
             "Uscendo, il lavoro in corso verrà interrotto. Le conversazioni restano salvate.", "Interrompi ed esci")) return;
         isQuitting = true;
+        App.Closing();
         AppWindow.Hide();
         await Store.Engine.Close();
         // In this order: leaving with the web page still open counts as a crash for Windows. The app ends with its only window.

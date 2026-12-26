@@ -42,9 +42,16 @@ sealed partial class App : Application, IXamlMetadataProvider
 {
     readonly XamlControlsXamlMetaDataProvider provider = new();
     MainWindow? window;
+    static bool isTracing;
+
+    /// From here on every error is recorded, even if handled: when the app closes there is no one to show it to.
+    public static void Closing() => isTracing = true;
 
     public App()
     {
+        // Also what escapes from asynchronous code, which ends the app without passing from the handler below.
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write(e.ExceptionObject);
+        AppDomain.CurrentDomain.FirstChanceException += (_, e) => { if (isTracing) Log.Write("Durante la chiusura: " + e.Exception); };
         UnhandledException += (_, e) =>
         {
             Log.Write(e.Exception);

@@ -95,7 +95,7 @@ sealed class EngineClient
 
     public async Task<JsonObject> Ask(string method, JsonObject? parameters = null)
     {
-        if (process is not { } to) throw new EngineException("engineEnded", "Il motore dell'app non è attivo.");
+        if (isClosing || process is not { } to) throw new EngineException("engineEnded", "Il motore dell'app non è attivo.");
         var id = ++lastId;
         var task = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
         waiting[id] = task;
@@ -106,7 +106,11 @@ sealed class EngineClient
             await to.StandardInput.WriteAsync(line + "\n");
             await to.StandardInput.FlushAsync();
         }
-        catch (IOException) { throw new EngineException("engineEnded", "Il motore dell'app si è chiuso."); }
+        catch (Exception e) when (e is IOException or ObjectDisposedException)
+        {
+            waiting.Remove(id);
+            throw new EngineException("engineEnded", "Il motore dell'app si è chiuso.");
+        }
         finally { writing.Release(); }
         return await task.Task;
     }
@@ -116,12 +120,15 @@ sealed class EngineClient
     {
         isClosing = true;
         if (process is not { } ending) return;
+        // Not in the middle of a request.
+        await writing.WaitAsync();
         try
         {
             ending.StandardInput.Close();
             await ending.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(6)).Token);
         }
         catch (Exception e) when (e is OperationCanceledException or IOException) { Log.Write("Il motore non si è chiuso in tempo"); }
+        finally { writing.Release(); }
     }
 
     /// Whatever happens to this app, Windows ends the engine too.
