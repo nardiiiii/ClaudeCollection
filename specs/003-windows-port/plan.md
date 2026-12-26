@@ -93,18 +93,17 @@ Sources/
 ├── Chat/, Limits/, Git/         # logica separata dalle viste dove oggi sta nello stesso file
 ├── Platform/                    # nuovo: processi, ambiente, percorsi; una variante per sistema
 └── Engine/                      # nuovo, escluso dall'app Mac: richieste, stato, sostituto di Combine
-EngineMain/main.swift            # nuovo: avvio del motore
+EngineMain/                      # nuovo: avvio del motore e parti in C per sistema
 Windows/
-├── ClaudeCollection.sln
-├── App/                         # WinUI 3: finestra, barra laterale, file, impostazioni, area di notifica
+├── App/                         # WinUI 3 in C#, senza file XAML: finestra, barra laterale, file, impostazioni, area di notifica
 │   ├── Engines/                 # avvio dei motori, WSL, contratto
 │   └── Terminal/                # ConPTY e apertura del terminale di Windows
 ├── App/Web/                     # pagina della conversazione e del terminale
-└── Tests/
+└── SmokeTest/                   # finto Claude e prova automatica della finestra
 Resources/web/                   # invariato: KaTeX e Mermaid, copiati anche nell'app Windows
 Tests/                           # esistenti, eseguiti su tre sistemi; Fixtures/engine/ comune ai test C#
 scripts/build-windows.ps1        # nuovo
-.github/workflows/release.yml    # modificato: vedi contracts/release.md
+.github/workflows/windows.yml    # nuovo, separato da release.yml: vedi contracts/release.md
 ```
 
 **Structure Decision**: la logica resta nello stesso modulo dell'app Mac. Un modulo separato sarebbe più ordinato, ma obbligherebbe a riscrivere le dichiarazioni di gran parte del codice Mac, con rischio e conflitti per nulla di visibile. Il confine è controllato in CI, compilando il motore a ogni modifica. Dettagli in R2.
@@ -143,7 +142,7 @@ La tappa 1 tocca `App.swift`, `Files.swift` e `Sources/Chat/`: deve iniziare **d
 | Aggiornamento interrotto a metà: la documentazione di Velopack non promette il ritorno alla versione precedente | Prova con interruzioni nella tappa 6; se non basta, copia della versione precedente e ripristino a cura dell'app |
 | App non firmata bloccata o segnalata da Windows | Istruzioni nel `README.md`; firma come decisione di costo dell'utente |
 | Conflitti con altre sessioni sugli stessi file | Tappa 1 dopo la vista Git, in un solo passaggio breve |
-| Nessun PC per le prove | Blocca la chiusura della tappa 0: GitHub compila, ma non ha un accesso a Claude né un desktop da provare |
+| Nessun PC per le prove | GitHub compila e prova la finestra con un finto Claude; Claude vero, WSL e uso quotidiano richiedono un PC |
 
 ## Complexity Tracking
 

@@ -19,7 +19,7 @@ sealed partial class MainWindow : Window
     readonly ChatPage chat;
     readonly Sidebar sidebar;
     readonly Grid content = new();
-    readonly InfoBar notice = new() { Severity = InfoBarSeverity.Warning, IsOpen = false, Margin = new Thickness(12) };
+    readonly InfoBar notice = new() { Severity = InfoBarSeverity.Warning, IsOpen = false, Margin = new Thickness(12), Visibility = Visibility.Collapsed };
     bool isQuitting;
 
     public MainWindow()
@@ -27,7 +27,7 @@ sealed partial class MainWindow : Window
         Title = "ClaudeCollection";
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 860));
+        Place();
         var icon = Path.Combine(AppContext.BaseDirectory, "ClaudeCollection.ico");
         if (File.Exists(icon)) AppWindow.SetIcon(icon);
 
@@ -60,12 +60,24 @@ sealed partial class MainWindow : Window
 
         Store.SelectionChanged += ShowSelection;
         Store.OpenChatsChanged += ShowSelection;
-        Store.Failed += message => { notice.Message = message; notice.IsOpen = true; };
+        Store.Failed += message => { notice.Message = message; notice.IsOpen = true; notice.Visibility = Visibility.Visible; };
+        notice.Closed += (_, _) => notice.Visibility = Visibility.Collapsed; // closed, it would still keep its margin
         Activated += (_, e) => { if (root.IsLoaded) Store.SetForeground(e.WindowActivationState != WindowActivationState.Deactivated); };
         AppWindow.Closing += Closing;
         root.Loaded += (_, _) => Dialogs.Run(Store.Start);
         ShowSelection();
     }
+
+    /// In the middle of the screen, and never larger than it. Windows wants real pixels here.
+    void Place()
+    {
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
+        int width = Math.Min((int)(1280 * scale), area.Width), height = Math.Min((int)(860 * scale), area.Height);
+        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetDpiForWindow(nint window);
 
     void Shortcut(UIElement on, VirtualKey key, VirtualKeyModifiers modifiers, Func<Task> action)
     {
@@ -78,8 +90,9 @@ sealed partial class MainWindow : Window
     void ShowSelection()
     {
         var open = Store.VisibleChat;
-        chat.Show(open);
+        // Before its content: a hidden control cannot take the focus.
         chat.Visibility = open == null ? Visibility.Collapsed : Visibility.Visible;
+        chat.Show(open);
         project.Visibility = open == null ? Visibility.Visible : Visibility.Collapsed;
         if (open == null) project.Show(Store.Selected);
     }

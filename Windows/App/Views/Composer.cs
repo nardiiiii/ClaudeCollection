@@ -78,7 +78,8 @@ sealed partial class Composer : Grid
         };
     }
 
-    public void FocusText() => text.Focus(FocusState.Programmatic);
+    /// Later, when a dialog that is closing has given the focus back.
+    public void FocusText() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => text.Focus(FocusState.Programmatic));
 
     public void Show(ChatState? shown)
     {

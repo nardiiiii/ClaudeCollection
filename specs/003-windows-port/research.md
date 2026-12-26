@@ -65,6 +65,10 @@
 
 **Sicurezza della pagina**: nessuna rete (CSP e richieste bloccate), navigazione bloccata, HTML ripulito con DOMPurify, comunicazione solo con messaggi di tipo previsto. L'anteprima dell'HTML scritto da Claude sta in un riquadro isolato, senza accesso alla pagina. Le immagini remote si caricano dopo un clic. I pulsanti di **consenso sono controlli nativi**, fuori dalla pagina, così il contenuto di Claude non può imitarli né premerli.
 
+**Senza file XAML**: l'interfaccia è scritta solo in C#. Il compilatore XAML gira solo in Windows, mentre il C# si controlla anche sul Mac in pochi secondi. In cambio `App` deve fornire da sé i metadati dei controlli, e `EnableMsixTooling` è obbligatorio: senza, `dotnet publish` dimentica l'indice delle risorse (`.pri`) e l'app si chiude all'avvio.
+
+**Prova della finestra**: `Windows/SmokeTest/run.ps1` apre l'app su GitHub con un finto Claude, preme i pulsanti e salva le schermate.
+
 **Alternatives considered**: tutto WinUI (molto lavoro sul testo ricco); WPF (maturo, ma aspetto da rifare per Windows 11); tutto web (vedi R1).
 
 ## R5. Terminale
@@ -134,7 +138,10 @@ La documentazione consultata non dà risposta su 3, 4 (per WSL) e 5.
 - Da rivedere nella fase 2: su Windows i permessi `0600` di `InstallationCache` risultano impostati, ma questo non dimostra che il file sia riservato: lì contano le ACL della cartella dell'utente.
 - Con lo strato di processi, SHA-256 e il sostituto di Combine nuovi, 126 test esistenti della logica e 3 nuovi riescono sul Mac.
 - Lo Static Linux SDK non contiene la libreria `Testing`: su Linux i test girano con la toolchain normale.
-- Verifiche 2–5: programma pronto in `Windows/Spike/`, da eseguire su un PC.
+- Verifica 2, in Windows: riuscita sul PC dell'utente dopo l'installazione di Claude Code (riferito dall'utente, senza rapporto).
+- Verifica 4, in Windows: riuscita senza Claude (4 processi, nessuno rimasto dopo 1,2 s). Con Claude vero non è confermata.
+- Verifiche 3 e 5, e tutte quelle in WSL: **non eseguite**. L'utente ha deciso di proseguire; vanno fatte prima della fase 5.
+- La prova ha finito il suo compito ed è stata eliminata (resta nella cronologia di Git, commit `905a893`).
 
 ## Fonti
 

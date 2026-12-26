@@ -2,7 +2,9 @@
 
 Attua FR-019–022. La versione è una sola, `CFBundleShortVersionString` in `Info.plist`, letta anche dalla parte Windows.
 
-## Lavori di `release.yml`
+## Lavori
+
+> **Stato attuale**: finché Windows non si pubblica, i lavori `engine-linux`, `windows-app` e `windows-test` stanno in un file separato, `.github/workflows/windows.yml`. L'indipendenza dal Mac è totale: `release.yml` non li conosce. La tabella descrive l'arrivo, da attuare con la fase 7.
 
 | Lavoro | Macchina | Dipende da | Contenuto |
 |--------|----------|------------|-----------|

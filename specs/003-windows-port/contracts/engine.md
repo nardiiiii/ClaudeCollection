@@ -12,7 +12,7 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 
 ```json
 {"id": 7, "method": "chat.open", "params": {"path": "C:\\Progetti\\sito", "session": null}}
-{"id": 7, "result": {"chat": "3f0c…"}}
+{"id": 7, "result": {"chat": "3f0c…", "rev": 1, "fields": {}, "items": []}}
 {"id": 7, "error": {"code": "untrusted", "message": "Testo per l'utente"}}
 {"event": "chat.changed", "params": {}}
 ```
@@ -24,25 +24,32 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 
 ## Richieste
 
-| Metodo | Scopo |
-|--------|-------|
-| `hello`, `configure` | versione; opzioni extra, cartelle base, finestra in primo piano |
-| `projects.scan` | progetti sotto le cartelle base; una nuova richiesta annulla la precedente |
-| `chats.list` | chat di una cartella, con titolo e ultimo messaggio |
-| `claude.status` | percorso, versione, ragione per cui manca |
-| `folder.trust` | registra la fiducia, dopo la conferma dell'utente |
-| `chat.open`, `chat.close`, `chat.prepare` | apre, chiude, avvia in anticipo |
-| `chat.send`, `chat.interrupt` | testo e allegati; interruzione |
-| `chat.answer` | risposta a una richiesta: `allow`, `allowSimilar`, `deny`, risposte alle domande |
+| Metodo | Parametri → risultato |
+|--------|-----------------------|
+| `hello` | → `version`, `system`, `home`, `separator` |
+| `configure` | `extraFlags`, `displayedChat` (o `null`), `foreground`, `limits: true` per avviare le letture dei limiti; solo i campi da cambiare |
+| `claude.status` | → `installed`, `path`, `version`, `outdated`, `minimum` |
+| `projects.scan` | `roots` → `count`, `latest`, `missingRoots`; una nuova richiesta annulla la precedente (`cancelled`) |
+| `projects.rows` | `search`, `sort`, `favorites`, `collapsed`, `flat` → righe della barra laterale già in ordine, con livello e attività |
+| `projects.create` | `name`, `root` → `path` |
+| `chats.list` | `path` → chat con titolo, ultimo messaggio e data |
+| `folder.trust` | `path`; registra la fiducia, dopo la conferma dell'utente |
+| `terminal.command` | `path`, `session` o `pick` → programma, argomenti e cartella per un terminale esterno |
+| `chat.open` | `path`, `session`, `title`, `acceptOutdated` → stato completo |
+| `chat.snapshot`, `chat.show`, `chat.leave`, `chat.prepare` | stato completo; mostra; torna all'elenco; avvia in anticipo |
+| `chat.close` | `confirmed`, se interrompe un lavoro |
+| `chat.send`, `chat.interrupt` | `text`, `files`; interruzione |
+| `chat.answer` | `request`, `decision` (`allow`, `allowSimilar`, `answer`, `deny`), `answers` |
 | `chat.setMode`, `chat.setModel` | modalità di consenso e modello |
+| `chat.perform` | `action` di un avviso: `retry`, `reopen`, `login` |
 | `chat.loadOlder`, `chat.agent`, `chat.shellOutput`, `chat.stopTask` | messaggi precedenti, agenti, comandi in background |
-| `chat.terminalCommand` | ferma il processo della chat e restituisce programma, argomenti, cartella e ambiente per il terminale |
-| `chat.terminalEnded` | il terminale è uscito: la chat rilegge la conversazione |
-| `composer.search` | elenco "/" filtrato |
-| `code.tokens` | parti da colorare di un testo |
-| `limits.read`, `limits.forecast` | letture e previsione |
-| `files.*` | elenco, nuova cartella, rinomina, copia, spostamento, eliminazione definitiva solo con `confirmed: true` |
-| `paths.fromWindows`, `paths.toWindows` | conversione, solo in WSL |
+| `chat.openTerminal`, `chat.closeTerminal`, `chat.terminalTitle`, `chat.terminalEnded` | terminale incorporato; il comando da avviare arriva con l'evento `chat.terminal` |
+| `composer.search` | `chat`, `text`, `cursor` → elenco "/" filtrato |
+| `code.tokens` | `language` o `path`, `text` → parti da colorare |
+| `limits.read`, `limits.state` | nuova lettura; letture e previsione |
+| `files.*` | `list`, `newFolder`, `newFile`, `rename`, `copy`, `move`; `delete` è definitiva e chiede `confirmed: true` |
+
+Le conversioni di percorso per WSL (`paths.*`) si aggiungono con la fase 5.
 
 Le richieste della vista Git si aggiungono con lo stesso schema quando la funzione esiste sul Mac.
 
@@ -50,12 +57,13 @@ Le richieste della vista Git si aggiungono con lo stesso schema quando la funzio
 
 | Evento | Contenuto |
 |--------|-----------|
-| `projects.changed` | elenco completo dei progetti |
+| `chats.changed` | chat aperte, chat visibile e attività di ogni progetto |
 | `chat.changed` | solo i campi cambiati: stato, titolo, modalità, modello, contesto, richieste in attesa, attività |
 | `chat.items` | elementi aggiunti o sostituiti per id, id rimossi, ordine se cambia |
 | `chat.text` | testo da aggiungere in coda a un elemento |
 | `chat.attention` | finita, attende l'utente, fallita: per notifiche e indicatori |
 | `limits.changed` | nuove letture |
+| `chat.terminal`, `chat.terminalStop` | programma, argomenti, cartella e ambiente del terminale incorporato; richiesta di chiuderlo |
 
 Regole:
 
@@ -79,5 +87,5 @@ Regole:
 
 - `chat.answer` vale solo per l'id di una richiesta ancora in attesa e solo dopo un gesto sul controllo nativo. La pagina web non può inviarla.
 - Il motore non apre porte di rete.
-- L'ambiente restituito da `chat.terminalCommand` può contenere segreti: non va scritto su disco né nei registri.
+- L'ambiente contenuto in `chat.terminal` può contenere segreti: non va scritto su disco né nei registri.
 - I registri non contengono testo delle conversazioni.

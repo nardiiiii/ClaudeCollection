@@ -31,11 +31,11 @@ description: "Task list per ClaudeCollection per Windows"
 - [X] T005 [P] Creare `Windows/Spike/CPlatform/posix.c`: avvio in un gruppo di processi proprio, chiusura del gruppo e dei discendenti rimasti alla fine di stdin (R6). Provato sul Mac e, in T006, su Linux
 - [X] T006 Eseguire `.github/workflows/spike-windows.yml` (già scritto; parte a ogni invio sul ramo `windows`): compila la prova e i test della logica su Windows e Linux e allega i due programmi pronti all'uso, così sul PC non servono strumenti di sviluppo.
 - [X] T007 Risolvere in `Windows/Spike/Support/` ciò che non compila o fallisce in T006, annotando ogni differenza di Foundation (R9, verifica 1)
-- [ ] T008 (PC, Claude) Eseguire la verifica 2 di `specs/003-windows-port/quickstart.md` in Windows e in WSL: testo, consenso, rifiuto, interruzione, limiti, contesto, `stop_task` (`spike.exe claude`, istruzioni in `Windows/Spike/LEGGIMI.md`)
+- [ ] T008 (PC, Claude) Eseguire la verifica 2 di `specs/003-windows-port/quickstart.md` in Windows e in WSL: testo, consenso, rifiuto, interruzione, limiti, contesto, `stop_task` (`spike.exe claude`, istruzioni in `Windows/Spike/LEGGIMI.md`). **Riuscita in Windows secondo l\'utente; resta WSL**
 - [ ] T009 (PC, Claude) Eseguire la verifica 3 di `specs/003-windows-port/quickstart.md`: posizione e codifica delle cronologie, anche con lettera dell'unità, accenti e percorso lungo
 - [ ] T010 (PC, Claude) Eseguire la verifica 4 di `specs/003-windows-port/quickstart.md`: chiusura normale e forzata con un comando in background, in Windows e in WSL (`spike.exe chiusura`, istruzioni in `Windows/Spike/LEGGIMI.md`)
 - [ ] T011 (PC) Eseguire la verifica 5 di `specs/003-windows-port/quickstart.md`: elenco delle distribuzioni senza avviarle, riga da 10 MB, avvio del motore copiato nella distribuzione (`spike.exe wsl`, istruzioni in `Windows/Spike/LEGGIMI.md`)
-- [ ] T012 Scrivere gli esiti in `specs/003-windows-port/research.md` (R9), decidere con l'utente se proseguire e aggiornare `specs/003-windows-port/plan.md` e le fasi seguenti di questo file
+- [X] T012 Scrivere gli esiti in `specs/003-windows-port/research.md` (R9), decidere con l'utente se proseguire e aggiornare `specs/003-windows-port/plan.md` e le fasi seguenti di questo file
 
 **Checkpoint**: le cinque verifiche hanno un esito scritto. Se in Windows i consensi non funzionano, il lavoro si ferma qui.
 
@@ -49,36 +49,36 @@ description: "Task list per ClaudeCollection per Windows"
 
 ### Separare la logica dalle viste
 
-- [ ] T013 Spostare da `Sources/App.swift` a `Sources/Projects/Projects.swift` i modelli di progetto e chat, `SessionScanner`, `ProjectScanner`, `SortMode` e `SidebarNode`, senza cambiarne il contenuto
-- [ ] T014 [P] Spostare da `Sources/Files.swift` a `Sources/Projects/FileOps.swift` `FileNode` e le operazioni di `FileOps` che non usano AppKit; lasciare nel file originale Cestino e appunti
-- [ ] T015 [P] Spostare `MessageAttachments` da `Sources/Chat/Attachments.swift` a `Sources/Chat/MessageAttachments.swift`
-- [ ] T016 [P] Spostare modello e ricerca da `Sources/Chat/SlashCommands.swift` a `Sources/Chat/SlashSearch.swift`
-- [ ] T017 [P] Separare in `Sources/Chat/CodeTokens.swift` l'analisi del codice, lasciando colori e testo formattato in `Sources/Chat/Highlighter.swift`
-- [ ] T018 [P] Spostare i testi delle azioni (`ToolDescription`) da `Sources/Chat/MessageViews.swift` a `Sources/Chat/ToolDescription.swift` e quelli dei limiti (`LimitsText`) da `Sources/Limits/LimitsView.swift` a `Sources/Limits/LimitsText.swift`
-- [ ] T019 [P] Spostare la lettura dell'output dei comandi da `Sources/Chat/ShellViews.swift` a `Sources/Chat/ShellOutput.swift`
-- [ ] T020 Togliere da `Sources/Chat/ChatManager.swift` la dipendenza da AppKit e la creazione diretta di `ClaudeTerminal`, spostando quest'ultima in `Sources/Chat/EmbeddedTerminal.swift`
+- [X] T013 Spostare da `Sources/App.swift` a `Sources/Projects/Projects.swift` i modelli di progetto e chat, `SessionScanner`, `ProjectScanner`, `SortMode` e `SidebarNode`, senza cambiarne il contenuto
+- [X] T014 [P] Spostare da `Sources/Files.swift` a `Sources/Projects/FileOps.swift` `FileNode` e le operazioni di `FileOps` che non usano AppKit; lasciare nel file originale Cestino e appunti
+- [X] T015 [P] Spostare `MessageAttachments` da `Sources/Chat/Attachments.swift` a `Sources/Chat/MessageAttachments.swift`
+- [X] T016 [P] Spostare modello e ricerca da `Sources/Chat/SlashCommands.swift` a `Sources/Chat/SlashSearch.swift`
+- [X] T017 [P] Separare in `Sources/Chat/CodeTokens.swift` l'analisi del codice, lasciando colori e testo formattato in `Sources/Chat/Highlighter.swift`
+- [X] T018 [P] Spostare i testi delle azioni (`ToolDescription`) da `Sources/Chat/MessageViews.swift` a `Sources/Chat/ToolDescription.swift` e quelli dei limiti (`LimitsText`) da `Sources/Limits/LimitsView.swift` a `Sources/Limits/LimitsText.swift`
+- [X] T019 [P] Spostare la lettura dell'output dei comandi da `Sources/Chat/ShellViews.swift` a `Sources/Chat/ShellOutput.swift`
+- [X] T020 Togliere da `Sources/Chat/ChatManager.swift` la dipendenza da AppKit e la creazione diretta di `ClaudeTerminal`, spostando quest'ultima in `Sources/Chat/EmbeddedTerminal.swift`
 
 ### Adattare ai sistemi
 
-- [ ] T021 Creare `Sources/Platform/ProcessLauncher.swift`, con le varianti Windows e Linux nate da T004 e T005, e usarlo in `Sources/Chat/ClaudeProcess.swift`; sul Mac resta il codice attuale
-- [ ] T022 [P] Creare `Sources/Platform/Digest.swift` (CryptoKit su Apple, SHA-256 interno altrove) e usarlo in `Sources/Chat/ClaudeProtocol.swift` e `Sources/Chat/ToolDetails.swift`
-- [ ] T023 [P] Creare `Sources/Platform/Paths.swift` con confronto, percorso reale, cartelle escluse, file solo online e collegamenti per ogni sistema, secondo R7; usarlo in `Sources/Projects/Projects.swift` (FR-006, FR-008)
-- [ ] T024 Adattare `Sources/Chat/ClaudeLocator.swift` a Windows: `PATH` riletto dal sistema, solo `.exe`, `\` nelle opzioni extra, percorsi delle impostazioni gestite (R6, R7, FR-009, FR-013)
-- [ ] T025 [P] Accettare percorsi di Windows in `Sources/Chat/MessageAttachments.swift` (R7)
-- [ ] T026 [P] Cercare in `Sources/Chat/FileDiff.swift` il testo da sostituire anche con i ritorni a capo `\r\n` del file (R7); vale anche per il Mac
+- [X] T021 Creare `Sources/Platform/ChildProcess.swift`, con le varianti Windows e Linux nate da T004 e T005, e usarlo in `Sources/Chat/ClaudeProcess.swift`; sul Mac resta il codice attuale
+- [X] T022 [P] Creare `Sources/Platform/Digest.swift` (CryptoKit su Apple, SHA-256 interno altrove) e usarlo in `Sources/Chat/ClaudeProtocol.swift` e `Sources/Chat/ToolDetails.swift`
+- [X] T023 [P] Creare `Sources/Platform/Paths.swift` con confronto, percorso reale, cartelle escluse, file solo online e collegamenti per ogni sistema, secondo R7; usarlo in `Sources/Projects/Projects.swift` (FR-006, FR-008)
+- [X] T024 Adattare `Sources/Chat/ClaudeLocator.swift` a Windows: `PATH` riletto dal sistema, solo `.exe`, `\` nelle opzioni extra, percorsi delle impostazioni gestite (R6, R7, FR-009, FR-013)
+- [X] T025 [P] Accettare percorsi di Windows in `Sources/Chat/MessageAttachments.swift` (R7)
+- [X] T026 [P] Cercare in `Sources/Chat/FileDiff.swift` il testo da sostituire anche con i ritorni a capo `\r\n` del file (R7); vale anche per il Mac
 
 ### Motore
 
-- [ ] T027 Modificare `Package.swift`: con `COLLECTION_ENGINE` o fuori dal Mac, dichiarare libreria comune e programma `collection-engine` con l'elenco dei file di R2; senza variabile, l'app Mac deve risultare identica
-- [ ] T028 Creare `Sources/Engine/Observation.swift`, il sostituto di `ObservableObject`/`@Published` che segnala l'oggetto cambiato (R2)
-- [ ] T029 Creare `Sources/Engine/EngineMessages.swift` con lettura e scrittura di richieste, risposte, eventi ed errori di `specs/003-windows-port/contracts/engine.md`
-- [ ] T030 Creare `Sources/Engine/EngineServer.swift` ed `EngineMain/main.swift`: ciclo di lettura, `hello`, `configure`, `projects.scan`, `chats.list`, `claude.status`, `folder.trust`, fine ordinata con chiusura dei processi
-- [ ] T031 Creare `Sources/Engine/ChatBridge.swift`: richieste `chat.*` ed eventi `chat.changed`, `chat.items`, `chat.text`, `chat.attention`, `chat.snapshot`, con `rev` e raggruppamento a 30 al secondo; rifiutare i consensi non più in attesa
-- [ ] T032 Creare `Tests/EngineStateTests.swift`, test mirato: applicando gli eventi in ordine alle fixture esistenti si ottiene lo stesso stato di `chat.snapshot`
-- [ ] T033 [P] Creare `Sources/Engine/FileRequests.swift` con `files.*` e gli errori relativi, eliminazione definitiva solo con `confirmed`
-- [ ] T034 [P] Creare `Sources/Engine/InfoRequests.swift` con `limits.*`, `composer.search` e `code.tokens`
-- [ ] T035 Aggiungere a `.github/workflows/release.yml` i lavori `engine-linux` e `windows` (per ora solo logica e motore), senza legarli a `release`, secondo `specs/003-windows-port/contracts/release.md`; eseguire i test esistenti su tutti i sistemi
-- [ ] T036 Eliminare `Windows/Spike/` e `.github/workflows/spike-windows.yml`
+- [X] T027 Modificare `Package.swift`: con `COLLECTION_ENGINE` o fuori dal Mac, dichiarare libreria comune e programma `collection-engine` con l'elenco dei file di R2; senza variabile, l'app Mac deve risultare identica
+- [X] T028 Creare `Sources/Engine/Observation.swift`, il sostituto di `ObservableObject`/`@Published` che segnala l'oggetto cambiato (R2)
+- [X] T029 Creare `Sources/Engine/EngineMessages.swift` con lettura e scrittura di richieste, risposte, eventi ed errori di `specs/003-windows-port/contracts/engine.md`
+- [X] T030 Creare `Sources/Engine/EngineMain.swift`, `Sources/Engine/Engine.swift` ed `EngineMain/Main/main.swift`: ciclo di lettura, `hello`, `configure`, `projects.scan`, `chats.list`, `claude.status`, `folder.trust`, fine ordinata con chiusura dei processi
+- [X] T031 Creare `Sources/Engine/ChatBridge.swift`: richieste `chat.*` ed eventi `chat.changed`, `chat.items`, `chat.text`, `chat.attention`, `chat.snapshot`, con `rev` e raggruppamento a 30 al secondo; rifiutare i consensi non più in attesa
+- [X] T032 Creare `Tests/EngineTests.swift`, test mirato: applicando gli eventi in ordine alle fixture esistenti si ottiene lo stesso stato di `chat.snapshot`
+- [X] T033 [P] Creare `Sources/Engine/FileRequests.swift` con `files.*` e gli errori relativi, eliminazione definitiva solo con `confirmed`
+- [X] T034 [P] Aggiungere a `Sources/Engine/Engine.swift` `limits.*`, `composer.search` e `code.tokens`
+- [X] T035 Creare `.github/workflows/windows.yml`, separato da `release.yml`, con i lavori `engine-linux` e `windows`, secondo `specs/003-windows-port/contracts/release.md`; eseguire i test esistenti su tutti i sistemi
+- [X] T036 Eliminare `Windows/Spike/` e `.github/workflows/spike-windows.yml`
 - [ ] T037 Verificare sul Mac la sezione "Il Mac non deve cambiare" di `specs/003-windows-port/quickstart.md`, con `./scripts/dev.sh` e una prova manuale dell'utente
 
 **Checkpoint**: motore compilato e test esistenti verdi sui tre sistemi, app Mac come prima. Prima del push alzare la versione in `Info.plist`.
