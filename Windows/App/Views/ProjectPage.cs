@@ -10,7 +10,11 @@ namespace ClaudeCollection.Views;
 /// The saved chats of the selected project.
 sealed partial class ProjectPage : Grid
 {
-    sealed record Saved(string Id, string Title, string LastPrompt, double Date);
+    sealed record Saved(string Id, string Title, string LastPrompt, double Date)
+    {
+        /// What Windows reads aloud.
+        public override string ToString() => Title;
+    }
 
     readonly MainWindow window;
     readonly Store store;

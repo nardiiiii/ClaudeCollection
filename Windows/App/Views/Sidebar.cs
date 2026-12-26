@@ -11,7 +11,11 @@ namespace ClaudeCollection.Views;
 /// The folders, already in order: the engine decides levels, order and what a search finds.
 sealed partial class Sidebar : Grid
 {
-    sealed record Row(string Path, string Name, string Location, int Chats, int Depth, bool? Expanded, string Activity, bool Favorite, bool Selectable, bool IsHeader = false);
+    sealed record Row(string Path, string Name, string Location, int Chats, int Depth, bool? Expanded, string Activity, bool Favorite, bool Selectable, bool IsHeader = false)
+    {
+        /// What Windows reads aloud.
+        public override string ToString() => Name;
+    }
 
     readonly MainWindow window;
     readonly Store store;

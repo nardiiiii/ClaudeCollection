@@ -12,6 +12,7 @@ public enum EngineMain {
     public static func run() -> Never {
         cc_ignore_hangups()
         cc_adopt_orphans()
+        ImageStore.empty() // here and not in `Engine`: the tests create several
         MainActor.assumeIsolated { engine = Engine(send: write) }
         Thread(block: read).start()
         // The run loop returns at once when it has nothing to wait for.

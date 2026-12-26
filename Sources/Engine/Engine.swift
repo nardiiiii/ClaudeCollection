@@ -32,7 +32,6 @@ final class Engine {
          makeBackend: (@MainActor (String, String, ClaudeInstallation, [String]) -> ChatBackend)? = nil) {
         self.send = send
         self.defaults = defaults
-        ImageStore.empty()
         let emit: (String, JSONObject) -> Void = { send(["event": $0, "params": $1]) }
         chats = ChatManager(defaults: defaults, cache: cache, locate: locate, makeBackend: makeBackend ?? { id, path, installation, extra in
             var backend = ChatBackend.live(id: id, path: path, installation: installation, extra: extra)

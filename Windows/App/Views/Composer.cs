@@ -30,6 +30,9 @@ sealed partial class Composer : Grid
     ChatState? chat;
     bool isLoading, isSending;
     int search;
+    /// Position among the sent messages while the user goes through them; null while writing.
+    int? recalled;
+    string beforeRecall = "";
 
     public Composer(MainWindow window)
     {
@@ -60,6 +63,8 @@ sealed partial class Composer : Grid
         text.TextChanged += (_, _) =>
         {
             if (chat != null && !isLoading) chat.Draft = text.Text;
+            // Once changed, a recalled message is a new one.
+            if (recalled is { } i && !(i < chat?.Sent.Count && Lines(chat.Sent[i].Text) == Lines(text.Text))) recalled = null;
             Update();
             Search();
         };
@@ -87,6 +92,7 @@ sealed partial class Composer : Grid
         isLoading = true;
         text.Text = shown?.Draft ?? "";
         text.SelectionStart = text.Text.Length;
+        recalled = null;
         isLoading = false;
         CloseCommands();
         ShowAttachments();
@@ -122,11 +128,31 @@ sealed partial class Composer : Grid
                 commands.SelectedIndex = Math.Clamp(next, 0, found.Count - 1);
                 commands.ScrollIntoView(commands.SelectedItem);
                 break;
+            case VirtualKey.Up when !isShift && Recall(-1): e.Handled = true; break;
+            case VirtualKey.Down when !isShift && Recall(1): e.Handled = true; break;
             case VirtualKey.Escape:
                 e.Handled = true;
                 if (isListOpen) CloseCommands(); else if (stop.Visibility == Visibility.Visible) Interrupt();
                 break;
         }
+    }
+
+    /// Windows uses its own line endings in text boxes.
+    static string Lines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    /// Only from the beginning going back, or from the end going forward: elsewhere the arrows move the cursor.
+    bool Recall(int step)
+    {
+        if (chat is not { Sent.Count: > 0 } shown) return false;
+        if (step < 0 ? text.SelectionStart > 0 && recalled == null : recalled == null) return false;
+        if (recalled == null) beforeRecall = text.Text;
+        var next = (recalled ?? shown.Sent.Count) + step;
+        if (next < 0) return true;
+        var isBack = next >= shown.Sent.Count;
+        text.Text = isBack ? beforeRecall : shown.Sent[next].Text;
+        text.SelectionStart = text.Text.Length;
+        recalled = isBack ? null : next;
+        return true;
     }
 
     void Send()
@@ -138,8 +164,7 @@ sealed partial class Composer : Grid
             Update();
             try
             {
-                // Windows uses its own line endings in text boxes.
-                var message = text.Text.Replace("\r\n", "\n").Replace('\r', '\n');
+                var message = Lines(text.Text);
                 await store.Ask(to.Id, "chat.send", new() { ["text"] = message, ["files"] = to.Attachments.Array() });
                 // Only now, so that a refused message is not lost.
                 to.Draft = "";

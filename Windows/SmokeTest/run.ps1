@@ -67,9 +67,10 @@ try {
   Screenshot '3-consenso'
   if (Test-Path "$demo\prova.txt") { throw 'Il file esiste prima del consenso' }
   Press 'Approva'
-  Find 'Fatto: il file è pronto.' Text | Out-Null
-  Screenshot '4-risposta'
+  # Il testo della pagina non è sempre leggibile da qui: si controlla il file, e la pagina nella schermata.
+  for ($i = 0; $i -lt 50 -and -not (Test-Path "$demo\prova.txt"); $i++) { Start-Sleep -Milliseconds 200 }
   if (-not (Test-Path "$demo\prova.txt")) { throw 'Il file approvato non esiste' }
+  Screenshot '4-risposta'
 
   $app.CloseMainWindow() | Out-Null
   if (-not $app.WaitForExit(15000)) { throw "L'app non si chiude" }

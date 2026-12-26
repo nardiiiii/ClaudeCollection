@@ -12,6 +12,23 @@ sealed class ChatState(string id)
     /// What the user is writing.
     public string Draft { get; set; } = "";
     public List<string> Attachments { get; } = [];
+    /// Messages of the user, oldest first, by id.
+    public List<(string Id, string Text)> Sent { get; } = [];
+
+    public void Remember(IEnumerable<JsonObject> items)
+    {
+        foreach (var item in items)
+        {
+            if (item.Text("kind") == "user" && item.Text("text") != "" && !Sent.Any(s => s.Id == item.Text("id"))) Sent.Add((item.Text("id"), item.Text("text")));
+        }
+    }
+
+    public void Arrange(List<string> order)
+    {
+        var place = order.Select((id, i) => (id, i)).ToDictionary(o => o.id, o => o.i);
+        Sent.Sort((a, b) => place.GetValueOrDefault(a.Id, int.MaxValue).CompareTo(place.GetValueOrDefault(b.Id, int.MaxValue)));
+    }
+
     public string Path => Fields.Text("path");
     public string Title => Fields.Text("title");
 }
@@ -240,6 +257,8 @@ sealed class Store
                 if (!Chats.TryGetValue(id, out var chat)) Chats[id] = chat = new ChatState(id);
                 chat.Fields = (JsonObject)p["fields"]!.DeepClone();
                 chat.Revision = (int)p.Number("rev");
+                chat.Sent.Clear(); // the snapshot has them all, older ones included, in order
+                chat.Remember(p.List("items"));
                 ChatEvent?.Invoke(chat, name, p);
                 break;
             case "chat.changed" or "chat.items" or "chat.text":
@@ -248,6 +267,9 @@ sealed class Store
                 if (revision <= changed.Revision) return;
                 if (revision != changed.Revision + 1) { _ = Resynchronize(changed.Id); return; }
                 changed.Revision = revision;
+                changed.Remember(p.List("set"));
+                // Older messages arrive last but come first.
+                if (p["order"] is JsonArray) changed.Arrange(p.Texts("order").ToList());
                 if (p["fields"] is JsonObject fields) foreach (var (key, value) in fields) changed.Fields[key] = value?.DeepClone();
                 ChatEvent?.Invoke(changed, name, p);
                 break;

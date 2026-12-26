@@ -36,7 +36,6 @@ sealed partial class ChatPage : Grid
         Children.Add(header);
 
         conversation = new ConversationView(window);
-        Children.Add(conversation.At(1));
 
         request = new RequestPanel(window);
         composer = new Composer(window);
@@ -46,6 +45,8 @@ sealed partial class ChatPage : Grid
         bottom.MaxWidth = 860;
         bottom.Margin = new Thickness(20, 4, 20, 14);
         Children.Add(bottom.At(2));
+        // Last: programs that read the window, such as Narrator, may stop at a web page.
+        Children.Add(conversation.At(1));
         store.ChatEvent += (from, _, _) => { if (from.Id == chat?.Id) Update(); };
     }
 
