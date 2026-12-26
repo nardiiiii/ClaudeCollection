@@ -75,4 +75,16 @@ cp -R "$root/Tests/Fixtures" "$tests/Fixtures"
 # Solo sul Mac /tmp è un collegamento a /private/tmp.
 awk '/"\/private\/tmp\/a.swift"/ { print "        #if os(macOS)"; print; print "        #endif"; next } { print }' \
   "$tests/SessionScannerTests.swift" > "$tests/x" && mv "$tests/x" "$tests/SessionScannerTests.swift"
+# Il finto Claude dei test deve essere un programma che esiste, o l'installazione ricordata viene scartata.
+for f in ChatManagerTests ClaudeLocatorTests; do
+  sed 's#"/bin/echo"#existingProgram#g' "$tests/$f.swift" > "$tests/x" && mv "$tests/x" "$tests/$f.swift"
+done
+cat >> "$tests/Support.swift" <<'SWIFT'
+
+#if os(Windows)
+let existingProgram = #"C:\Windows\System32\cmd.exe"#
+#else
+let existingProgram = "/bin/echo"
+#endif
+SWIFT
 echo "Pronto: $(cat "$out"/*.swift | wc -l | tr -d ' ') righe di logica in $out"
