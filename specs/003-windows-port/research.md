@@ -126,9 +126,12 @@ Flusso di pubblicazione in [contracts/release.md](./contracts/release.md).
 
 La documentazione consultata non dà risposta su 3, 4 (per WSL) e 5.
 
-### Esiti finora (26/12/2026, sul Mac)
+### Esiti finora (26/12/2026, sul Mac e su GitHub)
 
-- Verifica 1, in parte: 4.190 righe di logica compilano con la toolchain ufficiale 6.4.4 per Linux statico (un file da 54 MB). Mancavano solo tre nomi di Foundation: `URL.applicationSupportDirectory`, `URL.cachesDirectory`, `NSString.abbreviatingWithTildeInPath`. Linux non è ancora stato **eseguito**, Windows non ancora **compilato**.
+- Verifica 1, in parte: 4.190 righe di logica compilano con la toolchain ufficiale 6.4.4 per Linux statico (un file da 54 MB). Mancavano solo tre nomi di Foundation: `URL.applicationSupportDirectory`, `URL.cachesDirectory`, `NSString.abbreviatingWithTildeInPath`.
+- Verifica 1, conclusa: su Windows (`windows-2025`) e su Linux la stessa logica compila e riescono 126 test esistenti e 3 nuovi. Le sole modifiche ai test riguardano percorsi del Mac: `/private/tmp` e il programma `/bin/echo`, che su Windows non esiste.
+- Chiusura dei processi (R6), senza Claude: 4 processi su 4 terminano, sia alla chiusura normale sia uccidendo il programma, su Windows in 0,6 s; su Linux in 0,3 s.
+- Da rivedere nella fase 2: su Windows i permessi `0600` di `InstallationCache` risultano impostati, ma questo non dimostra che il file sia riservato: lì contano le ACL della cartella dell'utente.
 - Con lo strato di processi, SHA-256 e il sostituto di Combine nuovi, 126 test esistenti della logica e 3 nuovi riescono sul Mac.
 - Lo Static Linux SDK non contiene la libreria `Testing`: su Linux i test girano con la toolchain normale.
 - Verifiche 2–5: programma pronto in `Windows/Spike/`, da eseguire su un PC.
