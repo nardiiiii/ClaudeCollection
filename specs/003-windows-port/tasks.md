@@ -178,8 +178,8 @@ description: "Task list per ClaudeCollection per Windows"
 
 **Independent Test**: scenario 5 di quickstart.md, in una copia di prova del repository
 
-- [ ] T079 [US5] Aggiungere a `.github/workflows/release.yml` il lavoro `release-windows`: dopo `release` e `windows`, solo con `WINDOWS_RELEASE` uguale a `true`, `releases.win.json` caricato per ultimo (contratto release.md, FR-020)
-- [ ] T080 [US5] Aggiungere a `.github/workflows/release.yml` l'avvio manuale con il tag da completare, che compila solo Windows e rifiuta un tag già completo
+- [X] T079 [US5] Aggiungere a `.github/workflows/release.yml` il lavoro `release-windows`: dopo `release` e `windows`, solo con `WINDOWS_RELEASE` uguale a `true`, `releases.win.json` caricato per ultimo (contratto release.md, FR-020)
+- [X] T080 [US5] Aggiungere a `.github/workflows/release.yml` l'avvio manuale con il tag da completare, che compila solo Windows e rifiuta un tag già completo
 - [ ] T081 [US5] Verificare in una copia di prova del repository, non su quello vero, i casi di `specs/003-windows-port/contracts/release.md`: Windows fallito, Windows in ritardo, Mac fallito, completamento successivo. Creare la copia solo con il consenso dell'utente
 
 **Checkpoint**: un errore di Windows si vede, ma il DMG esce comunque.
@@ -209,8 +209,8 @@ description: "Task list per ClaudeCollection per Windows"
 
 **Independent Test**: scenario 7 di quickstart.md
 
-- [ ] T088 [US7] Creare `Windows/App/Updates/Updater.cs` con Velopack: controllo all'avvio, ogni 15 minuti e su richiesta; silenzioso se una release non contiene Windows; conferma se Claude lavora (R8, FR-021)
-- [ ] T089 [US7] Aggiungere avviso e avanzamento in `Windows/App/MainWindow.xaml` e il controllo manuale in `Windows/App/Views/SettingsPage.xaml`
+- [X] T088 [US7] Creare `Windows/App/Updates/Updater.cs` con Velopack: controllo all'avvio, ogni 15 minuti e su richiesta; silenzioso se una release non contiene Windows; conferma se Claude lavora (R8, FR-021)
+- [X] T089 [US7] Aggiungere avviso e avanzamento in `Windows/App/Views/UpdateNotice.cs` e il controllo manuale in `Windows/App/Views/MainWindow.cs`
 - [ ] T090 [US7] (PC) Verificare lo scenario 7 di `specs/003-windows-port/quickstart.md` con interruzioni a metà, e che la disinstallazione conservi progetti, chat e preferenze (FR-022)
 - [ ] T091 [US7] Se T090 lascia l'app inutilizzabile, aggiungere in `Windows/App/Updates/Updater.cs` copia e ripristino della versione precedente, poi ripetere T090; altrimenti segnare l'attività come non necessaria
 

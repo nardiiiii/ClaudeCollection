@@ -48,7 +48,7 @@ COLLECTION_ENGINE=1 swift build --scratch-path .build-linux \
 
 **Storia 6.** Tabella di FR-014, più: tema chiaro e scuro, due schermi con ingrandimento 100% e 175%, notifica che apre la chat giusta, eliminazione su un'unità senza Cestino.
 
-**Storia 7.** Aggiornare da una versione di prova alla successiva. Ripetere interrompendo lo scaricamento e poi spegnendo durante la sostituzione: l'app deve riaprirsi, vecchia o nuova, con le stesse preferenze.
+**Storia 7.** Aggiornare da una versione di prova alla successiva. I due pacchetti sono nel file `prova-aggiornamenti` dell'esecuzione su GitHub: vanno estratti in `%USERPROFILE%\prova-aggiornamenti`, dove la 0.0.1 cerca la 0.0.2. Ripetere interrompendo lo scaricamento e poi spegnendo durante la sostituzione: l'app deve riaprirsi, vecchia o nuova, con le stesse preferenze.
 
 ## Controllo di sicurezza
 
