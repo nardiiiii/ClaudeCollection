@@ -28,8 +28,11 @@ while (Console.In.ReadLine() is { } line)
             Send($$$$"""{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Write","input":{{{{input}}}}}]}}""");
             Send($$$$"""{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Write","tool_use_id":"t1","input":{{{{input}}}}}}""");
             break;
-        case "control_response" when (string?)message["response"]?["request_id"] == "r1":
-            var isAllowed = (string?)message["response"]?["response"]?["behavior"] == "allow";
+        case "control_response":
+            var response = message["response"] as JsonObject ?? [];
+            if ((string?)response["request_id"] != "r1") break;
+            var answer = response["response"] as JsonObject ?? [];
+            var isAllowed = (string?)answer["behavior"] == "allow";
             if (isAllowed) File.WriteAllText(file, "prima riga\nseconda riga\n");
             Send($$$$"""{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"{{{{(isAllowed ? "File created" : "Refused")}}}}","is_error":{{{{(isAllowed ? "false" : "true")}}}}}]}}""");
             Send($$$$"""{"type":"assistant","message":{"id":"m3","role":"assistant","content":[{"type":"text","text":"{{{{(isAllowed ? "Fatto: il file è pronto." : "Va bene, non lo creo.")}}}}"}]}}""");
