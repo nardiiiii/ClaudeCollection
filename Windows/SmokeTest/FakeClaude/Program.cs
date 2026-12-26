@@ -117,6 +117,8 @@ while (Console.In.ReadLine() is { } line)
             break;
         case "user":
             // Claude Code writes the conversation of the chat as it goes.
+            // Time to hide the window, so that the request arrives while nobody is looking.
+            if (line.Contains("con calma")) Thread.Sleep(6000);
             Directory.CreateDirectory(projects);
             if (!File.Exists(Path.Combine(projects, session + ".jsonl"))) File.WriteAllText(Path.Combine(projects, session + ".jsonl"), "");
             foreach (var part in new[] { "Certo, **preparo** ", "il file." })

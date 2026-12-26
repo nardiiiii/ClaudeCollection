@@ -94,6 +94,7 @@ final class Engine {
                     "minimum": ClaudeInstallation.minimumVersion]
         case "projects.scan": return try await scanProjects(p)
         case "projects.rows": return rows(p)
+        case "projects.recent": return recentProjects()
         case "projects.create": return try createProject(p)
         case "chats.list": return try await listChats(p.string("path"))
         case "folder.trust":
@@ -199,6 +200,18 @@ final class Engine {
         }
         return ["favorites": flat(matching.filter(isFavorite)), "projects": list, "total": known.count,
                 "containers": known.filter(\.isContainer).map { ["path": $0.path, "isRoot": $0.isRoot] as JSONObject }]
+    }
+
+    /// For the menu outside the window: it opens at once, so chats that have not been read yet have no title.
+    private func recentProjects() -> JSONObject {
+        let recent = projects.map(withoutEmptyChats).filter(\.showsInFlatLists)
+            .sorted { ($0.lastActivity ?? .distantPast) > ($1.lastActivity ?? .distantPast) }.prefix(10)
+        return ["projects": recent.map { project in
+            ["path": project.path, "name": project.name, "chats": project.chats.prefix(8).map { file in
+                let meta = chatMeta[file]
+                return ["id": file.id, "title": (meta?.title ?? meta?.lastPrompt).map { String($0.prefix(60)) } ?? NSNull(), "date": EngineMessages.date(file.modified)] as JSONObject
+            }] as JSONObject
+        }]
     }
 
     private func withoutEmptyChats(_ project: Project) -> Project {

@@ -95,6 +95,12 @@ function Press-IfShown($name, $seconds = 3) {
   Press $name
 }
 # I limiti si chiedono solo con la finestra in primo piano
+function Test-Window { ($uia::RootElement.FindAll('Children', [System.Windows.Automation.PropertyCondition]::new($uia::ProcessIdProperty, $app.Id)) | Where-Object { $_.Current.Name -eq 'ClaudeCollection' }) -ne $null }
+Add-Type -Namespace Prova -Name Win32 -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string name, System.IntPtr title);
+[DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr window, uint message, System.IntPtr w, string l, uint flags, uint timeout, out System.IntPtr result);
+'@
 function Focus-App { [Microsoft.VisualBasic.Interaction]::AppActivate($app.Id) | Out-Null }
 
 try {
@@ -175,13 +181,53 @@ try {
   Press 'Mostra l''elenco delle chat aperte'
   Screenshot '9-chat-aperte'
 
+  # A finestra chiusa l'app resta attiva: la richiesta di Claude arriva con una notifica
+  Select-Tab 'Chat'
+  $box = Find 'Messaggio'
+  $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Crea il file con calma')
+  Press 'Invia (Invio)'
+  Start-Sleep 1
+  $app.CloseMainWindow() | Out-Null
+  Start-Sleep 7
+  if ($app.HasExited) { throw 'Chiudendo la finestra si chiude anche l''app' }
+  if (Test-Window) { throw 'La finestra chiusa è ancora visibile' }
+  Screenshot '10-notifica'
+  # Il menu dell'icona, come se l'avesse aperto un clic destro (TrayIcon.cs)
+  $tray = [Prova.Win32]::FindWindowW('ClaudeCollection.TrayIcon', [IntPtr]::Zero)
+  if ($tray -eq [IntPtr]::Zero) { throw 'Manca la finestra dell''icona' }
+  [Prova.Win32]::PostMessageW($tray, 0x8001, [IntPtr](600 * 65536 + 500), [IntPtr](65536 + 0x7B)) | Out-Null
+  Start-Sleep 2
+  Screenshot '11-menu'
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+  Start-Sleep 1
+  # Avviarla di nuovo riporta la finestra, con la chat che aspetta
+  Start-Process 'dist\windows\ClaudeCollection.exe' -Wait
+  Press 'Rifiuta'
+
+  # Il tema cambia mentre l'app è aperta
+  $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+  Set-ItemProperty $theme AppsUseLightTheme 0 -Type DWord
+  Set-ItemProperty $theme SystemUsesLightTheme 0 -Type DWord
+  $done = [IntPtr]::Zero
+  [Prova.Win32]::SendMessageTimeoutW([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 3000, [ref]$done) | Out-Null
+  Start-Sleep 2
+  Screenshot '12-scuro'
+  (Find 'Messaggio').SetFocus()
+  [System.Windows.Forms.SendKeys]::SendWait('^3')
+  Find 'Unisce il ramo' Text | Out-Null
+  Screenshot '13-scuro-git'
+  [System.Windows.Forms.SendKeys]::SendWait('^,')
+  Find 'Fine' Button | Out-Null
+  Screenshot '14-impostazioni'
+  Press 'Fine'
+
   # Si esce con il terminale ancora aperto
   Set-Content "$demo\terminale.txt" ''
   Select-Tab 'Chat'
   Press 'Passa al terminale incorporato'
   Press-IfShown 'Interrompi e passa'
   Wait-Content "$demo\terminale.txt" 'avviato'
-  $app.CloseMainWindow() | Out-Null
+  Start-Process 'dist\windows\ClaudeCollection.exe' '--quit' -Wait
   # Con un lavoro in corso l'app chiede conferma prima di uscire
   Press-IfShown 'Interrompi ed esci' 10
   if (-not $app.WaitForExit(15000)) { throw "L'app non si chiude" }

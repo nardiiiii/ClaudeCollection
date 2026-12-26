@@ -760,13 +760,13 @@ sealed partial class GitPage : Grid
         if (isHollow)
         {
             // Not a commit yet: an empty ring, whose inside hides the lines behind it.
-            dot.Fill = Resource("ApplicationPageBackgroundThemeBrush");
+            Ui.Themed(dot, "ApplicationPageBackgroundThemeBrush", brush => dot.Fill = brush);
             dot.Stroke = Lane(row.Color);
         }
         else
         {
             dot.Fill = Lane(row.Color);
-            if (isCurrent) dot.Stroke = Resource("TextFillColorPrimaryBrush");
+            if (isCurrent) Ui.Themed(dot, "TextFillColorPrimaryBrush", brush => dot.Stroke = brush);
         }
         canvas.Children.Add(dot);
         return canvas;
@@ -804,8 +804,6 @@ sealed partial class GitPage : Grid
     }
 
     static SolidColorBrush Solid(byte red, byte green, byte blue) => new(Windows.UI.Color.FromArgb(255, red, green, blue));
-
-    static Brush Resource(string key) => (Brush)Application.Current.Resources[key];
 
     static DataTemplate RowTemplate() =>
         (DataTemplate)XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Grid/></DataTemplate>");

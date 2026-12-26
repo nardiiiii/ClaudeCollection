@@ -13,15 +13,19 @@ static class Program
     const string Name = @"Local\ClaudeCollection.Windows";
 
     [STAThread]
-    static void Main()
+    static void Main(string[] arguments)
     {
         // Two copies would run two processes on the same conversation. The second one only brings the first to the front.
         using var mutex = new Mutex(true, Name, out var isFirst);
         using var activation = new EventWaitHandle(false, EventResetMode.AutoReset, Name + ".Activate");
+        using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, Name + ".Quit");
+        // "--quit" ends the running copy as its menu does, asking first if a chat is at work.
+        var isQuit = arguments.Contains("--quit");
+        if (isFirst && isQuit) return;
         if (!isFirst)
         {
             AllowSetForegroundWindow(-1);
-            activation.Set();
+            (isQuit ? quit : activation).Set();
             return;
         }
         WinRT.ComWrappersSupport.InitializeComWrappers();
@@ -31,6 +35,7 @@ static class Program
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
             var app = new App();
             ThreadPool.RegisterWaitForSingleObject(activation, (_, _) => queue.TryEnqueue(app.BringToFront), null, -1, false);
+            ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => queue.TryEnqueue(app.Quit), null, -1, false);
         });
     }
 
@@ -67,6 +72,7 @@ sealed partial class App : Application, IXamlMetadataProvider
     }
 
     public void BringToFront() => window?.BringToFront();
+    public void Quit() => window?.Quit();
 
     public IXamlType GetXamlType(Type type) => provider.GetXamlType(type);
     public IXamlType GetXamlType(string fullName) => provider.GetXamlType(fullName);

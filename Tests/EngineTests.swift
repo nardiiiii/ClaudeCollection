@@ -124,6 +124,9 @@ import Testing
         }
         #expect(try await rows([:]) == ["0:\(root.lastPathComponent)", "1:beta", "1:gruppo", "2:alfa"])
         #expect(try await rows(["search": "alf"]).suffix(2) == ["1:gruppo", "2:alfa"])
+        // The menu near the clock has no levels, so a folder without chats would be a dead end.
+        let recent = try await engine.answer("projects.recent", Params([:]))["projects"] as? [JSONObject] ?? []
+        #expect(Set(recent.compactMap { $0["name"] as? String }) == ["alfa", "beta"])
         #expect(try await rows(["favorites": [Paths.join(base, "beta")]]).contains("1:beta") == false)
     }
 

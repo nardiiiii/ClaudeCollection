@@ -1,5 +1,6 @@
 using ClaudeCollection.Engines;
 using ClaudeCollection.Model;
+using ClaudeCollection.Shell;
 using ClaudeCollection.Terminal;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -30,7 +31,12 @@ sealed partial class MainWindow : Window
     readonly InfoBar notice = new() { Severity = InfoBarSeverity.Warning, IsOpen = false, Margin = new Thickness(12), Visibility = Visibility.Collapsed };
     /// The project whose Git state the engine keeps fresh.
     string? gitPath;
-    bool isQuitting;
+    readonly Shortcuts shortcuts;
+    readonly Notifications notifications = new();
+    readonly TrayIcon tray;
+    /// Chats with a notification still to be seen.
+    readonly HashSet<string> notified = [];
+    bool isQuitting, isInFront;
 
     public MainWindow()
     {
@@ -67,14 +73,16 @@ sealed partial class MainWindow : Window
         root.Children.Add(columns);
         Content = root;
 
-        Shortcut(root, VirtualKey.F5, VirtualKeyModifiers.None, Store.Reload);
-        Shortcut(root, VirtualKey.R, VirtualKeyModifiers.Control, Store.Reload);
-        Shortcut(root, VirtualKey.N, VirtualKeyModifiers.Control, () => Store.Selected is { } path ? Launch(path) : Task.CompletedTask);
-        Shortcut(root, VirtualKey.N, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, NewProject);
-
-        Shortcut(root, VirtualKey.Number1, VirtualKeyModifiers.Control, () => Go(chatTab));
-        Shortcut(root, VirtualKey.Number2, VirtualKeyModifiers.Control, () => Go(filesTab));
-        Shortcut(root, VirtualKey.Number3, VirtualKeyModifiers.Control, () => Go(gitTab));
+        shortcuts = new Shortcuts(this, root);
+        tray = new TrayIcon(icon, "ClaudeCollection") { Items = TrayItems };
+        tray.Opened += BringToFront;
+        notifications.Opened += id =>
+        {
+            BringToFront();
+            if (Store.OpenChats.Any(c => c.Text("id") == id)) Dialogs.Run(() => Store.ShowOpenChat(id));
+        };
+        notifications.Start(DispatcherQueue);
+        Store.Attention += Notify;
 
         tabs.SelectionChanged += (_, _) => { ShowSelection(); ShowTools(); TabChanged?.Invoke(); };
         Store.SelectionChanged += () => { ShowSelection(); ShowTools(); };
@@ -83,8 +91,14 @@ sealed partial class MainWindow : Window
         Store.Engine.Exited += () => gitPath = null; // a new engine does not know it
         Store.Failed += message => { notice.Message = message; notice.IsOpen = true; notice.Visibility = Visibility.Visible; };
         notice.Closed += (_, _) => notice.Visibility = Visibility.Collapsed; // closed, it would still keep its margin
-        Activated += (_, e) => { if (root.IsLoaded) Store.SetForeground(e.WindowActivationState != WindowActivationState.Deactivated); };
+        Activated += (_, e) =>
+        {
+            isInFront = e.WindowActivationState != WindowActivationState.Deactivated;
+            ClearSeen();
+            if (root.IsLoaded) Store.SetForeground(isInFront);
+        };
         AppWindow.Closing += Closing;
+        AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
         root.Loaded += (_, _) => Dialogs.Run(Store.Start);
         ShowSelection();
     }
@@ -95,24 +109,28 @@ sealed partial class MainWindow : Window
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
         int width = Math.Min((int)(1280 * scale), area.Width), height = Math.Min((int)(860 * scale), area.Height);
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = Math.Min((int)(760 * scale), area.Width);
+            presenter.PreferredMinimumHeight = Math.Min((int)(480 * scale), area.Height);
+        }
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetDpiForWindow(nint window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(nint window);
 
-    void Shortcut(UIElement on, VirtualKey key, VirtualKeyModifiers modifiers, Func<Task> action)
-    {
-        var shortcut = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
-        shortcut.Invoked += (_, e) => { e.Handled = true; Dialogs.Run(action); };
-        on.KeyboardAccelerators.Add(shortcut);
-        on.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
-    }
+    /// A key pressed in the page of the messages.
+    public void PressKey(int code, bool isControl, bool isShift) => shortcuts.Press(code, isControl, isShift);
+
+    public void FocusSearch() => sidebar.FocusSearch();
 
     void ShowSelection()
     {
         var isChat = Store.Selected == null || tabs.SelectedItem == chatTab;
         tabs.Visibility = Store.Selected == null ? Visibility.Collapsed : Visibility.Visible;
-        Store.SetChatOnScreen(isChat);
+        Store.SetChatOnScreen(isChat && AppWindow.IsVisible);
+        ClearSeen();
         var open = isChat ? Store.VisibleChat : null;
         // Before its content: a hidden control cannot take the focus.
         chat.Visibility = open == null ? Visibility.Collapsed : Visibility.Visible;
@@ -121,9 +139,9 @@ sealed partial class MainWindow : Window
         if (isChat && open == null) project.Show(Store.Selected);
     }
 
-    Task Go(SelectorBarItem tab)
+    public Task Go(int tab)
     {
-        if (Store.Selected != null) tabs.SelectedItem = tab;
+        tabs.SelectedItem = tabs.Items[tab];
         return Task.CompletedTask;
     }
 
@@ -152,19 +170,79 @@ sealed partial class MainWindow : Window
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         AppWindow.Show();
         Activate();
+        SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        ShowSelection();
     }
 
-    async void Closing(AppWindow sender, AppWindowClosingEventArgs e)
+    void Closing(AppWindow sender, AppWindowClosingEventArgs e)
     {
         if (isQuitting) return;
         e.Cancel = true;
+        if (!Store.Preferences.StaysInTray) { Quit(); return; }
+        // The chats go on; the icon near the clock brings the window back.
+        AppWindow.Hide();
+        isInFront = false;
+        Store.SetChatOnScreen(false);
+        Store.SetForeground(false);
+        if (Store.Preferences.KnowsTray) return;
+        Store.Preferences.KnowsTray = true;
+        Store.Preferences.Save();
+        notifications.Tell("ClaudeCollection resta attiva", "La trovi vicino all'orologio. Per chiuderla del tutto, fai clic destro sull'icona e scegli Esci.");
+    }
+
+    /// The chat on screen needs no notification.
+    bool IsSeen(string chat) => isInFront && ShowsChats && Store.VisibleChat?.Id == chat;
+
+    void ClearSeen()
+    {
+        if (Store.VisibleChat is { } shown && IsSeen(shown.Id) && notified.Remove(shown.Id)) notifications.Clear(shown.Id);
+    }
+
+    void Notify(System.Text.Json.Nodes.JsonObject p)
+    {
+        if (!Store.Preferences.Notifications || IsSeen(p.Text("chat"))) return;
+        notified.Add(p.Text("chat"));
+        notifications.Show(p.Text("chat"), p.Text("project"), p.Text("title"), p.Text("kind"));
+    }
+
+    async Task<IReadOnlyList<TrayItem>> TrayItems()
+    {
+        void Open(Func<Task> action) { BringToFront(); Dialogs.Run(action); }
+        var items = new List<TrayItem> { new("Progetti recenti", IsEnabled: false) };
+        foreach (var p in (await Store.Engine.Ask("projects.recent")).List("projects"))
+        {
+            var path = p.Text("path");
+            var chats = p.List("chats").ToList();
+            var menu = new List<TrayItem>
+            {
+                new("Nuova chat", () => Open(() => Launch(path))),
+                new("Continua ultima chat", () => Open(() => ContinueLast(path)), IsEnabled: chats.Count > 0),
+            };
+            if (chats.Count > 0) menu.Add(TrayItem.Separator);
+            foreach (var saved in chats)
+            {
+                var (id, title) = (saved.Text("id"), saved.Text("title"));
+                menu.Add(new(title != "" ? title : $"Chat del {Ui.Date(saved.Number("date"))}", () => Open(() => Launch(path, id, title != "" ? title : null))));
+            }
+            items.Add(new(p.Text("name"), Children: menu));
+        }
+        items.AddRange([TrayItem.Separator, new("Apri ClaudeCollection", BringToFront), new("Aggiorna", () => Dialogs.Run(Store.Reload)), TrayItem.Separator, new("Esci", Quit)]);
+        return items;
+    }
+
+    public async void Quit()
+    {
+        if (isQuitting) return;
         Dialogs.Dismiss(); // the question below would wait behind it
         var busy = Store.BusyChats;
+        if (busy > 0) BringToFront();
         if (busy > 0 && !await Dialogs.Confirm(busy == 1 ? "Una chat è ancora al lavoro" : $"{busy} chat sono ancora al lavoro",
             "Uscendo, il lavoro in corso verrà interrotto. Le conversazioni restano salvate.", "Interrompi ed esci")) return;
         isQuitting = true;
         App.Closing();
         AppWindow.Hide();
+        tray.Dispose();
+        await notifications.Stop();
         await chat.CloseTerminals();
         await Store.Engine.Close();
         // In this order: leaving with a web page still open counts as a crash for Windows. The app ends with its only window.
@@ -271,6 +349,10 @@ sealed partial class MainWindow : Window
         var destination = new ComboBox { Header = "Apri le chat in", ItemsSource = new List<string> { "Questa app", "Terminale" }, SelectedIndex = p.Terminal switch { "app" => 0, "terminal" => 1, _ => -1 }, PlaceholderText = "Chiedi alla prima chat" };
         var flags = new TextBox { Header = "Opzioni extra", PlaceholderText = "es. --model opus", Text = p.ExtraFlags };
         var flat = new ToggleSwitch { Header = "Mostra i progetti in un elenco unico", OnContent = "Sì", OffContent = "No", IsOn = p.Flat };
+        var notify = new ToggleSwitch { Header = "Notifiche quando una chat finisce o ti aspetta", OnContent = "Sì", OffContent = "No", IsOn = p.Notifications };
+        var blocked = Ui.Text("Windows non mostra le notifiche di questa app: controlla Impostazioni di Windows > Sistema > Notifiche.", 12, secondary: true, wrap: true);
+        blocked.Visibility = notifications.IsBlocked ? Visibility.Visible : Visibility.Collapsed;
+        var stays = new ToggleSwitch { Header = "Chiudendo la finestra, resta attiva vicino all'orologio", OnContent = "Sì", OffContent = "No", IsOn = p.StaysInTray };
         var claude = Ui.Text("Claude Code: ricerca in corso…", 12, secondary: true, wrap: true);
         Dialogs.Run(async () =>
         {
@@ -280,10 +362,12 @@ sealed partial class MainWindow : Window
         var version = typeof(MainWindow).Assembly.GetName().Version;
         var panel = Ui.Column(16,
             Ui.Column(8, Ui.Text("Cartelle dei progetti", bold: true), roots, Ui.Button("Aggiungi cartella…", () => Dialogs.Run(async () => { await AddRoot(); ListRoots(); }))),
-            flat, destination, flags, new ActiveHours(this), claude, Ui.Text($"ClaudeCollection {version?.ToString(3)}", 12, secondary: true));
+            flat, Ui.Column(4, notify, blocked), stays, destination, flags, new ActiveHours(this), claude, Ui.Text($"ClaudeCollection {version?.ToString(3)}", 12, secondary: true));
         await Dialogs.Show(new ContentDialog { Title = "Impostazioni", CloseButtonText = "Fine", Content = new ScrollViewer { Content = panel, Padding = new Thickness(0, 0, 16, 0) } });
         if (destination.SelectedIndex >= 0) p.Terminal = destination.SelectedIndex == 1 ? "terminal" : "app";
         p.Flat = flat.IsOn;
+        p.Notifications = notify.IsOn;
+        p.StaysInTray = stays.IsOn;
         await Store.Changed();
         if (flags.Text.Trim() != p.ExtraFlags) await Store.SetExtraFlags(flags.Text.Trim());
     }

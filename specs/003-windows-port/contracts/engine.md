@@ -31,6 +31,7 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 | `claude.status` | → `installed`, `path`, `version`, `outdated`, `minimum` |
 | `projects.scan` | `roots` → `count`, `latest`, `missingRoots`; una nuova richiesta annulla la precedente (`cancelled`) |
 | `projects.rows` | `search`, `sort`, `favorites`, `collapsed`, `flat` → righe della barra laterale già in ordine, con livello e attività |
+| `projects.recent` | → `projects`: gli ultimi 10 con attività, ognuno con `path`, `name` e le ultime 8 chat (`id`, `title` o `null` se non ancora letta, `date`); per il menu dell'area di notifica |
 | `projects.create` | `name`, `root` → `path` |
 | `chats.list` | `path` → chat con titolo, ultimo messaggio e data |
 | `folder.trust` | `path`; registra la fiducia, dopo la conferma dell'utente |

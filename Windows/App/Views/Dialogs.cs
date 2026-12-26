@@ -9,6 +9,7 @@ sealed class Dialogs(FrameworkElement owner)
 {
     readonly SemaphoreSlim one = new(1);
     ContentDialog? shown;
+    public bool IsOpen => shown != null;
 
     public async Task<ContentDialogResult> Show(ContentDialog dialog)
     {

@@ -63,12 +63,9 @@ sealed partial class OpenChatsPanel : Grid
         var bar = Ui.Columns(Ui.Fit, Ui.Rest, Ui.Fit);
         bar.Children.Add(strip.At(0, 0));
         bar.Children.Add(toggle.At(0, 2));
-        Children.Add(new Border
-        {
-            Padding = new Thickness(4), CornerRadius = new CornerRadius(10),
-            Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-            Child = Ui.Column(4, scroll, bar),
-        });
+        var card = new Border { Padding = new Thickness(4), CornerRadius = new CornerRadius(10), Child = Ui.Column(4, scroll, bar) };
+        Ui.Themed(card, "CardBackgroundFillColorDefaultBrush", brush => card.Background = brush);
+        Children.Add(card);
 
         SizeChanged += (_, e) => { fitting = Fitting(e.NewSize.Width); Refresh(); };
         store.OpenChatsChanged += Refresh;
@@ -250,6 +247,7 @@ sealed partial class OpenChatsPanel : Grid
         readonly TextBlock label = new() { FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         readonly StateMark iconMark = new(10) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
         readonly StateMark rowMark = new(14);
+        readonly Microsoft.UI.Xaml.Documents.Run titleRun = new(), projectRun = new();
         string shownLine = "", shownTip = "";
         bool shownCurrent;
 
@@ -284,6 +282,9 @@ sealed partial class OpenChatsPanel : Grid
                 BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch,
             };
 
+            label.Inlines.Add(titleRun);
+            label.Inlines.Add(projectRun);
+            Ui.Themed(label, "TextFillColorSecondaryBrush", brush => projectRun.Foreground = brush);
             Icon.Click += (_, _) => panel.Show(id);
             Row.Click += (_, _) => panel.Show(id);
             Icon.ContextFlyout = Menu();
@@ -306,12 +307,8 @@ sealed partial class OpenChatsPanel : Grid
             if (line != shownLine)
             {
                 shownLine = line;
-                label.Inlines.Clear();
-                label.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = title });
-                label.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
-                {
-                    Text = $" - {project}", Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-                });
+                titleRun.Text = title;
+                projectRun.Text = $" - {project}";
             }
 
             var status = chat.Text("status");
@@ -332,7 +329,7 @@ sealed partial class OpenChatsPanel : Grid
             if (isCurrent != shownCurrent)
             {
                 shownCurrent = isCurrent;
-                var highlight = isCurrent ? (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"] : null;
+                var highlight = isCurrent ? Ui.Tint(40) : null;
                 iconHighlight.Background = highlight;
                 rowHighlight.Background = highlight;
             }

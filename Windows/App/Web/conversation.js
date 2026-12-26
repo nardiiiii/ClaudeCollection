@@ -441,7 +441,16 @@
   window.addEventListener('message', applyPreviewHeight);
 
   // With the focus in the page, a dialog of the app around it would not see Esc.
+  // The keys of the app would stop here too: see Shortcuts.cs. The others, such as copying and zooming, stay with the page.
+  const APP_KEYS = [',', '1', '2', '3', 'd', 'f', 'n', 'r', 'Enter'];
+  const APP_SHIFT_KEYS = ['c', 'n', 'r'];
   document.addEventListener('keydown', (event) => {
+    const name = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const isKey = event.ctrlKey ? (event.shiftKey ? APP_SHIFT_KEYS : APP_KEYS).includes(name) : name === 'F5';
+    if (isKey && !event.altKey && !event.metaKey && !event.repeat) {
+      event.preventDefault();
+      post({ type: 'key', code: event.keyCode, control: event.ctrlKey, shift: event.shiftKey });
+    }
     if (event.key === 'Escape' && !zoom.open && !previewDialog.open) post({ type: 'escape' });
   });
 

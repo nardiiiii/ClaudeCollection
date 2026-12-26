@@ -23,6 +23,11 @@ sealed class Preferences
     public string Sort { get; set; } = "recent";
     public bool Flat { get; set; }
     public bool ShowHiddenFiles { get; set; }
+    public bool Notifications { get; set; } = true;
+    /// Closing the window leaves the app in the notification area.
+    public bool StaysInTray { get; set; } = true;
+    /// The user has been told, once, where the app goes.
+    public bool KnowsTray { get; set; }
 
     static readonly JsonSerializerOptions options = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     static string FilePath => Path.Combine(Log.Folder, "preferenze.json");

@@ -115,6 +115,7 @@ abstract partial class MessagePage : Grid
                 break;
             case "link": window.Dialogs.Run(() => Ui.OpenLink(m.Text("url"))); break;
             case "file": Ui.Reveal(m.Text("path")); break;
+            case "key": window.PressKey((int)m.Number("code"), m.Flag("control"), m.Flag("shift")); break;
             case "copy": Ui.Copy(m.Text("text")); break;
             case "tokens": Colour(m); break;
             case "draw": Draw(m); break;

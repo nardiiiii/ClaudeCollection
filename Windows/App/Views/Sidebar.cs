@@ -22,6 +22,7 @@ sealed partial class Sidebar : Grid
     readonly ObservableCollection<Row> rows = [];
     readonly ListView list;
     readonly StackPanel empty = new() { Spacing = 12, Margin = new Thickness(20), VerticalAlignment = VerticalAlignment.Center };
+    readonly AutoSuggestBox search = new() { PlaceholderText = "Cerca progetti", QueryIcon = new SymbolIcon(Symbol.Find) };
     bool isUpdating;
 
     public Sidebar(MainWindow window)
@@ -30,13 +31,12 @@ sealed partial class Sidebar : Grid
         store = window.Store;
         foreach (var height in new[] { Ui.Fit, Ui.Rest, Ui.Fit }) RowDefinitions.Add(new RowDefinition { Height = height });
 
-        var search = new AutoSuggestBox { PlaceholderText = "Cerca progetti", QueryIcon = new SymbolIcon(Symbol.Find) };
         search.TextChanged += (_, _) => window.Dialogs.Run(() => store.SetSearch(search.Text));
         var tools = Ui.Row(2,
             Ui.IconButton(Icons.NewFolder, "Nuovo progetto (Ctrl+Maiusc+N)", () => window.Dialogs.Run(window.NewProject)),
             ListOptions(),
             Ui.IconButton(Icons.Refresh, "Aggiorna (F5)", () => window.Dialogs.Run(store.Reload)),
-            Ui.IconButton(Icons.Settings, "Impostazioni", () => window.Dialogs.Run(window.ShowSettings)));
+            Ui.IconButton(Icons.Settings, "Impostazioni (Ctrl+,)", () => window.Dialogs.Run(window.ShowSettings)));
         var top = Ui.Column(6, search, new LimitsPanel(window), tools);
         top.Margin = new Thickness(12, 4, 12, 4);
         Children.Add(top);
@@ -57,6 +57,8 @@ sealed partial class Sidebar : Grid
         store.SelectionChanged += Select;
         Update();
     }
+
+    public void FocusSearch() => search.Focus(FocusState.Keyboard);
 
     Button ListOptions()
     {
@@ -183,18 +185,26 @@ sealed partial class Sidebar : Grid
     {
         var store = window.Store;
         var menu = new MenuFlyout();
+        // The keys act on the selected project, so they are shown only in its menu.
+        MenuFlyoutItem Item(string text, Action click, string? glyph, string keys)
+        {
+            var item = Ui.Item(text, click, glyph);
+            if (Store.Same(path, store.Selected)) item.KeyboardAcceleratorTextOverride = keys;
+            return item;
+        }
         menu.Opening += (_, _) =>
         {
             menu.Items.Clear();
-            menu.Items.Add(Ui.Item("Nuova chat", () => window.Dialogs.Run(() => window.Launch(path)), Icons.Add));
-            menu.Items.Add(Ui.Item("Continua ultima chat", () => window.Dialogs.Run(() => window.ContinueLast(path))));
+            menu.Items.Add(Item("Nuova chat", () => window.Dialogs.Run(() => window.Launch(path)), Icons.Add, "Ctrl+N"));
+            menu.Items.Add(Item("Continua ultima chat", () => window.Dialogs.Run(() => window.ContinueLast(path)), null, "Ctrl+Invio"));
             menu.Items.Add(new MenuFlyoutSeparator());
             var isFavorite = store.IsFavorite(path);
-            menu.Items.Add(Ui.Item(isFavorite ? "Togli dai preferiti" : "Aggiungi ai preferiti",
-                () => window.Dialogs.Run(() => store.Toggle(store.Preferences.Favorites, path)), isFavorite ? Icons.StarFilled : Icons.Star));
+            menu.Items.Add(Item(isFavorite ? "Togli dai preferiti" : "Aggiungi ai preferiti",
+                () => window.Dialogs.Run(() => store.Toggle(store.Preferences.Favorites, path)), isFavorite ? Icons.StarFilled : Icons.Star, "Ctrl+D"));
             menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(Ui.Item("Mostra in Esplora file", () => Ui.Reveal(path), Icons.Folder));
-            menu.Items.Add(Ui.Item("Copia percorso", () => Ui.Copy(path), Icons.Copy));
+            menu.Items.Add(Item("Mostra in Esplora file", () => Ui.Reveal(path), Icons.Folder, "Ctrl+Maiusc+R"));
+            if (Shell.CodeEditor.IsInstalled) menu.Items.Add(Ui.Item("Apri in VS Code", () => Shell.CodeEditor.Open(path)));
+            menu.Items.Add(Item("Copia percorso", () => Ui.Copy(path), Icons.Copy, "Ctrl+Maiusc+C"));
         };
         return menu;
     }

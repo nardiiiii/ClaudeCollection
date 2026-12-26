@@ -66,6 +66,8 @@ sealed class Store
     /// Claude Code's own interface has to start or stop for a chat.
     public event Action<string, JsonObject>? TerminalEvent;
     public event Action? OpenChatsChanged;
+    /// A chat has finished, failed or waits for the user.
+    public event Action<JsonObject>? Attention;
     public event Action? LimitsChanged;
     public event Action<string>? Failed;
 
@@ -301,6 +303,7 @@ sealed class Store
             case "chat.terminal" or "chat.terminalStop": TerminalEvent?.Invoke(name, p); break;
             case "chat.attention":
                 if (p.Text("kind") != "needsAnswer" && Same(p.Text("path"), Selected)) ChatListChanged?.Invoke();
+                Attention?.Invoke(p);
                 break;
             case "git.snapshot": Git.Reset(p.Text("path"), p); break;
             case "git.changed" or "git.history": Git.Receive(name, p); break;

@@ -77,6 +77,14 @@ static class Ui
     public static SolidColorBrush Red(byte alpha = 255) => new(Color.FromArgb(alpha, 214, 69, 65));
     public static SolidColorBrush Green(byte alpha = 255) => new(Color.FromArgb(alpha, 46, 160, 67));
 
+    /// Colours taken by name stay those of the theme of that moment: they are taken again when it changes.
+    public static void Themed(FrameworkElement element, string key, Action<Brush> apply)
+    {
+        void Apply() => apply((Brush)Application.Current.Resources[key]);
+        Apply();
+        element.ActualThemeChanged += (_, _) => Apply();
+    }
+
     public static T At<T>(this T element, int row = 0, int column = 0) where T : FrameworkElement
     {
         Grid.SetRow(element, row);
