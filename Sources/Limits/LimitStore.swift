@@ -270,10 +270,14 @@ final class LimitStore: ObservableObject {
         let url = fileURL
         queue.async {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            do {
-                try data.write(to: url, options: .atomic)
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            } catch {}
+            // Windows refuses to replace a file while another program reads it, for example an antivirus.
+            for attempt in 1...5 {
+                do {
+                    try data.write(to: url, options: .atomic)
+                    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+                    return
+                } catch where attempt < 5 { Thread.sleep(forTimeInterval: 0.05) } catch {}
+            }
         }
     }
 }

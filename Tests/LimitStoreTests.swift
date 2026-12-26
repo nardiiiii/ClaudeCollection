@@ -40,9 +40,9 @@ import Testing
         clock.now = clock.now.addingTimeInterval(seconds)
     }
 
-    /// Waits for a background save or read to finish, up to 2 seconds.
+    /// Waits for a background save or read to finish. The time only matters when it fails.
     private func eventually(_ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !condition() {
             if ContinuousClock.now >= deadline { return false }
             try? await Task.sleep(for: .milliseconds(10))

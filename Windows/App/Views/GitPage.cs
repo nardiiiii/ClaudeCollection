@@ -122,6 +122,9 @@ sealed partial class GitPage : Grid
                 Send("git.select", new() { [uncommitted ? "change" : "file"] = file.Id });
         };
 
+        // The mark of the selection would cover the dots of the graph and the icons of the files.
+        foreach (var list in new[] { commits, files }) list.Resources["ListViewItemSelectionIndicatorVisualEnabled"] = false;
+
         diffList = new DiffList(window);
         retry = Ui.Button("Riprova", () => Send("git.refresh"));
         reveal = Ui.IconButton(Icons.Folder, "Mostra in Esplora file", () => { if (fullPath is { } path) Ui.Reveal(path); }, 12);
@@ -201,6 +204,9 @@ sealed partial class GitPage : Grid
         pane.Children.Add(bodyArea.At(1));
 
         var right = Ui.Rows(Ui.Rest, Ui.Rest);
+        right.BorderBrush = pane.BorderBrush = Ui.Tint(50);
+        right.BorderThickness = new Thickness(1, 0, 0, 0);
+        pane.BorderThickness = new Thickness(0, 1, 0, 0);
         right.Children.Add(top.At(0));
         right.Children.Add(pane.At(1));
 
@@ -559,6 +565,7 @@ sealed partial class GitPage : Grid
         item.ContextFlyout = null;
         Reset(item);
         cell.Height = RowHeight;
+        cell.Padding = new Thickness(8, 0, 8, 0);
         var isCurrent = !row.IsUncommitted && row.Id == Child(Fields, "head").Text("commit");
         var graph = GraphCanvas(row, isCurrent, row.IsUncommitted);
         cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(graph.Width) });
@@ -593,6 +600,7 @@ sealed partial class GitPage : Grid
                 Reset(e.ItemContainer, clickable: false);
                 var title = Ui.Text(heading.Text, 12, secondary: true, bold: true);
                 title.Margin = new Thickness(0, 10, 0, 4);
+                cell.Padding = new Thickness(12, 0, 12, 0);
                 cell.Children.Add(title);
                 break;
             case FileRow file:
@@ -605,7 +613,7 @@ sealed partial class GitPage : Grid
 
     static void FillFileRow(Grid cell, SelectorItem item, FileRow file)
     {
-        cell.Padding = new Thickness(4, 3, 4, 3);
+        cell.Padding = new Thickness(12, 3, 16, 3);
         cell.ColumnDefinitions.Add(new ColumnDefinition { Width = Ui.Fit });
         cell.ColumnDefinitions.Add(new ColumnDefinition { Width = Ui.Rest });
         cell.ColumnDefinitions.Add(new ColumnDefinition { Width = Ui.Fit });
@@ -725,6 +733,7 @@ sealed partial class GitPage : Grid
     static StackPanel CommitText(GitRow row, bool isCurrent)
     {
         var top = Ui.Columns(Ui.Fit, Ui.Rest);
+        if (row.References.Count > 0) top.ColumnSpacing = 6;
         var labels = Ui.Row(4);
         foreach (var reference in row.References.Take(2)) labels.Children.Add(Badge(reference));
         if (row.References.Count > 2) labels.Children.Add(Ui.Text($"+{row.References.Count - 2}", 11, secondary: true));
