@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src https://files.local data:; font-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Conversazione</title>
+<link rel="stylesheet" href="rich/katex.min.css">
 <link rel="stylesheet" href="conversation.css">
 </head>
 <body>
@@ -20,8 +21,14 @@
   </div>
 </main>
 <button id="to-bottom" type="button" title="Vai in fondo" aria-label="Vai in fondo" hidden>↓</button>
+<dialog id="zoom" class="zoom">
+  <img alt="Disegno">
+  <button id="zoom-close" class="zoom-close" type="button">Chiudi</button>
+</dialog>
 <script src="lib/markdown-it.min.js"></script>
 <script src="lib/purify.min.js"></script>
+<script src="rich/katex.min.js"></script>
+<script src="rich.js"></script>
 <script src="conversation.js"></script>
 </body>
 </html>

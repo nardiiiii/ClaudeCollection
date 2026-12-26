@@ -27,6 +27,9 @@
   const OUTCOME_LABELS = { running: 'In corso', failed: 'Non riuscita', denied: 'Rifiutata', interrupted: 'Interrotta' };
   const DIFF_KIND_LABELS = { created: 'Nuovo file', updated: 'Modificato', deleted: 'Eliminato', renamed: 'Rinominato' };
   const STEP_LABELS = { done: 'Fatto', running: 'In corso', pending: 'Da fare' };
+  const DRAWING_LIMIT = 50000; // longer Mermaid sources stay code
+  const DRAWINGS_LIMIT = 200;
+  const DRAWING_ERROR = 'Il diagramma ha errori: ecco il testo.';
 
   const entries = new Map(); // id -> { item, node, ui }
   let order = [];
@@ -63,7 +66,7 @@
   };
 
   function markdownFragment(text) {
-    return purify.sanitize(md.render(text), PURIFY_CONFIG);
+    return Rich.markdownFragment(text, (source) => purify.sanitize(md.render(source), PURIFY_CONFIG));
   }
 
   // ---- Small helpers ----
@@ -134,12 +137,17 @@
     post({ type: 'tokens', key, language, path, text });
   }
 
+  function colorCode(code) {
+    const match = /language-([\w+-]+)/.exec(code.getAttribute('class') || '');
+    if (!match) return;
+    const text = code.textContent;
+    requestTokens([{ el: code, start: 0, text }], match[1], null, text);
+  }
+
   function colorMarkdownCode(body) {
     body.querySelectorAll('pre > code').forEach((code) => {
-      const match = /language-([\w+-]+)/.exec(code.getAttribute('class') || '');
-      if (!match) return;
-      const text = code.textContent;
-      requestTokens([{ el: code, start: 0, text }], match[1], null, text);
+      // A block that became a drawing is not coloured; the code of a drawing is coloured when it is shown.
+      if (!startDrawing(code)) colorCode(code);
     });
   }
 
@@ -185,6 +193,163 @@
     pendingTokens.delete(message.key);
     colorTargets(targets, Array.isArray(message.tokens) ? message.tokens : []);
   }
+
+  // ---- Drawings: Mermaid is drawn by the host, SVG is shown as it is; both only as pictures ----
+
+  const drawings = new Map(); // key -> svg, or null when the diagram has errors
+  const waitingDrawings = new Map(); // key -> callbacks while the host draws it
+  const mermaidDrawings = new Set(); // Mermaid blocks on the page
+  const drawingOf = new WeakMap(); // figure -> its Mermaid block
+  const onScreen = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const drawing = drawingOf.get(entry.target);
+      if (!drawing) continue;
+      drawing.visible = entry.isIntersecting;
+      if (drawing.visible && drawing.dark !== isDark()) drawMermaid(drawing);
+    }
+  }, { root: scroller });
+
+  function isDark() {
+    return document.documentElement.dataset.theme === 'dark';
+  }
+
+  function requestDrawing(key, source, dark, done) {
+    if (drawings.has(key)) {
+      queueMicrotask(() => done(drawings.get(key)));
+      return;
+    }
+    if (waitingDrawings.has(key)) {
+      waitingDrawings.get(key).push(done);
+      return;
+    }
+    waitingDrawings.set(key, [done]);
+    post({ type: 'draw', key, source, dark });
+  }
+
+  function applyDrawing(message) {
+    const callbacks = waitingDrawings.get(message.key);
+    if (!callbacks) return;
+    waitingDrawings.delete(message.key);
+    const svg = typeof message.svg === 'string' ? message.svg : null;
+    if (drawings.size >= DRAWINGS_LIMIT) drawings.delete(drawings.keys().next().value);
+    drawings.set(message.key, svg);
+    for (const done of callbacks) done(svg);
+  }
+
+  function waitBox() {
+    return el('div', 'drawing-wait', 'Disegno in corso…');
+  }
+
+  // Replaces a finished code block with a drawing; false when the block stays code.
+  function startDrawing(code) {
+    const match = /language-([\w+-]+)/.exec(code.getAttribute('class') || '');
+    const language = match ? match[1].toLowerCase() : '';
+    const source = code.textContent;
+    const mermaid = language === 'mermaid' && source.length <= DRAWING_LIMIT;
+    if (!mermaid && language !== 'svg') return false;
+
+    const drawing = {
+      code,
+      pre: code.parentElement,
+      source,
+      mermaid: language === 'mermaid',
+      figure: el('figure', 'drawing'),
+      view: el('div', 'drawing-view'),
+      picture: null,
+      showsCode: false,
+      dark: null,
+      visible: false,
+      token: 0,
+    };
+    drawing.view.append(waitBox());
+    drawing.toggle = button('Mostra codice', 'drawing-btn', () => {
+      drawing.showsCode = !drawing.showsCode;
+      if (drawing.showsCode) colorCode(drawing.code);
+      showDrawing(drawing);
+    });
+    drawing.toggle.hidden = true;
+    const tools = el('div', 'drawing-tools');
+    tools.append(drawing.toggle, button('Copia codice', 'drawing-btn', () => post({ type: 'copy', text: source })));
+    drawing.figure.append(drawing.view, tools);
+    drawing.pre.replaceWith(drawing.figure);
+
+    if (drawing.mermaid) {
+      drawingOf.set(drawing.figure, drawing);
+      mermaidDrawings.add(drawing);
+      onScreen.observe(drawing.figure);
+      drawMermaid(drawing);
+    } else {
+      showPicture(drawing, source, drawing.token);
+    }
+    return true;
+  }
+
+  function drawMermaid(drawing) {
+    const dark = isDark();
+    const token = ++drawing.token;
+    drawing.dark = dark;
+    const key = (dark ? 'dark' : 'light') + '\n' + drawing.source;
+    requestDrawing(key, drawing.source, dark, (svg) => {
+      if (token !== drawing.token || !drawing.figure.isConnected) return;
+      if (svg) showPicture(drawing, svg, token);
+      else showCode(drawing, true);
+    });
+  }
+
+  // The picture is shown once decoded, so that its height is known; a broken one falls back to the code.
+  function showPicture(drawing, svg, token) {
+    const picture = el('img', 'drawing-img');
+    picture.alt = 'Disegno';
+    picture.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    picture.addEventListener('click', () => openZoom(picture));
+    picture.decode().then(() => {
+      if (token !== drawing.token || !drawing.figure.isConnected) return;
+      drawing.picture = picture;
+      showDrawing(drawing);
+    }, () => {
+      if (token === drawing.token && drawing.figure.isConnected) showCode(drawing, drawing.mermaid);
+    });
+  }
+
+  function showDrawing(drawing) {
+    withScroll(() => {
+      drawing.view.replaceChildren(drawing.showsCode ? drawing.pre : drawing.picture || waitBox());
+      drawing.toggle.hidden = !drawing.picture;
+      drawing.toggle.textContent = drawing.showsCode ? 'Nascondi codice' : 'Mostra codice';
+    }, false);
+  }
+
+  // The code comes back in place of the drawing that could not be made.
+  function showCode(drawing, withNote) {
+    withScroll(() => {
+      onScreen.unobserve(drawing.figure);
+      mermaidDrawings.delete(drawing);
+      drawing.figure.replaceWith(drawing.pre);
+      if (withNote) drawing.pre.after(el('p', 'drawing-note', DRAWING_ERROR));
+    }, false);
+    colorCode(drawing.code);
+  }
+
+  // Mermaid drawings on screen take the new theme at once; the others when they come into view.
+  function refreshMermaid() {
+    for (const drawing of mermaidDrawings) {
+      if (!drawing.figure.isConnected) {
+        onScreen.unobserve(drawing.figure);
+        mermaidDrawings.delete(drawing);
+      } else if (drawing.visible && drawing.dark !== isDark()) {
+        drawMermaid(drawing);
+      }
+    }
+  }
+
+  const zoom = document.getElementById('zoom');
+  const zoomPicture = zoom.querySelector('img');
+  function openZoom(picture) {
+    zoomPicture.src = picture.src;
+    zoom.showModal();
+  }
+  zoom.addEventListener('click', (event) => { if (event.target === zoom) zoom.close(); });
+  document.getElementById('zoom-close').addEventListener('click', () => zoom.close());
 
   // ---- Scrolling ----
 
@@ -687,6 +852,7 @@
     const root = document.documentElement;
     root.dataset.theme = message.dark ? 'dark' : 'light';
     if (/^#[0-9a-fA-F]{6}$/.test(message.accent || '')) root.style.setProperty('--accent', message.accent);
+    refreshMermaid();
   }
 
   function handle(message) {
@@ -698,6 +864,7 @@
       case 'fields': applyFields(message.fields); break;
       case 'theme': applyTheme(message); break;
       case 'tokens': applyTokenReply(message); break;
+      case 'drawing': applyDrawing(message); break;
       default: break;
     }
   }

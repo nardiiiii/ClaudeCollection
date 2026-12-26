@@ -17,6 +17,8 @@ final class Engine {
     private(set) var limits: LimitStore!
     private var git: GitBridge!
     private var bridges: [String: ChatBridge] = [:]
+    /// Kept apart from the open chats: a closed one still waits for its terminal to end.
+    private let terminals = RemoteTerminals()
     private var isInForeground = true
     private var acceptsOutdated = false
     private var displayedChat: String?
@@ -34,10 +36,11 @@ final class Engine {
         self.send = send
         self.defaults = defaults
         let emit: (String, JSONObject) -> Void = { send(["event": $0, "params": $1]) }
-        chats = ChatManager(defaults: defaults, cache: cache, locate: locate, makeBackend: makeBackend ?? { id, path, installation, extra in
+        chats = ChatManager(defaults: defaults, cache: cache, locate: locate, makeBackend: makeBackend ?? { [terminals] id, path, installation, extra in
             var backend = ChatBackend.live(id: id, path: path, installation: installation, extra: extra)
             backend.openTerminal = { start, mode, model, onChange, onExit in
                 let terminal = RemoteTerminal(chat: id, emit: emit, onChange: onChange, onExit: onExit)
+                terminals.all[id] = terminal
                 emit("chat.terminal", [
                     "chat": id, "program": installation.binary, "directory": path, "environment": installation.environment,
                     "arguments": ClaudeProtocol.interactiveArguments(start, mode: mode, model: model, extra: extra),
@@ -283,6 +286,10 @@ final class Engine {
     }
 
     private func answerChat(_ method: String, _ p: Params) async throws -> JSONObject {
+        if method == "chat.terminalEnded" {
+            terminals.all.removeValue(forKey: try p.string("chat"))?.ended()
+            return [:]
+        }
         let c = try chat(p)
         switch method {
         case "chat.snapshot": return bridge(c).snapshot()
@@ -296,7 +303,11 @@ final class Engine {
         case "chat.prepare": c.prepare()
         case "chat.send":
             guard c.canSend else { throw EngineError(code: "busy", message: "Claude sta ancora rispondendo.") }
-            c.send(MessageAttachments.compose(text: try p.string("text"), files: (p.values["files"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }))
+            let text = try p.string("text")
+            if let command = SlashSearch.exactMatch(c.commands ?? [], in: text), command.isTerminalOnly {
+                throw EngineError(code: "terminalOnly", message: "Nel terminale incorporato prosegue questa stessa conversazione: lì potrai scrivere /\(command.name).")
+            }
+            c.send(MessageAttachments.compose(text: text, files: (p.values["files"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }))
         case "chat.interrupt": c.interrupt()
         case "chat.answer": try answerRequest(c, p)
         case "chat.setMode": c.setMode(PermissionMode(rawValue: try p.string("mode")))
@@ -323,7 +334,6 @@ final class Engine {
             c.switchToTerminal()
         case "chat.closeTerminal": c.switchToChat()
         case "chat.terminalTitle": (c.terminal as? RemoteTerminal)?.titleChanged(try p.string("title"))
-        case "chat.terminalEnded": (c.terminal as? RemoteTerminal)?.ended()
         default: throw EngineError(code: "unknownMethod", message: "Richiesta sconosciuta: \(method)")
         }
         return [:]
@@ -447,6 +457,11 @@ struct Params {
     func optional(_ name: String) -> String? { (values[name] as? String).flatMap { $0.isEmpty && name != "extraFlags" ? nil : $0 } }
     func int(_ name: String) -> Int? { (values[name] as? NSNumber)?.intValue }
     func bool(_ name: String) -> Bool? { values[name] as? Bool }
+}
+
+@MainActor
+final class RemoteTerminals {
+    var all: [String: RemoteTerminal] = [:]
 }
 
 /// Claude Code's own interface, shown by the terminal of the Windows app.

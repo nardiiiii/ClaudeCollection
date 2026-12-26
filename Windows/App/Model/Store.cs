@@ -63,6 +63,8 @@ sealed class Store
     public event Action? ChatListChanged;
     /// An event of a chat, already applied to its `ChatState`.
     public event Action<ChatState, string, JsonObject>? ChatEvent;
+    /// Claude Code's own interface has to start or stop for a chat.
+    public event Action<string, JsonObject>? TerminalEvent;
     public event Action? OpenChatsChanged;
     public event Action? LimitsChanged;
     public event Action<string>? Failed;
@@ -296,6 +298,7 @@ sealed class Store
                 OpenChatsChanged?.Invoke();
                 _ = Quietly(RefreshRows);
                 break;
+            case "chat.terminal" or "chat.terminalStop": TerminalEvent?.Invoke(name, p); break;
             case "chat.attention":
                 if (p.Text("kind") != "needsAnswer" && Same(p.Text("path"), Selected)) ChatListChanged?.Invoke();
                 break;

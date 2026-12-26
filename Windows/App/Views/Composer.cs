@@ -24,6 +24,7 @@ sealed partial class Composer : Grid
         AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 220, PlaceholderText = "Scrivi a Claude. / per i comandi, Maiusc+Invio per andare a capo",
     };
     readonly Button send, stop;
+    readonly Action switchSurface;
     readonly StackPanel attachments = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     readonly ListView commands = new() { MaxHeight = 260, SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, Visibility = Visibility.Collapsed };
     List<JsonObject> found = [];
@@ -34,8 +35,10 @@ sealed partial class Composer : Grid
     int? recalled;
     string beforeRecall = "";
 
-    public Composer(MainWindow window)
+    /// `switchSurface` moves the chat to the terminal.
+    public Composer(MainWindow window, Action switchSurface)
     {
+        this.switchSurface = switchSurface;
         this.window = window;
         store = window.Store;
         RowSpacing = 6;
@@ -171,8 +174,14 @@ sealed partial class Composer : Grid
                 to.Attachments.Clear();
                 if (chat == to) Show(to);
             }
+            catch (EngineException e) when (e.Code == "terminalOnly") { await OfferTerminal(e.Message); }
             finally { isSending = false; Update(); }
         });
+    }
+
+    async Task OfferTerminal(string message)
+    {
+        if (await window.Dialogs.Confirm("Questo comando funziona solo nel terminale", message, "Apri il terminale incorporato")) switchSurface();
     }
 
     void Interrupt()
@@ -190,7 +199,7 @@ sealed partial class Composer : Grid
         {
             var result = await store.Ask(shown.Id, "composer.search", new() { ["text"] = text.Text, ["cursor"] = text.SelectionStart });
             if (mine != search) return;
-            found = result.Flag("open") ? result.List("commands").Where(c => !c.Flag("isTerminalOnly")).ToList() : [];
+            found = result.Flag("open") ? result.List("commands").ToList() : [];
             if (found.Count == 0) { CloseCommands(); return; }
             commands.Items.Clear();
             foreach (var command in found)
@@ -198,7 +207,7 @@ sealed partial class Composer : Grid
                 var line = Ui.Columns(Ui.Fit, Ui.Rest);
                 line.ColumnSpacing = 12;
                 line.Children.Add(Ui.Text($"/{command.Text("name")} {command.Text("argumentHint")}".Trim(), 13, bold: true));
-                line.Children.Add(Ui.Text(command.Text("description").ReplaceLineEndings(" "), 12, secondary: true).At(0, 1));
+                line.Children.Add(Ui.Text((command.Flag("isTerminalOnly") ? "Solo nel terminale. " : "") + command.Text("description").ReplaceLineEndings(" "), 12, secondary: true).At(0, 1));
                 commands.Items.Add(line);
             }
             commands.SelectedIndex = 0;

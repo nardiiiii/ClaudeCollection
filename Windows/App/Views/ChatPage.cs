@@ -18,6 +18,9 @@ sealed partial class ChatPage : Grid
     readonly ConversationView conversation;
     readonly RequestPanel request;
     readonly Composer composer;
+    readonly TerminalView terminal;
+    readonly StackPanel bottom;
+    readonly Button surface;
     ChatState? chat;
 
     public ChatPage(MainWindow window)
@@ -26,28 +29,53 @@ sealed partial class ChatPage : Grid
         store = window.Store;
         foreach (var height in new[] { Ui.Fit, Ui.Rest, Ui.Fit }) RowDefinitions.Add(new RowDefinition { Height = height });
 
-        var header = Ui.Columns(Ui.Fit, Ui.Rest, Ui.Fit, Ui.Fit);
+        var header = Ui.Columns(Ui.Fit, Ui.Rest, Ui.Fit, Ui.Fit, Ui.Fit);
         header.Padding = new Thickness(8, 4, 12, 4);
         header.ColumnSpacing = 6;
         header.Children.Add(Ui.IconButton(Icons.Back, "Torna all'elenco delle chat", () => Run(store.Leave)));
         header.Children.Add(title.At(0, 1));
         header.Children.Add(context.At(0, 2));
-        header.Children.Add(Ui.IconButton(Icons.Close, "Chiudi la chat", () => Run(Close), 11).At(0, 3));
+        header.Children.Add(Ui.IconButton(Icons.Close, "Chiudi la chat", () => Run(Close), 11).At(0, 4));
+        surface = Ui.IconButton(Icons.Terminal, ToTerminal, () => Run(SwitchSurface)).At(0, 3);
+        header.Children.Add(surface);
         Children.Add(header);
 
         conversation = new ConversationView(window);
+        terminal = new TerminalView(window);
 
         request = new RequestPanel(window);
-        composer = new Composer(window);
+        composer = new Composer(window, () => Run(SwitchSurface));
         mode.Flyout = Menu(FillModes);
         model.Flyout = Menu(FillModels);
-        var bottom = Ui.Column(8, tasks, request, composer, Ui.Row(6, mode, model));
+        bottom = Ui.Column(8, tasks, request, composer, Ui.Row(6, mode, model));
         bottom.MaxWidth = 860;
         bottom.Margin = new Thickness(20, 4, 20, 14);
         Children.Add(bottom.At(2));
         // Last: programs that read the window, such as Narrator, may stop at a web page.
         Children.Add(conversation.At(1));
+        SetRowSpan(terminal, 2);
+        Children.Add(terminal.At(1));
         store.ChatEvent += (from, _, _) => { if (from.Id == chat?.Id) Update(); };
+    }
+
+    const string ToTerminal = "Passa al terminale incorporato", ToChat = "Torna alla chat";
+
+    static bool IsInTerminal(ChatState chat) => chat.Fields.Text("surface") == "terminal";
+
+    /// The same conversation goes on in Claude Code's own interface, or comes back.
+    async Task SwitchSurface(ChatState shown)
+    {
+        if (IsInTerminal(shown))
+        {
+            if (shown.Fields.Flag("isBusy") && !await window.Dialogs.Confirm("Tornare alla chat?", "Il lavoro in corso verrà interrotto; la conversazione resta salvata.", "Interrompi e torna")) return;
+            await store.Ask(shown.Id, "chat.closeTerminal");
+            return;
+        }
+        try { await store.Ask(shown.Id, "chat.openTerminal"); }
+        catch (EngineException e) when (e.Code == "busy")
+        {
+            if (await window.Dialogs.Confirm("Passare al terminale?", e.Message, "Interrompi e passa")) await store.Ask(shown.Id, "chat.openTerminal", new() { ["confirmed"] = true });
+        }
     }
 
     void Run(Func<ChatState, Task> action)
@@ -62,10 +90,16 @@ sealed partial class ChatPage : Grid
         composer.Show(shown);
         conversation.Show(shown);
         Update();
-        if (shown != null) composer.FocusText();
+        if (shown != null && !IsInTerminal(shown)) composer.FocusText();
     }
 
-    public void CloseWebPage() => conversation.CloseWebPage();
+    public Task CloseTerminals() => terminal.CloseAll();
+
+    public void CloseWebPages()
+    {
+        terminal.CloseWebPage();
+        conversation.CloseWebPage();
+    }
 
     async Task Close(ChatState shown)
     {
@@ -78,8 +112,19 @@ sealed partial class ChatPage : Grid
 
     void Update()
     {
-        if (chat is not { } shown) { request.Show("", null); return; }
+        if (chat is not { } shown) { request.Show("", null); terminal.Show(null); return; }
         var f = shown.Fields;
+        var isInTerminal = IsInTerminal(shown);
+        var hasReturned = !isInTerminal && terminal.Visibility == Visibility.Visible;
+        terminal.Visibility = isInTerminal ? Visibility.Visible : Visibility.Collapsed;
+        conversation.Visibility = bottom.Visibility = isInTerminal ? Visibility.Collapsed : Visibility.Visible;
+        terminal.Show(isInTerminal ? shown.Id : null);
+        if (hasReturned) composer.FocusText();
+        surface.IsEnabled = f.Text("state") != "switching";
+        var name = isInTerminal ? ToChat : ToTerminal;
+        if (surface.Content is FontIcon icon) icon.Glyph = isInTerminal ? Icons.Chat : Icons.Terminal;
+        ToolTipService.SetToolTip(surface, name);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(surface, name);
         title.Text = shown.Title == "" ? "Nuova chat" : shown.Title;
         if (f["context"] is JsonObject used)
         {
@@ -91,7 +136,7 @@ sealed partial class ChatPage : Grid
         var current = f["mode"] as JsonObject ?? [];
         mode.Content = current.Text("label");
         if (current.Flag("skipsEveryRequest")) mode.Foreground = Ui.Red(); else mode.ClearValue(Control.ForegroundProperty);
-        model.Content = (f["model"] as JsonObject ?? []).Text("name") is { Length: > 0 } name ? name : "Modello";
+        model.Content = (f["model"] as JsonObject ?? []).Text("name") is { Length: > 0 } inUse ? inUse : "Modello";
         model.IsEnabled = f.List("models").Any();
         UpdateTasks(shown, f);
         composer.Update();

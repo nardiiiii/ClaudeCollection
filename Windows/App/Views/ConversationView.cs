@@ -12,7 +12,7 @@ namespace ClaudeCollection.Views;
 /// it can only ask for the few things listed in `Received`.
 sealed partial class ConversationView : Grid
 {
-    const string Origin = "https://app.local/", Page = Origin + "conversation.html", Files = "https://files.local/";
+    const string Files = "https://files.local/";
     static readonly Dictionary<string, string> imageTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         [".png"] = "image/png", [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".gif"] = "image/gif", [".webp"] = "image/webp", [".bmp"] = "image/bmp",
@@ -24,69 +24,39 @@ sealed partial class ConversationView : Grid
     readonly UISettings system = new();
     /// Pictures named by the conversation: the page gets no other file.
     readonly HashSet<string> pictures = new(StringComparer.OrdinalIgnoreCase);
-    CoreWebView2Environment? environment;
+    readonly DiagramRenderer diagrams;
     ChatState? chat;
-    bool isReady;
+    bool isReady, hasStarted;
 
     public ConversationView(MainWindow window)
     {
         this.window = window;
         store = window.Store;
+        diagrams = new DiagramRenderer(window);
         Children.Add(web);
         store.ChatEvent += Forward;
         ActualThemeChanged += (_, _) => SendTheme();
-        Loaded += (_, _) => { if (environment == null) window.Dialogs.Run(Prepare); };
+        Loaded += (_, _) => { if (!hasStarted) window.Dialogs.Run(Prepare); };
     }
 
     async Task Prepare()
     {
-        var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeCollection", "WebView2");
-        environment = await CoreWebView2Environment.CreateWithOptionsAsync("", data, new CoreWebView2EnvironmentOptions());
-        await web.EnsureCoreWebView2Async(environment);
-        var core = web.CoreWebView2;
-        core.Settings.AreDevToolsEnabled = false;
-        core.Settings.AreHostObjectsAllowed = false;
-        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
-        core.Settings.AreDefaultScriptDialogsEnabled = false;
-        core.Settings.IsStatusBarEnabled = false;
-        core.Settings.IsPasswordAutosaveEnabled = false;
-        core.Settings.IsGeneralAutofillEnabled = false;
-        core.SetVirtualHostNameToFolderMapping("app.local", Path.Combine(AppContext.BaseDirectory, "Web"), CoreWebView2HostResourceAccessKind.Deny);
-        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-        core.WebResourceRequested += Serve;
-        core.NavigationStarting += (_, e) => e.Cancel = e.Uri != Page; // links in the messages must not replace the page
-        core.FrameNavigationStarting += (_, e) => e.Cancel = true;
-        core.NewWindowRequested += (_, e) => e.Handled = true;
-        core.DownloadStarting += (_, e) => e.Cancel = true;
-        core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-        core.WebMessageReceived += (_, e) => { if (e.Source == Page) Received(e.WebMessageAsJson); };
-        core.ProcessFailed += (_, e) =>
-        {
-            Log.Write("Pagina della conversazione: " + e.ProcessFailedKind);
-            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) { isReady = false; core.Reload(); }
-        };
-        core.Navigate(Page);
+        hasStarted = true;
+        await web.EnsureCoreWebView2Async(await WebPages.Environment());
+        WebPages.Open(web.CoreWebView2, "app.local", "conversation.html", Received, () => isReady = false, Picture);
     }
 
-    /// Everything that is not the page itself or a picture of the conversation is refused.
-    void Serve(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs e)
+    /// Only the pictures of the conversation.
+    CoreWebView2WebResourceResponse? Picture(string address)
     {
-        if (e.Request.Uri.StartsWith(Origin, StringComparison.Ordinal)) return;
-        if (e.Request.Uri.StartsWith(Files, StringComparison.Ordinal))
+        if (!address.StartsWith(Files, StringComparison.Ordinal)) return null;
+        var path = Uri.UnescapeDataString(address[Files.Length..]);
+        if (!pictures.Contains(path) || !imageTypes.TryGetValue(Path.GetExtension(path), out var type) || !File.Exists(path)) return null;
+        try
         {
-            var path = Uri.UnescapeDataString(e.Request.Uri[Files.Length..]);
-            if (pictures.Contains(path) && imageTypes.TryGetValue(Path.GetExtension(path), out var type) && File.Exists(path))
-            {
-                try
-                {
-                    e.Response = environment!.CreateWebResourceResponse(File.OpenRead(path).AsRandomAccessStream(), 200, "OK", $"Content-Type: {type}\nX-Content-Type-Options: nosniff");
-                    return;
-                }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
+            return web.CoreWebView2.Environment.CreateWebResourceResponse(File.OpenRead(path).AsRandomAccessStream(), 200, "OK", $"Content-Type: {type}\nX-Content-Type-Options: nosniff");
         }
-        e.Response = environment!.CreateWebResourceResponse(null, 403, "Forbidden", "");
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     public void Show(ChatState? shown)
@@ -100,6 +70,7 @@ sealed partial class ConversationView : Grid
     public void CloseWebPage()
     {
         isReady = false;
+        diagrams.Close();
         web.Close();
     }
 
@@ -134,21 +105,16 @@ sealed partial class ConversationView : Grid
 
     void Send(string type, params (string Name, JsonNode? Value)[] values)
     {
-        var message = new JsonObject { ["type"] = type };
-        foreach (var (name, value) in values) message[name] = value?.DeepClone();
-        web.CoreWebView2?.PostWebMessageAsJson(message.ToJsonString());
+        if (isReady) web.CoreWebView2?.Send(type, values);
     }
 
     void SendTheme()
     {
-        if (!isReady) return;
-        var accent = system.GetColorValue(ActualTheme == ElementTheme.Dark ? UIColorType.AccentLight2 : UIColorType.AccentDark1);
-        Send("theme", ("dark", ActualTheme == ElementTheme.Dark), ("accent", $"#{accent.R:x2}{accent.G:x2}{accent.B:x2}"));
+        Send("theme", ("dark", ActualTheme == ElementTheme.Dark), ("accent", Ui.Accent(system, ActualTheme)));
     }
 
-    void Received(string json)
+    void Received(JsonObject m)
     {
-        if (JsonNode.Parse(json) is not JsonObject m) return;
         if (m.Text("type") == "ready")
         {
             isReady = true;
@@ -166,6 +132,7 @@ sealed partial class ConversationView : Grid
             case "action": window.Dialogs.Run(() => Perform(shown, m.Text("action"))); break;
             case "background": window.Dialogs.Run(() => new BackgroundDetail(window, shown.Id, m.Text("id"), m.Text("kind") == "agent").Show()); break;
             case "tokens": Colour(m); break;
+            case "draw": Draw(m); break;
         }
     }
 
@@ -175,11 +142,17 @@ sealed partial class ConversationView : Grid
         {
             case "retry" or "reopen": await store.Ask(shown.Id, "chat.perform", new() { ["action"] = action }); break;
             case "login":
-                await window.LaunchInTerminal(shown.Path);
-                await window.Dialogs.Tell("Accedi nel terminale", "Si è aperto Claude Code: scrivi /login e completa l'accesso, poi torna qui e invia di nuovo il messaggio.");
+                await store.Ask(shown.Id, "chat.perform", new() { ["action"] = action });
+                await window.Dialogs.Tell("Accedi nel terminale", "Si è aperto Claude Code: scrivi /login e completa l'accesso, poi premi \"Torna alla chat\" e invia di nuovo il messaggio.");
                 break;
             case "openSettings": await window.ShowSettings(); break;
         }
+    }
+
+    async void Draw(JsonObject m)
+    {
+        var svg = await diagrams.Draw(m.Text("source"), m.Flag("dark"));
+        Send("drawing", ("key", m["key"]), ("svg", svg));
     }
 
     async void Colour(JsonObject m)

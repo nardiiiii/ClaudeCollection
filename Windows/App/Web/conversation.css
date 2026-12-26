@@ -253,6 +253,56 @@ a:hover { text-decoration: underline; }
 }
 .md hr { border: 0; border-top: 1px solid var(--line); }
 
+/* Formulas: alone in their paragraph they scroll sideways when wide */
+.math-block { margin: 0.6em 0; overflow-x: auto; overflow-y: hidden; }
+.math-block .katex-display { margin: 0; }
+
+/* Drawings of Mermaid and SVG code, with the code one click away */
+.drawing {
+  margin: 0.6em 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.drawing-view { display: flex; justify-content: center; min-width: 0; }
+.drawing-view > pre { width: 100%; margin: 0; }
+.drawing-img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 480px;
+  cursor: zoom-in;
+}
+.drawing-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 120px;
+  color: var(--muted);
+}
+.drawing-tools { display: flex; gap: 6px; margin-top: 6px; }
+.drawing-btn { padding: 1px 8px; font-size: 12.5px; }
+.drawing-note { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+
+/* Enlarged drawing: full page, scrolls, closes with Esc or a click outside */
+.zoom {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  box-sizing: border-box;
+  border: 0;
+  overflow: auto;
+  background: Canvas;
+  color: CanvasText;
+}
+.zoom img { display: block; }
+.zoom-close { position: fixed; top: 8px; right: 8px; background: var(--bubble); }
+
 .copy {
   margin-top: 4px;
   padding: 2px 8px;

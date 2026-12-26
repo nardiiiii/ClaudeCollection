@@ -25,6 +25,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <Content Include="Web\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The libraries for formulas and diagrams, shared with the Mac app. -->
+    <Content Include="..\..\Resources\web\**" Exclude="..\..\Resources\web\render.html" Link="Web\rich\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="ClaudeCollection.ico" Condition="Exists('ClaudeCollection.ico')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

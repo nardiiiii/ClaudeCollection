@@ -90,6 +90,25 @@ import Testing
         #expect(transport.sent.count == before + 1)
     }
 
+    /// Reopening it would otherwise wait forever for the old terminal.
+    @MainActor @Test func aChatClosedInTheTerminalEndsWithIt() async throws {
+        var asked: [String] = []
+        let claude = ClaudeInstallation(binary: existingProgram, environment: [:], version: nil)
+        let engine = Engine(send: { ($0["event"] as? String).map { asked.append($0) } }, defaults: temporaryDefaults(), cache: nil,
+                            limitsFile: temporaryFolder().appendingPathComponent("limits.json"), locate: { claude })
+        let folder = temporaryFolder().path
+        _ = try await engine.answer("folder.trust", Params(["path": folder]))
+        let id = try #require(try await engine.answer("chat.open", Params(["path": folder]))["chat"] as? String)
+        weak var chat = engine.chats.chat(id: id)
+        _ = try await engine.answer("chat.openTerminal", Params(["chat": id]))
+        try await waitUntil { chat?.surface == .embeddedTerminal }
+        _ = try await engine.answer("chat.close", Params(["chat": id]))
+        #expect(asked.contains("chat.terminalStop"))
+        #expect(chat?.terminal != nil)
+        _ = try await engine.answer("chat.terminalEnded", Params(["chat": id]))
+        #expect(chat?.terminal == nil)
+    }
+
     @MainActor @Test func listsProjectsWithTheContainersAbove() async throws {
         let engine = engine(FakeWorld()) { _ in }
         let root = temporaryFolder(), fm = FileManager.default

@@ -66,6 +66,13 @@ function Find($name, $type, $seconds = 20) {
   throw "Non trovato: $name ($type)"
 }
 function Press($name) { (Find $name Button).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Wait-Content($path, $text) {
+  for ($i = 0; $i -lt 75; $i++) {
+    if ((Get-Content $path -Raw -ErrorAction SilentlyContinue) -like "*$text*") { return }
+    Start-Sleep -Milliseconds 200
+  }
+  throw "$path non contiene: $text"
+}
 function Select-Tab($name) { (Find $name ListItem).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
 
 try {
@@ -86,7 +93,20 @@ try {
   # Il testo della pagina non è sempre leggibile da qui: si controlla il file, e la pagina nella schermata.
   for ($i = 0; $i -lt 50 -and -not (Test-Path "$demo\prova.txt"); $i++) { Start-Sleep -Milliseconds 200 }
   if (-not (Test-Path "$demo\prova.txt")) { throw 'Il file approvato non esiste' }
+  Start-Sleep 4 # il primo diagramma avvia una pagina a parte
   Screenshot '4-risposta'
+
+  Press 'Passa al terminale incorporato'
+  Wait-Content "$demo\terminale.txt" 'avviato'
+  Find 'Torna alla chat' Button | Out-Null
+  Start-Sleep 1
+  (New-Object -ComObject WScript.Shell).AppActivate($app.Id) | Out-Null
+  [System.Windows.Forms.SendKeys]::SendWait('ciao dal terminale{ENTER}')
+  Wait-Content "$demo\terminale.txt" 'ricevuto: ciao dal terminale'
+  Screenshot '4b-terminale'
+  Press 'Torna alla chat'
+  Find 'Passa al terminale incorporato' Button | Out-Null
+  if (Get-CimInstance Win32_Process -Filter "Name = 'claude.exe'" | Where-Object CommandLine -NotMatch ' -p( |$)') { throw 'Il terminale chiuso ha lasciato il suo processo' }
 
   Select-Tab 'File'
   Find 'prova.txt' Text | Out-Null
@@ -100,12 +120,18 @@ try {
   Find 'File cambiati (1)' Text | Out-Null
   Screenshot '7-commit'
 
+  # Si esce con il terminale ancora aperto
+  Set-Content "$demo\terminale.txt" ''
+  Select-Tab 'Chat'
+  Press 'Passa al terminale incorporato'
+  Wait-Content "$demo\terminale.txt" 'avviato'
   $app.CloseMainWindow() | Out-Null
   if (-not $app.WaitForExit(15000)) { throw "L'app non si chiude" }
   if ($app.ExitCode -ne 0) { throw "L'app si chiude con un errore: $($app.ExitCode)" }
   Start-Sleep 2
   $left = Get-Process claude, collection-engine -ErrorAction SilentlyContinue
   if ($left) { throw "Processi rimasti: $($left.Name -join ', ')" }
+  if (Select-String 'Diagramma non disegnato|^.*Pagina .*\.html: ' "$env:APPDATA\ClaudeCollection\errori.log" -ErrorAction SilentlyContinue) { throw 'Una pagina ha avuto un errore: vedi il registro' }
   Write-Output 'Prova riuscita'
 } catch {
   Screenshot 'errore'

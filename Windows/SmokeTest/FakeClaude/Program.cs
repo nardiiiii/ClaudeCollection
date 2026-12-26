@@ -1,5 +1,6 @@
 // Stands in for Claude Code in the automatic check of the window: no account, no subscription.
 // It answers any message with some text, then asks to write a file and does it only if allowed.
+// Without -p it is the interface in the terminal: it writes down the line it receives.
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -9,6 +10,32 @@ if (args.Contains("--version")) { Console.WriteLine("2.1.358 (Claude Code)"); re
 var file = Path.Combine(Directory.GetCurrentDirectory(), "prova.txt");
 void Send(string json) { Console.Out.Write(JsonNode.Parse(json)!.ToJsonString() + "\n"); Console.Out.Flush(); }
 string Quote(string text) => JsonValue.Create(text)!.ToJsonString();
+
+if (!args.Contains("-p"))
+{
+    var heard = Path.Combine(Directory.GetCurrentDirectory(), "terminale.txt");
+    Console.Write("\x1b]0;✳ Claude finto\x07\x1b[1;36mClaude finto nel terminale\x1b[0m: perché così è, sì ✓\r\n> ");
+    File.WriteAllText(heard, "avviato");
+    while (Console.ReadLine() is { } typed) File.WriteAllText(heard, "ricevuto: " + typed);
+    return;
+}
+
+const string Done = """
+    Fatto: il file è pronto. In linea $e^{i\pi} + 1 = 0$, e a sé:
+
+    $$\int_0^1 x^2 \, dx = \frac{1}{3}$$
+
+    ```mermaid
+    flowchart LR
+      A[Progetto] --> B{Consenso?}
+      B -->|sì| C[File scritto]
+      B -->|no| D[Niente]
+    ```
+
+    ```svg
+    <svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" rx="8" fill="#2e7d32"/></svg>
+    ```
+    """;
 
 while (Console.In.ReadLine() is { } line)
 {
@@ -35,7 +62,7 @@ while (Console.In.ReadLine() is { } line)
             var isAllowed = (string?)answer["behavior"] == "allow";
             if (isAllowed) File.WriteAllText(file, "prima riga\nseconda riga\n");
             Send($$$$"""{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"{{{{(isAllowed ? "File created" : "Refused")}}}}","is_error":{{{{(isAllowed ? "false" : "true")}}}}}]}}""");
-            Send($$$$"""{"type":"assistant","message":{"id":"m3","role":"assistant","content":[{"type":"text","text":"{{{{(isAllowed ? "Fatto: il file è pronto." : "Va bene, non lo creo.")}}}}"}]}}""");
+            Send($$$$"""{"type":"assistant","message":{"id":"m3","role":"assistant","content":[{"type":"text","text":{{{{Quote(isAllowed ? Done : "Va bene, non lo creo.")}}}}}]}}""");
             Send("""{"type":"result","subtype":"success","is_error":false}""");
             break;
     }

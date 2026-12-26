@@ -43,7 +43,7 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 | `chat.setMode`, `chat.setModel` | modalità di consenso e modello |
 | `chat.perform` | `action` di un avviso: `retry`, `reopen`, `login` |
 | `chat.loadOlder`, `chat.agent`, `chat.shellOutput`, `chat.stopTask` | messaggi precedenti, agenti, comandi in background |
-| `chat.openTerminal`, `chat.closeTerminal`, `chat.terminalTitle`, `chat.terminalEnded` | terminale incorporato; il comando da avviare arriva con l'evento `chat.terminal` |
+| `chat.openTerminal`, `chat.closeTerminal`, `chat.terminalTitle`, `chat.terminalEnded` | terminale incorporato; il comando da avviare arriva con l'evento `chat.terminal`. `chat.terminalEnded` è dovuta a ogni `chat.terminalStop`, anche per una chat già chiusa o un terminale mai partito |
 | `composer.search` | `chat`, `text`, `cursor` → elenco "/" filtrato |
 | `code.tokens` | `language` o `path`, `text` → parti da colorare |
 | `limits.read`, `limits.state` | nuova lettura; letture e previsione |
@@ -99,6 +99,7 @@ Regole:
 | `staleRequest` | consenso già risolto o annullato: non viene eseguito nulla |
 | `nameTaken`, `invalidName`, `fileInUse`, `trashUnavailable` | operazioni sui file |
 | `busy` | l'azione interromperebbe un lavoro: serve la conferma dell'utente |
+| `terminalOnly` | il comando "/" funziona solo nel terminale incorporato |
 
 ## Garanzie di sicurezza
 

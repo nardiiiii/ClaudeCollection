@@ -157,10 +157,10 @@ description: "Task list per ClaudeCollection per Windows"
 
 **Independent Test**: scenario 4 di quickstart.md, con Mac e PC affiancati
 
-- [ ] T069 [US4] Creare `Windows/App/Terminal/EmbeddedTerminal.cs` e `Windows/App/Web/terminal.html`: ConPTY e xterm.js, passaggio dalla chat e ritorno tramite `chat.terminalCommand` e `chat.terminalEnded`, senza scrivere l'ambiente su disco
+- [X] T069 [US4] Creare `Windows/App/Terminal/PseudoConsole.cs`, `Windows/App/Views/TerminalView.cs` e `Windows/App/Web/terminal.html`: ConPTY e xterm.js, passaggio dalla chat e ritorno tramite `chat.terminal` e `chat.terminalEnded`, senza scrivere l'ambiente su disco
 - [ ] T070 [P] [US4] Creare `Windows/App/Views/LimitsPanel.xaml`: limiti, previsione, grafico settimanale e un riquadro per account secondo la sezione "Limiti" di data-model.md; contesto in `Windows/App/Views/ChatPage.xaml`
 - [ ] T071 [P] [US4] Creare `Windows/App/Views/TaskStrip.xaml`: agenti e comandi in background, dettagli dal vivo e interruzione. **Ci sono la striscia e i dettagli di base (`ChatPage.cs`, `BackgroundDetail.cs`); mancano i dettagli completi degli agenti**
-- [ ] T072 [US4] Creare `Windows/App/Web/rich.js`: formule e Mermaid da `Resources/web/`, SVG, immagini, fonti, elenchi di attività, ragionamento; immagini remote dopo un clic
+- [ ] T072 [US4] Creare `Windows/App/Web/rich.js`: formule e Mermaid da `Resources/web/`, SVG, immagini, fonti, elenchi di attività, ragionamento; immagini remote dopo un clic. Fatti: formule, Mermaid (`Windows/App/Views/DiagramRenderer.cs`, in una pagina a parte) e SVG; mancano le immagini remote
 - [ ] T073 [US4] Creare `Windows/App/Views/HtmlPreview.cs`: anteprima isolata, senza rete né file (R4)
 - [ ] T074 [US4] Aggiungere a `Windows/App/Views/Composer.xaml` elenco "/", richiamo con ↑ e ↓, allegati da selezione, trascinamento e appunti, screenshot compresi. **Fatto in `Composer.cs`; da provare trascinamento e appunti su un PC**
 - [ ] T075 [P] [US4] Creare `Windows/App/Views/OpenChatsPanel.xaml`: chat aperte con stato, e indicatori nella barra laterale
