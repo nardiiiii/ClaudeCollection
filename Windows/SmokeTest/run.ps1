@@ -35,13 +35,15 @@ function Screenshot($name) {
 function Find($name, $type, $seconds = 20) {
   $until = (Get-Date).AddSeconds($seconds)
   $mine = [System.Windows.Automation.PropertyCondition]::new($uia::ProcessIdProperty, $app.Id)
-  $both = [System.Windows.Automation.AndCondition]::new(
-    [System.Windows.Automation.PropertyCondition]::new($uia::NameProperty, $name),
-    [System.Windows.Automation.PropertyCondition]::new($uia::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type))
+  $wanted = [System.Windows.Automation.PropertyCondition]::new($uia::NameProperty, $name)
+  if ($type) {
+    $wanted = [System.Windows.Automation.AndCondition]::new($wanted,
+      [System.Windows.Automation.PropertyCondition]::new($uia::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type))
+  }
   while ((Get-Date) -lt $until) {
     if ($app.HasExited) { throw "L'app si è chiusa da sola, codice $($app.ExitCode)" }
     foreach ($window in $uia::RootElement.FindAll('Children', $mine)) {
-      $found = $window.FindFirst('Descendants', $both)
+      $found = $window.FindFirst('Descendants', $wanted)
       if ($found -and $found.Current.IsEnabled) { return $found }
     }
     Start-Sleep -Milliseconds 300
@@ -58,7 +60,7 @@ try {
   Find 'Mi fido' Button | Out-Null
   Screenshot '2-fiducia'
   Press 'Mi fido'
-  $box = Find 'Messaggio' Edit
+  $box = Find 'Messaggio'
   $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Crea un file di prova')
   Press 'Invia (Invio)'
   Find 'Approva' Button | Out-Null
@@ -77,6 +79,11 @@ try {
   Write-Output 'Prova riuscita'
 } catch {
   Screenshot 'errore'
+  $mine = [System.Windows.Automation.PropertyCondition]::new($uia::ProcessIdProperty, $app.Id)
+  foreach ($window in $uia::RootElement.FindAll('Children', $mine)) {
+    $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Select-Object -First 150 |
+      ForEach-Object { "controllo: $($_.Current.ControlType.ProgrammaticName) | $($_.Current.Name) | attivo $($_.Current.IsEnabled)" }
+  }
   throw
 } finally {
   if (-not $app.HasExited) { $app.Kill() }
