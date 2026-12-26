@@ -97,6 +97,12 @@ sealed partial class ConversationView : Grid
         Refresh();
     }
 
+    public void CloseWebPage()
+    {
+        isReady = false;
+        web.Close();
+    }
+
     void Refresh()
     {
         // The answer comes back as a "chat.snapshot" event, in order with the others.

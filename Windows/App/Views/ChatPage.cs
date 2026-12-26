@@ -65,6 +65,8 @@ sealed partial class ChatPage : Grid
         if (shown != null) composer.FocusText();
     }
 
+    public void CloseWebPage() => conversation.CloseWebPage();
+
     async Task Close(ChatState shown)
     {
         try { await store.CloseChat(shown, false); }

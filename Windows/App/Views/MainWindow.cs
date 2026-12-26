@@ -114,7 +114,9 @@ sealed partial class MainWindow : Window
         isQuitting = true;
         AppWindow.Hide();
         await Store.Engine.Close();
-        Application.Current.Exit();
+        // In this order: leaving with the web page still open counts as a crash for Windows. The app ends with its only window.
+        chat.CloseWebPage();
+        Close();
     }
 
     // Actions shared by the views

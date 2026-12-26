@@ -24,6 +24,7 @@ New-Item "$env:APPDATA\ClaudeCollection" -ItemType Directory -Force | Out-Null
 
 $uia = [System.Windows.Automation.AutomationElement]
 $app = Start-Process 'dist\windows\ClaudeCollection.exe' -PassThru
+$null = $app.Handle # altrimenti il codice di uscita va perso
 
 function Screenshot($name) {
   Start-Sleep -Milliseconds 1200
@@ -74,6 +75,7 @@ try {
 
   $app.CloseMainWindow() | Out-Null
   if (-not $app.WaitForExit(15000)) { throw "L'app non si chiude" }
+  if ($app.ExitCode -ne 0) { throw "L'app si chiude con un errore: $($app.ExitCode)" }
   Start-Sleep 2
   $left = Get-Process claude, collection-engine -ErrorAction SilentlyContinue
   if ($left) { throw "Processi rimasti: $($left.Name -join ', ')" }
