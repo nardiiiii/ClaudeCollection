@@ -48,6 +48,17 @@ int64_t cc_current_pid(void);
 char *cc_real_path(const char *path);
 // Windows only: 1 for symbolic links and junctions, 0 for everything else, files kept online included.
 int cc_is_link(const char *path);
+
+typedef struct {
+    int is_directory; // links and junctions included
+    int is_hidden;
+    int64_t size;
+    double modified;  // seconds since 1970
+} cc_file_facts;
+// Windows only. 0, or -1 if the file cannot be examined.
+int cc_get_file_facts(const char *path, cc_file_facts *facts);
+// Windows only: the names in a folder, each followed by NUL, then an empty one. Allocated with malloc; NULL on error.
+char *cc_list_folder(const char *path);
 // Windows only: the PATH saved in the settings of the system and of the user, as it is now. Allocated with malloc; NULL on error.
 char *cc_saved_path(void);
 #endif

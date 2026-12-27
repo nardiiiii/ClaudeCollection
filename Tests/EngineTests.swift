@@ -226,6 +226,27 @@ import Testing
         #expect(text == "guarda" && files.map { Paths.native($0) } == [#"C:\a b\c.txt"#])
         #expect(ExtraOptions.split(#"--add-dir C:\Dati\x"#) == ["--add-dir", #"C:\Dati\x"#])
     }
+
+    /// Foundation ends the whole program when it examines a file of this size.
+    @Test func filesBetweenTwoAndFourGigabytesAreListed() throws {
+        let root = temporaryFolder(), size: UInt64 = 3 << 30
+        defer { try? FileManager.default.removeItem(at: root) }
+        let project = root.appendingPathComponent("progetto"), big = root.appendingPathComponent("grande.bin")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        try Data().write(to: project.appendingPathComponent("README.md"))
+        try Data().write(to: big)
+        let handle = try FileHandle(forWritingTo: big)
+        try handle.truncate(atOffset: size)
+        try handle.close()
+        #expect(ProjectScanner.scan(roots: [root.path]).contains { $0.name == "progetto" })
+        #expect(FileNode.list(root, showHidden: false).first { $0.name == "grande.bin" }?.size == Int64(size))
+        #expect(FileNode.search("grande", in: root, showHidden: false).count == 1)
+    }
+
+    /// Foundation finds nothing in the root of a drive, which can be chosen like any other folder.
+    @Test func listsTheRootOfADrive() {
+        #expect(FileNode.list(URL(fileURLWithPath: "C:/"), showHidden: false).contains { $0.name.lowercased() == "windows" && $0.isDirectory })
+    }
     #endif
 
     /// A folder whose name only starts the same is not inside, and neither are the levels between.

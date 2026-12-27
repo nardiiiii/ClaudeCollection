@@ -3,6 +3,14 @@ import Foundation
 import CPlatform
 #endif
 
+struct FileFacts {
+    let isDirectory: Bool
+    let isPackage: Bool
+    let isHidden: Bool
+    let modified: Date?
+    let size: Int64?
+}
+
 /// The rules on paths that change from one system to another.
 enum Paths {
     #if os(Windows)
@@ -65,6 +73,51 @@ enum Paths {
         return cc_is_link(native(url)) != 0
         #else
         return (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+        #endif
+    }
+
+    /// What the lists need to know about a file; nil if it cannot be examined.
+    static func facts(_ url: URL) -> FileFacts? {
+        #if os(Windows)
+        // Not `resourceValues`: on Windows it ends the whole program at a file between 2 and 4 GB.
+        var facts = cc_file_facts()
+        guard cc_get_file_facts(native(url), &facts) == 0 else { return nil }
+        let isDirectory = facts.is_directory != 0
+        return FileFacts(isDirectory: isDirectory, isPackage: false, isHidden: facts.is_hidden != 0,
+                         modified: Date(timeIntervalSince1970: facts.modified), size: isDirectory ? nil : facts.size)
+        #else
+        guard let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isHiddenKey, .contentModificationDateKey, .fileSizeKey]) else { return nil }
+        return FileFacts(isDirectory: v.isDirectory == true, isPackage: v.isPackage == true, isHidden: v.isHidden == true,
+                         modified: v.contentModificationDate, size: v.fileSize.map(Int64.init))
+        #endif
+    }
+
+    /// What a folder holds, hidden files included. Unreadable folders count as empty.
+    static func children(of folder: URL) -> [URL] {
+        #if os(Windows)
+        // Foundation finds nothing in the root of a drive.
+        guard isDrive(folder) else { return (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] }
+        let path = native(folder)
+        guard let names = cc_list_folder(path) else { return [] }
+        defer { free(names) }
+        var found: [URL] = [], next = UnsafePointer(names)
+        while next.pointee != 0 {
+            found.append(URL(fileURLWithPath: join(path, String(cString: next))))
+            next += strlen(next) + 1
+        }
+        return found
+        #else
+        return (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey, .isHiddenKey])) ?? []
+        #endif
+    }
+
+    /// "C:\", which on Windows can be a root like any other folder.
+    static func isDrive(_ folder: URL) -> Bool {
+        #if os(Windows)
+        let path = native(folder)
+        return path.count == 3 && path.hasSuffix(":\\")
+        #else
+        return false
         #endif
     }
 

@@ -168,5 +168,7 @@ intptr_t cc_standard_output(void) { return 1; }
 int64_t cc_current_pid(void) { return getpid(); }
 char *cc_real_path(const char *path) { return realpath(path, NULL); }
 int cc_is_link(const char *path) { (void)path; return 0; }
+int cc_get_file_facts(const char *path, cc_file_facts *facts) { (void)path; (void)facts; return -1; }
+char *cc_list_folder(const char *path) { (void)path; return NULL; }
 char *cc_saved_path(void) { return NULL; }
 #endif

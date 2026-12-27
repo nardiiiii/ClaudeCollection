@@ -91,8 +91,8 @@ enum SessionScanner {
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
         guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys) else { return [] }
         return files.filter { $0.pathExtension == "jsonl" }.map { url in
-            let vals = try? url.resourceValues(forKeys: Set(keys))
-            return ChatFile(url: url, modified: vals?.contentModificationDate ?? .distantPast, sizeBytes: Int64(vals?.fileSize ?? 0))
+            let facts = Paths.facts(url)
+            return ChatFile(url: url, modified: facts?.modified ?? .distantPast, sizeBytes: facts?.size ?? 0)
         }
         .sorted { $0.modified > $1.modified }
     }
@@ -167,7 +167,7 @@ enum ProjectScanner {
         let isRoot = Paths.same(path, root)
         // A root nested in another one is listed only once, as a root.
         guard isRoot || !roots.contains(Paths.key(path)) else { return }
-        let content = entries(of: dir)
+        let content = Paths.children(of: dir)
         let name = dir.lastPathComponent
         let marked = isProject(content)
         let before = found.count
@@ -189,11 +189,6 @@ enum ProjectScanner {
         }
     }
 
-    /// Hidden files included, since some markers are hidden. Unreadable folders count as empty.
-    private static func entries(of dir: URL) -> [URL] {
-        (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey, .isHiddenKey])) ?? []
-    }
-
     #if canImport(Darwin)
     private static func isSkipped(_ url: URL) -> Bool { false }
     #else
@@ -205,8 +200,8 @@ enum ProjectScanner {
     private static func subfolders(in entries: [URL]) -> [URL] {
         entries.filter { url in
             guard url.lastPathComponent != "node_modules",
-                  let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isHiddenKey]) else { return false }
-            return v.isDirectory == true && v.isPackage != true && v.isHidden != true
+                  let facts = Paths.facts(url) else { return false }
+            return facts.isDirectory && !facts.isPackage && !facts.isHidden
                 && url.standardizedFileURL.path != homeLibrary && !isSkipped(url)
         }
     }

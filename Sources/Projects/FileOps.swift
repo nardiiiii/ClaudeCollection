@@ -18,11 +18,11 @@ final class FileNode: Identifiable, Hashable {
     init(url: URL, showHidden: Bool) {
         self.url = url
         self.showHidden = showHidden
-        let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .contentModificationDateKey, .fileSizeKey])
-        isPackage = v?.isPackage ?? false
-        isDirectory = (v?.isDirectory ?? false) && !isPackage
-        modified = v?.contentModificationDate
-        size = v?.fileSize.map(Int64.init)
+        let facts = Paths.facts(url)
+        isPackage = facts?.isPackage ?? false
+        isDirectory = (facts?.isDirectory ?? false) && !isPackage
+        modified = facts?.modified
+        size = facts?.size
     }
 
     /// nil for files (no disclosure triangle), array for folders.
@@ -36,7 +36,7 @@ final class FileNode: Identifiable, Hashable {
 
     static func list(_ dir: URL, showHidden: Bool) -> [FileNode] {
         let opts: FileManager.DirectoryEnumerationOptions = showHidden ? [] : [.skipsHiddenFiles]
-        let urls = (try? FileManager.default.contentsOfDirectory(
+        let urls = Paths.isDrive(dir) ? driveContent(dir, showHidden: showHidden) : (try? FileManager.default.contentsOfDirectory(
             at: dir, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey, .fileSizeKey], options: opts)) ?? []
         return urls
             .filter { $0.lastPathComponent != ".DS_Store" }
@@ -47,15 +47,29 @@ final class FileNode: Identifiable, Hashable {
             }
     }
 
+    private static func driveContent(_ drive: URL, showHidden: Bool) -> [URL] {
+        Paths.children(of: drive).filter { showHidden || (!$0.lastPathComponent.hasPrefix(".") && Paths.facts($0)?.isHidden == false) }
+    }
+
     /// Every file of a project with this text in its name, except in folders of generated or downloaded files. Stops at 500.
     static func search(_ text: String, in root: URL, showHidden: Bool) -> [FileNode] {
         let skip: Set<String> = ["node_modules", ".git", "build", "DerivedData", ".build", "Pods", ".venv", "__pycache__"]
         var found: [FileNode] = []
         let opts: FileManager.DirectoryEnumerationOptions = showHidden ? [.skipsPackageDescendants] : [.skipsHiddenFiles, .skipsPackageDescendants]
-        guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: opts) else { return [] }
-        while found.count < 500, let u = en.nextObject() as? URL {
-            if skip.contains(u.lastPathComponent) { en.skipDescendants(); continue }
+        func add(_ u: URL) {
             if u.lastPathComponent.localizedCaseInsensitiveContains(text) { found.append(FileNode(url: u, showHidden: showHidden)) }
+        }
+        func walk(_ folder: URL) {
+            guard let en = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: opts) else { return }
+            while found.count < 500, let u = en.nextObject() as? URL {
+                if skip.contains(u.lastPathComponent) { en.skipDescendants(); continue }
+                add(u)
+            }
+        }
+        guard Paths.isDrive(root) else { walk(root); return found }
+        for u in driveContent(root, showHidden: showHidden) where found.count < 500 && !skip.contains(u.lastPathComponent) {
+            add(u)
+            if Paths.facts(u)?.isDirectory == true, !Paths.isLink(u) { walk(u) }
         }
         return found
     }

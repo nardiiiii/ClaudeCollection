@@ -173,6 +173,63 @@ int cc_is_link(const char *path) {
         && (data.dwReserved0 == IO_REPARSE_TAG_SYMLINK || data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT);
 }
 
+// An absolute path with backslashes, plus `tail`. Past MAX_PATH Windows accepts it only with a prefix. The caller frees it.
+static wchar_t *long_path(const char *path, const char *tail) {
+    int unc = !strncmp(path, "\\\\", 2), prefixed = !strncmp(path, "\\\\?\\", 4);
+    const char *prefix = prefixed || strlen(path) + strlen(tail) < MAX_PATH ? "" : unc ? "\\\\?\\UNC\\" : "\\\\?\\";
+    if (*prefix && unc) path += 2;
+    char *full = malloc(strlen(prefix) + strlen(path) + strlen(tail) + 1);
+    if (!full) return NULL;
+    strcpy(full, prefix);
+    strcat(full, path);
+    strcat(full, tail);
+    wchar_t *w = wide(full, -1, NULL);
+    free(full);
+    return w;
+}
+
+char *cc_list_folder(const char *path) {
+    size_t length = strlen(path), used = 0, capacity = 4096;
+    wchar_t *w = long_path(path, length && path[length - 1] == '\\' ? "*" : "\\*");
+    if (!w) return NULL;
+    WIN32_FIND_DATAW data;
+    HANDLE h = FindFirstFileExW(w, FindExInfoBasic, &data, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+    free(w);
+    if (h == INVALID_HANDLE_VALUE) return NULL;
+    char *names = malloc(capacity);
+    while (names) {
+        if (wcscmp(data.cFileName, L".") && wcscmp(data.cFileName, L"..")) {
+            // A name is at most 260 units, each at most 3 bytes; one more byte ends the list.
+            if (capacity - used < MAX_PATH * 3 + 1) {
+                char *larger = realloc(names, capacity *= 2);
+                if (!larger) { free(names); names = NULL; break; }
+                names = larger;
+            }
+            used += (size_t)WideCharToMultiByte(CP_UTF8, 0, data.cFileName, -1, names + used, MAX_PATH * 3, NULL, NULL);
+        }
+        if (!FindNextFileW(h, &data)) break;
+    }
+    FindClose(h);
+    if (names) names[used] = 0;
+    return names;
+}
+
+int cc_get_file_facts(const char *path, cc_file_facts *facts) {
+    wchar_t *w = long_path(path, "");
+    if (!w) return -1;
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    BOOL ok = GetFileAttributesExW(w, GetFileExInfoStandard, &data);
+    free(w);
+    if (!ok) return -1;
+    facts->is_directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    facts->is_hidden = (data.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0;
+    facts->size = (int64_t)(((uint64_t)data.nFileSizeHigh << 32) | data.nFileSizeLow);
+    // From 1601, in units of 100 nanoseconds. Signed: some files carry a date before 1970.
+    int64_t written = (int64_t)(((uint64_t)data.ftLastWriteTime.dwHighDateTime << 32) | data.ftLastWriteTime.dwLowDateTime);
+    facts->modified = (double)(written - 116444736000000000LL) / 1e7;
+    return 0;
+}
+
 // Expands %NAMES%. NULL if missing.
 static wchar_t *registry_path(HKEY root, const wchar_t *key) {
     DWORD size = 0;
