@@ -1,10 +1,10 @@
 # ClaudeCollection
 
-App per macOS che raccoglie tutti i tuoi progetti di [Claude Code](https://claude.com/claude-code) in un'unica finestra.
+App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](https://claude.com/claude-code) in un'unica finestra.
 
 - Cerca i progetti in una o più cartelle che scegli, a qualsiasi livello di profondità ([cosa è un progetto](#cosa-è-un-progetto)), e li mostra ad albero o in un elenco unico
 - Permette di aprire chat anche sulle cartelle che contengono più progetti, per lavorare su tutti insieme
-- Apre con un clic una **nuova chat** con Claude dentro l'app, nel Terminale o in iTerm, a scelta nelle Impostazioni
+- Apre con un clic una **nuova chat** con Claude dentro l'app o nel terminale (Terminale o iTerm sul Mac, Terminale di Windows sul PC), a scelta nelle Impostazioni
 - Nelle chat dentro l'app mostra le azioni di Claude, chiede i consensi con pulsanti e può passare al **terminale incorporato** sulla stessa conversazione
 - Mostra sopra il campo di testo i **subagenti** al lavoro: con un clic si apre la conversazione di ognuno, che si aggiorna mentre lavora
 - Mostra lì anche i **comandi aperti in background**, come un server di sviluppo: con un clic si legge l'output dal vivo e si possono interrompere
@@ -16,17 +16,45 @@ App per macOS che raccoglie tutti i tuoi progetti di [Claude Code](https://claud
 - **Allega file** ai messaggi con la graffetta, trascinandoli o incollandoli, screenshot compresi, con anteprima per le immagini
 - Tiene al lavoro **più chat insieme**, con indicatori nell'elenco dei progetti, notifiche e un riquadro in basso nella barra laterale con tutte le chat aperte e il loro stato
 - Elenca le **chat precedenti** di ogni progetto e le riprende, anche se iniziate nel terminale
-- Vista **File** stile Finder: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino
+- Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino
 - Vista **Git** di sola lettura: grafo dei rami e dei commit, che parte dalle modifiche in corso, con i file e il diff di ogni passo
-- Preferiti, ricerca, icona nella barra dei menu e scorciatoie da tastiera
+- Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera
 
 ## Requisiti
 
+Su tutti i sistemi servono Claude Code 2.1.358 o successivo (il comando `claude` deve funzionare nel terminale) e, solo per la vista Git, Git 2.31 o successivo.
+
+**Mac**
+
 - Mac con chip Apple (M1 o successivo)
 - macOS 26 (Tahoe) o successivo
-- Xcode o i Command Line Tools (`xcode-select --install`) per compilare
-- Claude Code 2.1.358 o successivo (il comando `claude` deve funzionare nel Terminale)
-- Git 2.31 o successivo, solo per la vista Git
+- Xcode o i Command Line Tools (`xcode-select --install`) solo per compilare
+
+**Windows**
+
+- PC a 64 bit (x64) con Windows 11
+- Claude Code installato in Windows: quello dentro WSL non è ancora supportato
+
+## Installare
+
+Dalla [pagina delle release](https://github.com/nardiiiii/ClaudeCollection/releases/latest) scarica:
+
+- **Mac**: `ClaudeCollection-<versione>-arm64.dmg`. Aprilo e trascina l'app in Applicazioni.
+- **Windows**: `ClaudeCollection-<versione>-win-Setup.exe`. Aprilo: installa l'app per il tuo utente, senza permessi di amministratore, e la aggiunge al menu Start.
+
+L'app per Windows non è firmata, quindi alla prima apertura può comparire l'avviso "PC protetto da Windows". Se il file viene dalla pagina qui sopra, scegli **Ulteriori informazioni → Esegui comunque**.
+
+Una release può contenere solo la versione per Mac: in quel caso l'ultima per Windows è in una release precedente.
+
+### Differenze su Windows
+
+Le funzioni sono le stesse, con l'aspetto e le abitudini di ciascun sistema. Su Windows:
+
+- chiudendo la finestra l'app resta attiva vicino all'orologio, così le chat continuano; si cambia nelle Impostazioni
+- le Impostazioni si aprono dalla barra laterale, perché non c'è la barra dei menu
+- le immagini su internet nelle risposte si caricano dopo una conferma che mostra l'indirizzo completo
+- i file nominati nelle chat e nella vista Git si mostrano in Esplora file, senza aprirli
+- i progetti e le chat dentro WSL non compaiono
 
 ## Compilare ed eseguire
 
@@ -41,6 +69,8 @@ swift test                                                        # test automat
 CLAUDE_LIVE_TESTS=1 swift test --filter LiveClaudeTests           # prove con il vero Claude: consumano l'abbonamento
 ```
 
+L'app per Windows si compila su un PC con Swift 6.4 e .NET 10: `scripts/build-windows.ps1` la compila, `scripts/pack-windows.ps1` crea l'installazione. Il workflow [Windows](.github/workflows/windows.yml) fa entrambe le cose e prova l'app con un finto Claude.
+
 Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (licenza MIT), usata per il terminale incorporato e scaricata alla prima compilazione. Formule e diagrammi usano [KaTeX](https://katex.org) 0.19.2 e [Mermaid](https://mermaid.js.org) 13.0.0 (licenza MIT), già inclusi in `Resources/web/`.
 
 ## Struttura
@@ -54,13 +84,17 @@ Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è 
 | `Sources/Git/` | vista Git: lettura del repository, modifiche, cronologia e grafo |
 | `Sources/Updates.swift` | controllo e installazione degli aggiornamenti |
 | `Resources/web/` | pagina e librerie che disegnano formule e diagrammi, copiate nell'app dagli script |
+| `Sources/Engine/` | la stessa logica senza interfaccia, usata dall'app per Windows |
+| `Windows/App/` | interfaccia per Windows (C# e WinUI 3) |
+| `Windows/SmokeTest/` | prove automatiche della finestra e dell'installazione su Windows |
 | `Tests/` | test automatici, con messaggi di Claude Code registrati in `Tests/Fixtures/` |
 | `Info.plist` | metadati dell'app |
 | `scripts/make_icon.swift` | genera le immagini di `AppIcon.icns` |
 | `scripts/dev.sh` | build di sviluppo con riavvio automatico (copia separata in `.dev/`) |
 | `scripts/build.sh` / `scripts/make_dmg.sh` | script di build e pacchetto |
 | `scripts/update-mac.sh` | incluso nell'app: la sostituisce con la nuova versione e la riapre |
-| `.github/workflows/release.yml` | compila l'app e pubblica le release |
+| `scripts/build-windows.ps1` / `scripts/pack-windows.ps1` | build e installazione per Windows |
+| `.github/workflows/` | compilano e provano le due app e pubblicano le release |
 
 ### Cosa è un progetto
 
@@ -81,11 +115,11 @@ Di ogni file legge solo l'inizio e la fine, per ricavare titolo e ultimo messagg
 
 ## Aggiornamenti
 
-All'avvio e poi ogni 15 minuti l'app cerca una nuova versione tra le release di GitHub. Se c'è, mostra un avviso: con un clic la scarica, si chiude, si sostituisce e si riapre da sola. Per controllare subito: menu **ClaudeCollection → Cerca aggiornamenti…**, oppure Impostazioni; in questo caso l'app dice anche se il controllo non riesce e perché. Il controllo funziona solo se il repository è pubblico.
+All'avvio e poi ogni 15 minuti l'app cerca una nuova versione tra le release di GitHub. Se c'è, mostra un avviso: con un clic la scarica, si chiude, si sostituisce e si riapre da sola. Per controllare subito: menu **ClaudeCollection → Cerca aggiornamenti…** sul Mac, oppure Impostazioni; in questo caso l'app dice anche se il controllo non riesce e perché. Il controllo funziona solo se il repository è pubblico.
 
 ## Pubblicare una versione
 
-Il workflow [Build e release](.github/workflows/release.yml) compila il DMG a ogni pull request e a ogni push su `main`. Dopo ogni push riuscito su `main` pubblica una release con tag `v<versione>-build.<numero>`. La build si può avviare anche a mano dalla scheda Actions, senza pubblicare.
+Il workflow [Build e release](.github/workflows/release.yml) compila il DMG a ogni pull request e a ogni push su `main`. Dopo ogni push riuscito su `main` pubblica una release con tag `v<versione>-build.<numero>`. La versione per Windows si aggiunge alla stessa release quando è pronta: un suo errore non blocca quella per Mac. La build si può avviare anche a mano dalla scheda Actions, senza pubblicare.
 
 L'app propone l'aggiornamento solo se la versione è più alta di quella installata: prima di unire a `main` aumenta `CFBundleShortVersionString` in `Info.plist`, sempre con tre numeri (`1.0.1`).
 

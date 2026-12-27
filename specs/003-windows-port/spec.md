@@ -14,7 +14,7 @@
 
 - Q: Che cosa deve contenere la prima versione per Windows? → A: Tutte le funzioni dell'edizione Mac.
 - Q: Che cosa succede all'app Mac attuale? → A: Resta com'è e condivide con l'edizione Windows solo le regole.
-- Q: Quali installazioni di Claude Code vanno supportate? → A: Quelle in Windows e quelle dentro WSL, dalla prima versione.
+- Q: Quali installazioni di Claude Code vanno supportate? → A: Quelle in Windows e quelle dentro WSL, dalla prima versione. *Aggiornamento di dicembre 2026: WSL è rimandato, vedi sotto.*
 - Q: Un errore nella preparazione dell'edizione Windows deve fermare la release per Mac? → A: No, il rilascio per Mac prosegue.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -65,7 +65,9 @@ L'utente avvia o riprende una chat dentro l'app su Windows, vede risposte e azio
 
 ---
 
-### User Story 3 - Lavorare con Claude Code dentro WSL (Priority: P2)
+### User Story 3 - Lavorare con Claude Code dentro WSL (Priority: P2, rimandata)
+
+**Rimandata per scelta dell'utente (dicembre 2026)**: la prima versione per Windows esce senza WSL e lo dichiara nel README. Questa storia, FR-023–FR-028, SC-011, SC-012 e le parti su WSL di FR-007, FR-008, FR-010, FR-012, FR-017 e SC-003 valgono da quando verrà ripresa.
 
 Chi tiene progetti e Claude Code in WSL li usa dall'app come quelli di Windows, sapendo sempre in quale ambiente lavora Claude.
 

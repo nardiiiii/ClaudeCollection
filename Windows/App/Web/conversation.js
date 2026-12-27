@@ -10,38 +10,69 @@
 
   const scroller = document.getElementById('scroll');
   const itemsBox = document.getElementById('items');
-  const olderButton = document.getElementById('older');
-  const emptyNote = document.getElementById('empty');
+  const olderBox = document.getElementById('older');
+  const emptyBox = document.getElementById('empty');
+  const emptyIcon = document.getElementById('empty-icon');
+  const emptySpinner = document.getElementById('empty-spinner');
+  const emptyTitle = document.getElementById('empty-title');
+  const emptyLine = document.getElementById('empty-line');
   const activityBox = document.getElementById('activity');
   const activityText = document.getElementById('activity-text');
   const activityTime = document.getElementById('activity-time');
+  const activityEsc = document.getElementById('activity-esc');
   const toBottomButton = document.getElementById('to-bottom');
+  const toBottomIcon = document.getElementById('to-bottom-icon');
+  const toBottomText = document.getElementById('to-bottom-text');
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
+  // Segoe Fluent Icons characters, the same as Icons in Ui.cs.
+  const ICON = {
+    check: '\uE73E', checkCircle: '\uE930', copy: '\uE8C8', show: '\uE890', info: '\uE946', warning: '\uE7BA',
+    error: '\uEA39', empty: '\uEA3A', right: '\uE76C', folder: '\uE8B7', file: '\uE8A5', chat: '\uE8BD',
+    toBottom: '\uE74B', waiting: '\uF716', sparkle: '\uEAB7', settings: '\uE713',
+  };
+  // Symbols sent by the engine, mapped as Icons.For maps them.
+  const SYMBOLS = {
+    'terminal': '\uE756', 'doc.text': '\uE8A5', 'doc.richtext': '\uE8A5', 'square.and.pencil': '\uE70F',
+    'magnifyingglass': '\uE721', 'globe': '\uE774', 'person.2': '\uE716', 'questionmark.bubble': '\uE897',
+    'list.bullet': '\uE8FD', 'sparkles': '\uEAB7', 'checklist': '\uE9D5', 'paperclip': '\uE723',
+    'paperplane': '\uE724', 'macwindow': '\uE7C3', 'puzzlepiece.extension': '\uEA86', 'hand.raised': '\uE8D7',
+    'hand.raised.slash': '\uE733', 'bolt': '\uE945', 'list.bullet.clipboard': '\uF0E3',
+    'exclamationmark.triangle': '\uE7BA',
+  };
+
+  const OLDER_TRIGGER = 80; // px from the top that load the messages before
   const SCROLL_SLACK = 40;
   const TEXT_LINES = 12;
+  const TEXT_CHARS = 20000; // more than this is cut, as on the Mac
   const DIFF_LINES = 20;
+  const SOURCES_SHOWN = 5;
+  const IMAGES_SHOWN = 6;
+  const COPIED_MS = 1500;
   const IMAGE_BASE = 'https://files.local/';
+  const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
   const TOKEN_KINDS = new Set(['keyword', 'string', 'comment', 'number']);
-  const ACTION_LABELS = { retry: 'Riprova', reopen: 'Riapri', login: 'Accedi', openSettings: 'Apri Impostazioni' };
-  const OUTCOME_LABELS = { running: 'In corso', failed: 'Non riuscita', denied: 'Rifiutata', interrupted: 'Interrotta' };
-  const DIFF_KIND_LABELS = { created: 'Nuovo file', updated: 'Modificato', deleted: 'Eliminato', renamed: 'Rinominato' };
-  const STEP_LABELS = { done: 'Fatto', running: 'In corso', pending: 'Da fare' };
+  const ACTION_LABELS = { retry: 'Invia di nuovo', reopen: 'Riprendi', login: 'Accedi nel terminale', openSettings: 'Apri Impostazioni' };
+  const DIFF_KIND_LABELS = { created: 'Nuovo file', deleted: 'File eliminato', renamed: 'File rinominato' };
+  const DIFF_UNAVAILABLE = {
+    binary: 'Il file non è di testo: il contenuto non viene mostrato.',
+    tooLarge: 'Il file è troppo grande per mostrare le differenze.',
+  };
+  const HAS_COLUMNS = ['Bash', 'BashOutput', 'TaskOutput', 'Grep', 'Glob', 'Read', 'Edit', 'Write'];
+  const CUT_NOTE = 'Il testo continua, ma è troppo lungo per mostrarlo tutto.';
   const DRAWING_LIMIT = 50000; // longer Mermaid sources stay code
   const DRAWINGS_LIMIT = 200;
-  const DRAWING_ERROR = 'Il diagramma ha errori: ecco il testo.';
   const PREVIEW_ORIGIN = 'https://preview.local/';
   const PREVIEW_WAIT_MS = 5000;
   const PREVIEW_MAX_HEIGHT = 10000; // whatever a page reports, it is clamped to this
   const PREVIEW_UNAVAILABLE = "L'anteprima non è disponibile.";
   const WIDGET_START = 200;
   const WIDGET_MAX = 480;
-  const DEFAULT_EMPTY = emptyNote.textContent;
 
   const entries = new Map(); // id -> { item, node, ui }
   let order = [];
   let fields = {};
-  let pendingBelow = false; // content arrived while the user was above the bottom
+  let olderAsked = false; // a request for older messages is waiting for its answer
   let tokenSeq = 0;
   const pendingTokens = new Map(); // key -> colouring targets
   const dirtyIds = new Set();
@@ -50,12 +81,16 @@
   // ---- Markdown ----
 
   const md = window.markdownit({ html: false, linkify: true, breaks: false });
-  // Remote images are not loaded: they become a link, then a button that asks the app for the picture.
+  // Remote pictures are not loaded: they become a link, then a button that asks the app for the picture.
+  // Pictures on this computer are shown only when the app has named them; otherwise their label stays.
   md.renderer.rules.image = (tokens, index) => {
     const token = tokens[index];
     const src = token.attrGet('src') || '';
     const label = md.utils.escapeHtml(token.content || src);
-    return src ? '<a' + (/^https?:/i.test(src) ? ' class="remote-picture"' : '') + ' href="' + md.utils.escapeHtml(src) + '">' + label + '</a>' : label;
+    if (/^https?:/i.test(src)) return '<a class="remote-picture" href="' + md.utils.escapeHtml(src) + '">' + label + '</a>';
+    // The address is kept in the title: only the app knows which file it is.
+    if (src && !/^data:/i.test(src)) return '<a class="local-picture" href="#" title="' + md.utils.escapeHtml(src) + '">' + label + '</a>';
+    return label;
   };
 
   const purify = window.DOMPurify;
@@ -64,7 +99,7 @@
     if (data.attrName !== 'class') return;
     // "html: false" leaves no way to write the second one in an answer.
     const keep = (node.nodeName === 'CODE' && /^language-[\w+-]+$/.test(data.attrValue))
-      || (node.nodeName === 'A' && data.attrValue === 'remote-picture');
+      || (node.nodeName === 'A' && (data.attrValue === 'remote-picture' || data.attrValue === 'local-picture'));
     if (!keep) data.keepAttr = false;
   });
   const PURIFY_CONFIG = {
@@ -72,12 +107,40 @@
     FORBID_TAGS: ['img', 'style', 'form', 'input'],
     FORBID_ATTR: ['style', 'id'],
     ALLOW_DATA_ATTR: false,
+    // The default addresses, plus Windows paths ("C:\\..."): the app decides what to do with them.
+    ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|[a-z]:(?:%5c|[\\/])|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
   };
 
   function markdownFragment(text) {
     const fragment = Rich.markdownFragment(text, (source) => purify.sanitize(md.render(source), PURIFY_CONFIG));
     fragment.querySelectorAll('a.remote-picture').forEach((link) => link.replaceWith(remotePicture(link.href, link.textContent)));
+    fragment.querySelectorAll('a.local-picture').forEach((link) => link.replaceWith(localPicture(link.title, link.textContent)));
+    fragment.querySelectorAll('li').forEach(markTask);
     return fragment;
+  }
+
+  // "[ ] " and "[x] " at the start of an item become the boxes of the Mac's checklists.
+  function markTask(item) {
+    const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+    const first = walker.nextNode();
+    const match = first && /^\[( |x|X)\] /.exec(first.nodeValue);
+    if (!match) return;
+    first.nodeValue = first.nodeValue.slice(4);
+    item.classList.add('task');
+    first.before(el('span', match[1] === ' ' ? 'task-box' : 'task-box done'));
+  }
+
+  // The whole answer as Markdown, with its code blocks; `streaming` leaves them as plain text until they are complete.
+  function richContent(text, streaming) {
+    const fragment = markdownFragment(text);
+    decorateCode(fragment, streaming);
+    return fragment;
+  }
+
+  function richBlock(text, streaming) {
+    const block = el('div', 'md');
+    block.append(richContent(text, streaming));
+    return block;
   }
 
   // ---- Remote pictures: only the app can download them, after its own question ----
@@ -99,7 +162,7 @@
     const host = new URL(url).host;
     const label = /^https?:/i.test(holder.dataset.label) ? '' : holder.dataset.label;
     if (found.state === 'ready') {
-      const picture = el('img', 'drawing-img');
+      const picture = el('img', 'thumb single');
       picture.alt = label || 'Immagine';
       picture.src = found.picture;
       picture.addEventListener('click', () => openZoom(picture));
@@ -113,7 +176,7 @@
       holder.replaceChildren(link);
       return;
     }
-    const load = button("Carica l'immagine da " + host, 'chip', () => {
+    const load = button("Carica l'immagine da " + host, 'more-btn', () => {
       setRemote(url, { state: 'waiting' });
       post({ type: 'remotePicture', url });
     });
@@ -132,6 +195,43 @@
     else setRemote(message.url, message.refused ? {} : { state: 'failed' });
   }
 
+  // Pictures of the project named by an answer: the app says which file it is, or that there is none to show.
+  const localPictures = new Map(); // address -> path, or null; undefined while the app looks for it
+
+  function localPicture(url, label) {
+    const holder = el('span', 'local');
+    holder.dataset.url = url;
+    holder.dataset.label = label;
+    fillLocal(holder);
+    if (!localPictures.has(url)) {
+      localPictures.set(url, undefined);
+      post({ type: 'localPicture', url });
+    }
+    return holder;
+  }
+
+  function fillLocal(holder) {
+    const path = localPictures.get(holder.dataset.url);
+    if (path) holder.replaceChildren(pictureThumb(path, 'single'));
+    else holder.textContent = holder.dataset.label;
+  }
+
+  function applyLocalPicture(message) {
+    localPictures.set(message.url, message.path || null);
+    withScroll(() => {
+      document.querySelectorAll('.local').forEach((holder) => { if (holder.dataset.url === message.url) fillLocal(holder); });
+    });
+  }
+
+  // The menu of a file is native: the page only says where.
+  function withMenu(node, path) {
+    node.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      post({ type: 'fileMenu', path, x: event.clientX, y: event.clientY });
+    });
+    return node;
+  }
+
   // ---- Small helpers ----
 
   function el(tag, cls, text) {
@@ -141,9 +241,23 @@
     return node;
   }
 
+  function icon(glyph, cls) {
+    return el('span', 'icon' + (cls ? ' ' + cls : ''), glyph);
+  }
+
   function button(label, cls, onClick) {
     const node = el('button', cls, label);
     node.type = 'button';
+    node.addEventListener('click', onClick);
+    return node;
+  }
+
+  function iconButton(glyph, name, onClick) {
+    const node = el('button', 'icon-btn');
+    node.type = 'button';
+    node.title = name;
+    node.setAttribute('aria-label', name);
+    node.append(icon(glyph));
     node.addEventListener('click', onClick);
     return node;
   }
@@ -155,40 +269,87 @@
   }
 
   function newUi() {
-    return { open: false, full: new Set() };
+    return { open: false, full: new Set(), closed: new Set() };
   }
 
   function baseName(path) {
     return String(path).split(/[\\/]/).pop() || String(path);
   }
 
-  function formatDate(ms) {
-    const date = new Date(ms);
-    return isNaN(date) ? '' : date.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
-  }
-
-  function fileChip(path) {
-    const chip = button(baseName(path), 'chip', () => post({ type: 'file', path }));
-    chip.title = path;
-    return chip;
-  }
-
-  function chipRow(paths) {
-    const row = el('div', 'chips');
-    for (const path of paths) row.append(fileChip(path));
-    return row;
-  }
-
-  function thumbRow(paths) {
-    const row = el('div', 'thumbs');
-    for (const path of paths) {
-      const img = el('img', 'thumb');
-      img.alt = 'Immagine allegata';
-      img.loading = 'lazy';
-      img.src = IMAGE_BASE + encodeURIComponent(path);
-      row.append(img);
+  function hostOf(url) {
+    try {
+      return new URL(url).host.replace(/^www\./, '');
+    } catch (e) {
+      return '';
     }
-    return row;
+  }
+
+  function oneLine(text) {
+    return String(text).replace(/\s*\n\s*/g, ' ').trim();
+  }
+
+  function hasPending() {
+    return Array.isArray(fields.pending) && fields.pending.length > 0;
+  }
+
+  // Copies through the host, which owns the clipboard. The icon turns into a check for a moment.
+  function copyControl(text, labelled) {
+    const control = el('button', labelled ? 'code-btn' : 'copy');
+    control.type = 'button';
+    let timer = 0;
+    const show = (copied) => {
+      const name = copied ? 'Copiato' : labelled ? 'Copia' : 'Copia risposta';
+      control.replaceChildren(icon(copied ? ICON.check : ICON.copy));
+      if (labelled) control.append(el('span', '', name));
+      control.title = name;
+      control.setAttribute('aria-label', name);
+    };
+    show(false);
+    control.addEventListener('click', () => {
+      post({ type: 'copy', text: text() });
+      show(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => show(false), COPIED_MS);
+    });
+    return control;
+  }
+
+  // Pictures: a thumbnail that opens in the zoom dialog. size: "large" (attachments), "single", "grid".
+  function pictureThumb(path, size) {
+    const img = el('img', 'thumb ' + size);
+    img.alt = 'Immagine allegata';
+    img.title = path;
+    img.loading = 'lazy';
+    img.src = IMAGE_BASE + encodeURIComponent(path);
+    img.addEventListener('click', () => openZoom(img));
+    img.addEventListener('error', () => img.replaceWith(el('span', 'note', 'Immagine non disponibile')));
+    return withMenu(img, path);
+  }
+
+  // A file that is not a picture. A click shows it in Explorer: nothing is opened.
+  function fileCard(path, shared) {
+    const card = el('div', 'file-card');
+    const open = el('button', 'file-open');
+    open.type = 'button';
+    open.title = path;
+    const names = el('span', 'file-names');
+    names.append(el('span', 'file-name', baseName(path)));
+    if (shared) names.append(el('span', 'file-kind', kindOf(path)));
+    open.append(icon(ICON.file, 'file-icon'), names);
+    open.addEventListener('click', () => post({ type: 'file', path }));
+    card.append(open);
+    if (shared) card.append(iconButton(ICON.folder, 'Mostra in Esplora file', () => post({ type: 'file', path })));
+    return withMenu(card, path);
+  }
+
+  function kindOf(path) {
+    const match = /\.([^.\\/]+)$/.exec(path);
+    return match ? match[1].toUpperCase() : 'File';
+  }
+
+  // A file Claude shares: a picture, or a card with its name.
+  function sharedFile(path) {
+    return IMAGE_EXT.test(path) ? pictureThumb(path, 'single') : fileCard(path, true);
   }
 
   // ---- Colouring: code is coloured by the host, then the spans are built here ----
@@ -200,18 +361,16 @@
     post({ type: 'tokens', key, language, path, text });
   }
 
+  function languageOf(code) {
+    const match = /language-([\w+-]+)/.exec((code && code.getAttribute('class')) || '');
+    return match ? match[1].toLowerCase() : '';
+  }
+
   function colorCode(code) {
     const match = /language-([\w+-]+)/.exec(code.getAttribute('class') || '');
     if (!match) return;
     const text = code.textContent;
     requestTokens([{ el: code, start: 0, text }], match[1], null, text);
-  }
-
-  function colorMarkdownCode(body) {
-    body.querySelectorAll('pre > code').forEach((code) => {
-      // A block that became a drawing is not coloured; the code of a drawing is coloured when it is shown.
-      if (!startDrawing(code)) colorCode(code);
-    });
   }
 
   // marks: parts that changed inside the line of a diff, as [start, length].
@@ -273,12 +432,190 @@
     colorTargets(targets, Array.isArray(message.tokens) ? message.tokens : []);
   }
 
+  // ---- ANSI colours of terminal output: escape sequences become spans, the others are dropped (port of AnsiText.swift) ----
+
+  // ANSI-BEGIN
+  const ANSI_NAMES = ['fg', 'red', 'green', 'orange', 'blue', 'purple', 'cyan', 'fg'];
+  const ANSI_BRIGHT = ['muted', 'red', 'green', 'orange', 'blue', 'purple', 'cyan', 'fg'];
+  const ANSI_CUBE = [0, 95, 135, 175, 215, 255];
+
+  // A colour is a class name ("red") or, for 256 and true colours, a CSS colour.
+  function ansi256(n) {
+    const index = Math.min(Math.max(n, 0), 255);
+    if (index < 8) return ANSI_NAMES[index];
+    if (index < 16) return ANSI_BRIGHT[index - 8];
+    if (index < 232) {
+      const m = index - 16;
+      return rgbColour(ANSI_CUBE[Math.floor(m / 36)], ANSI_CUBE[Math.floor(m / 6) % 6], ANSI_CUBE[m % 6]);
+    }
+    const grey = 8 + 10 * (index - 232);
+    return rgbColour(grey, grey, grey);
+  }
+
+  function rgbColour(r, g, b) {
+    const part = (v) => Math.min(Math.max(v, 0), 255);
+    return 'rgb(' + part(r) + ' ' + part(g) + ' ' + part(b) + ')';
+  }
+
+  // Returns the style after the SGR parameters; the old style is never changed.
+  function applySgr(params, style) {
+    const codes = params === '' ? [0] : params.split(';').map((p) => parseInt(p, 10) || 0);
+    let next = Object.assign({}, style);
+    for (let k = 0; k < codes.length; k++) {
+      const code = codes[k];
+      if (code === 0) next = {};
+      else if (code === 1) next.bold = true;
+      else if (code === 2) next.dim = true;
+      else if (code === 3) next.italic = true;
+      else if (code === 4) next.underline = true;
+      else if (code === 9) next.strike = true;
+      else if (code === 22) { next.bold = false; next.dim = false; }
+      else if (code === 23) next.italic = false;
+      else if (code === 24) next.underline = false;
+      else if (code === 29) next.strike = false;
+      else if (code >= 30 && code <= 37) next.fg = ANSI_NAMES[code - 30];
+      else if (code === 39) next.fg = undefined;
+      else if (code >= 40 && code <= 47) next.bg = ANSI_NAMES[code - 40];
+      else if (code === 49) next.bg = undefined;
+      else if (code >= 90 && code <= 97) next.fg = ANSI_BRIGHT[code - 90];
+      else if (code >= 100 && code <= 107) next.bg = ANSI_BRIGHT[code - 100];
+      else if (code === 38 || code === 48) {
+        let colour = null;
+        if (k + 2 < codes.length && codes[k + 1] === 5) {
+          colour = ansi256(codes[k + 2]);
+          k += 2;
+        } else if (k + 4 < codes.length && codes[k + 1] === 2) {
+          colour = rgbColour(codes[k + 2], codes[k + 3], codes[k + 4]);
+          k += 4;
+        } else {
+          k = codes.length;
+        }
+        if (colour !== null) {
+          if (code === 38) next.fg = colour;
+          else next.bg = colour;
+        }
+      }
+    }
+    return next;
+  }
+
+  // Lines of runs { text, style }. A carriage return that is not part of "\r\n" rewrites the line.
+  function parseAnsi(text) {
+    const lines = [[]];
+    let style = {};
+    let pending = '';
+    const n = text.length;
+    const flush = () => {
+      if (pending) lines[lines.length - 1].push({ text: pending, style });
+      pending = '';
+    };
+    const skipEscape = (start) => {
+      if (start + 1 >= n) return n;
+      const next = text[start + 1];
+      if (next === '[') {
+        let end = start + 2;
+        while (end < n && text.charCodeAt(end) >= 0x20 && text.charCodeAt(end) <= 0x3f) end++;
+        if (end >= n) return end;
+        const code = text.charCodeAt(end);
+        if (code < 0x40 || code > 0x7e) return end;
+        if (text[end] === 'm') {
+          flush();
+          style = applySgr(text.slice(start + 2, end), style);
+        }
+        return end + 1;
+      }
+      if (next === ']') {
+        // Hyperlinks (OSC): the visible text is outside the sequence, so only the sequence goes.
+        let end = start + 2;
+        while (end < n) {
+          if (text[end] === '\x07') return end + 1;
+          if (text[end] === '\x1b') return Math.min(end + 2, n);
+          end++;
+        }
+        return n;
+      }
+      return start + (next.charCodeAt(0) < 0x20 ? 1 : 2);
+    };
+    let i = 0;
+    while (i < n) {
+      const ch = text[i];
+      if (ch === '\x1b') {
+        i = skipEscape(i);
+      } else if (ch === '\n') {
+        flush();
+        lines.push([]);
+        i++;
+      } else if (ch === '\r') {
+        while (i < n && text[i] === '\r') i++;
+        if (i < n && text[i] !== '\n') {
+          flush();
+          lines[lines.length - 1] = [];
+        }
+      } else {
+        pending += ch;
+        i++;
+      }
+    }
+    flush();
+    return lines;
+  }
+
+  function hasAnsi(text) {
+    return /\x1b|\r[^\r\n]/.test(text);
+  }
+
+  function ansiNode(text, style) {
+    const classes = [];
+    let inline = null;
+    if (style.fg && style.fg !== 'fg') {
+      if (style.fg.startsWith('rgb(')) inline = { color: style.fg };
+      else classes.push('ansi-' + style.fg);
+    } else if (style.dim) {
+      classes.push('ansi-muted');
+    }
+    if (style.bg) {
+      if (style.bg.startsWith('rgb(')) inline = Object.assign(inline || {}, { backgroundColor: style.bg });
+      else classes.push('ansi-bg-' + style.bg);
+    }
+    if (style.bold) classes.push('ansi-bold');
+    if (style.italic) classes.push('ansi-italic');
+    if (style.underline) classes.push('ansi-underline');
+    if (style.strike) classes.push('ansi-strike');
+    if (!classes.length && !inline) return document.createTextNode(text);
+    const span = el('span', classes.join(' '), text);
+    if (inline) Object.assign(span.style, inline);
+    return span;
+  }
+
+  // Text with colours, lines joined by newlines (for notices).
+  function ansiFragment(text) {
+    const fragment = document.createDocumentFragment();
+    parseAnsi(text).forEach((runs, index) => {
+      if (index > 0) fragment.append('\n');
+      for (const run of runs) fragment.append(ansiNode(run.text, run.style));
+    });
+    return fragment;
+  }
+
+  // One row per line, with the line numbers when asked for.
+  function ansiRows(text, firstLine) {
+    return parseAnsi(text).map((runs, index) => {
+      const row = el('div', 'line');
+      if (firstLine !== null && firstLine !== undefined) row.append(el('span', 'num', String(firstLine + index)));
+      const body = el('span', 'txt');
+      for (const run of runs) body.append(ansiNode(run.text, run.style));
+      row.append(body);
+      return row;
+    });
+  }
+  // ANSI-END
+
   // ---- Drawings: Mermaid is drawn by the host, SVG is shown as it is; both only as pictures ----
 
   const drawings = new Map(); // key -> svg, or null when the diagram has errors
   const waitingDrawings = new Map(); // key -> callbacks while the host draws it
   const mermaidDrawings = new Set(); // Mermaid blocks on the page
-  const drawingOf = new WeakMap(); // figure -> its Mermaid block
+  const drawingOf = new WeakMap(); // code block -> its drawing
   const onScreen = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       const drawing = drawingOf.get(entry.target);
@@ -319,48 +656,15 @@
     return el('div', 'drawing-wait', 'Disegno in corso…');
   }
 
-  // Replaces a finished code block with a drawing; false when the block stays code.
-  function startDrawing(code) {
-    const match = /language-([\w+-]+)/.exec(code.getAttribute('class') || '');
-    const language = match ? match[1].toLowerCase() : '';
-    const source = code.textContent;
-    const mermaid = language === 'mermaid' && source.length <= DRAWING_LIMIT;
-    if (!mermaid && language !== 'svg') return false;
-
-    const drawing = {
-      code,
-      pre: code.parentElement,
-      source,
-      mermaid: language === 'mermaid',
-      figure: el('figure', 'drawing'),
-      view: el('div', 'drawing-view'),
-      picture: null,
-      showsCode: false,
-      dark: null,
-      visible: false,
-      token: 0,
-    };
-    drawing.view.append(waitBox());
-    drawing.toggle = button('Mostra codice', 'drawing-btn', () => {
-      drawing.showsCode = !drawing.showsCode;
-      if (drawing.showsCode) colorCode(drawing.code);
-      showDrawing(drawing);
-    });
-    drawing.toggle.hidden = true;
-    const tools = el('div', 'drawing-tools');
-    tools.append(drawing.toggle, button('Copia codice', 'drawing-btn', () => post({ type: 'copy', text: source })));
-    drawing.figure.append(drawing.view, tools);
-    drawing.pre.replaceWith(drawing.figure);
-
+  function startDrawing(drawing) {
     if (drawing.mermaid) {
-      drawingOf.set(drawing.figure, drawing);
+      drawingOf.set(drawing.block, drawing);
       mermaidDrawings.add(drawing);
-      onScreen.observe(drawing.figure);
+      onScreen.observe(drawing.block);
       drawMermaid(drawing);
     } else {
-      showPicture(drawing, source, drawing.token);
+      showPicture(drawing, drawing.source, drawing.token);
     }
-    return true;
   }
 
   function drawMermaid(drawing) {
@@ -369,9 +673,9 @@
     drawing.dark = dark;
     const key = (dark ? 'dark' : 'light') + '\n' + drawing.source;
     requestDrawing(key, drawing.source, dark, (svg) => {
-      if (token !== drawing.token || !drawing.figure.isConnected) return;
+      if (token !== drawing.token || !drawing.block.isConnected) return;
       if (svg) showPicture(drawing, svg, token);
-      else showCode(drawing, true);
+      else showCode(drawing);
     });
   }
 
@@ -382,40 +686,41 @@
     picture.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     picture.addEventListener('click', () => openZoom(picture));
     picture.decode().then(() => {
-      if (token !== drawing.token || !drawing.figure.isConnected) return;
+      if (token !== drawing.token || !drawing.block.isConnected) return;
       // An SVG without its own size would fill the column: it stays at its natural width at most.
       picture.style.maxWidth = 'min(100%, ' + picture.naturalWidth + 'px)';
       drawing.picture = picture;
       showDrawing(drawing);
     }, () => {
-      if (token === drawing.token && drawing.figure.isConnected) showCode(drawing, drawing.mermaid);
+      if (token === drawing.token && drawing.block.isConnected) showCode(drawing);
     });
   }
 
   function showDrawing(drawing) {
     withScroll(() => {
-      drawing.view.replaceChildren(drawing.showsCode ? drawing.pre : drawing.picture || waitBox());
+      drawing.body.replaceChildren(drawing.showsCode ? drawing.pre : drawing.picture || waitBox());
       drawing.toggle.hidden = !drawing.picture;
-      drawing.toggle.textContent = drawing.showsCode ? 'Nascondi codice' : 'Mostra codice';
-    }, false);
+      drawing.toggle.textContent = drawing.showsCode ? 'Mostra disegno' : 'Mostra codice';
+    });
   }
 
-  // The code comes back in place of the drawing that could not be made.
-  function showCode(drawing, withNote) {
+  // The code takes the place of a drawing that could not be made; its header says so and no picture is offered.
+  function showCode(drawing) {
     withScroll(() => {
-      onScreen.unobserve(drawing.figure);
+      onScreen.unobserve(drawing.block);
       mermaidDrawings.delete(drawing);
-      drawing.figure.replaceWith(drawing.pre);
-      if (withNote) drawing.pre.after(el('p', 'drawing-note', DRAWING_ERROR));
-    }, false);
+      drawing.toggle.hidden = true;
+      drawing.label.textContent = drawing.language + ' · Il disegno contiene errori';
+      drawing.body.replaceChildren(drawing.pre);
+    });
     colorCode(drawing.code);
   }
 
   // Mermaid drawings on screen take the new theme at once; the others when they come into view.
   function refreshMermaid() {
     for (const drawing of mermaidDrawings) {
-      if (!drawing.figure.isConnected) {
-        onScreen.unobserve(drawing.figure);
+      if (!drawing.block.isConnected) {
+        onScreen.unobserve(drawing.block);
         mermaidDrawings.delete(drawing);
       } else if (drawing.visible && drawing.dark !== isDark()) {
         drawMermaid(drawing);
@@ -431,6 +736,58 @@
   }
   zoom.addEventListener('click', (event) => { if (event.target === zoom) zoom.close(); });
   document.getElementById('zoom-close').addEventListener('click', () => zoom.close());
+
+  // ---- Code blocks: language and buttons on top, the code or the drawing below ----
+
+  // Replaces each fenced block of the fragment with a block that has a header.
+  function decorateCode(root, streaming) {
+    root.querySelectorAll('pre').forEach((pre) => {
+      const code = pre.querySelector('code');
+      const built = codeBlock(languageOf(code), code ? code.textContent : pre.textContent, streaming);
+      pre.replaceWith(built.block);
+      if (built.drawing) {
+        built.drawing.pre = pre;
+        built.drawing.code = code;
+        startDrawing(built.drawing);
+      } else {
+        built.body.append(pre);
+        if (!streaming && code) colorCode(code);
+      }
+    });
+  }
+
+  function codeBlock(language, source, streaming) {
+    const block = el('div', 'code-block');
+    const head = el('div', 'code-head');
+    const body = el('div', 'code-body');
+    const label = el('span', 'code-lang', language);
+    head.append(label);
+    block.append(head, body);
+
+    let drawing = null;
+    if (!streaming && ((language === 'mermaid' && source.length <= DRAWING_LIMIT) || language === 'svg')) {
+      drawing = {
+        block, body, label, language, source, mermaid: language === 'mermaid', picture: null, showsCode: false,
+        dark: null, visible: false, token: 0, pre: null, code: null,
+      };
+      drawing.toggle = button('Mostra codice', 'code-btn', () => {
+        drawing.showsCode = !drawing.showsCode;
+        if (drawing.showsCode) colorCode(drawing.code);
+        showDrawing(drawing);
+      });
+      drawing.toggle.hidden = true;
+      head.append(drawing.toggle);
+      body.classList.add('picture');
+      body.append(waitBox());
+    }
+    if (!streaming && (language === 'html' || language === 'htm')) {
+      const preview = button('Anteprima', 'code-btn', () => openPreviewDialog(source, {}));
+      preview.prepend(icon(ICON.show));
+      head.append(preview);
+    }
+    head.append(copyControl(() => source, true));
+    return { block, body, drawing };
+  }
 
   // ---- Previews: Claude's HTML runs in a sandboxed frame at another address, never in this page ----
 
@@ -546,7 +903,7 @@
           withScroll(() => {
             area.style.height = Math.min(height + 2, WIDGET_MAX) + 'px'; // 2: the border of the frame
             more.hidden = height <= WIDGET_MAX;
-          }, false);
+          });
         });
         area.append(frame);
       });
@@ -558,7 +915,7 @@
   function openPreviewDialog(html, holder) {
     if (previewDialog.open) return;
     const ticket = ++dialogTicket;
-    withScroll(() => previewDialog.showModal(), false);
+    withScroll(() => previewDialog.showModal());
     keepPreview(html, holder, (key) => {
       if (ticket !== dialogTicket || !previewDialog.open) return;
       dialogFrame = key ? previewIframe(key) : el('p', 'note', PREVIEW_UNAVAILABLE);
@@ -572,18 +929,9 @@
     withScroll(() => {
       if (dialogFrame) dialogFrame.remove();
       dialogFrame = null;
-    }, false);
+    });
   });
   document.getElementById('preview-close').addEventListener('click', () => previewDialog.close());
-
-  // Finished HTML code keeps its text and gets a button that previews it.
-  function addPreviewButtons(body) {
-    body.querySelectorAll('pre > code').forEach((code) => {
-      if (!/^language-htm(l)?$/i.test(code.getAttribute('class') || '')) return;
-      const html = code.textContent;
-      code.parentElement.after(button('Anteprima', 'preview-btn', () => openPreviewDialog(html, {})));
-    });
-  }
 
   // ---- Scrolling ----
 
@@ -614,39 +962,47 @@
     return found;
   }
 
-  function updateToBottom() {
-    const bottom = isAtBottom();
-    if (bottom) pendingBelow = false;
-    toBottomButton.hidden = bottom || !pendingBelow;
-  }
-
   // Follows the bottom only if the user was there; otherwise keeps the visible item in place.
-  function withScroll(change, grewBelow) {
+  function withScroll(change) {
     const wasAtBottom = isAtBottom();
     const anchor = wasAtBottom ? null : anchorItem();
     const anchorTop = anchor ? anchor.getBoundingClientRect().top : 0;
     change();
     if (wasAtBottom) {
       scrollToBottom();
-    } else {
-      if (anchor && anchor.isConnected) {
-        scroller.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
-      }
-      if (grewBelow) pendingBelow = true;
+    } else if (anchor && anchor.isConnected) {
+      scroller.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
     }
     updateEmpty();
     updateToBottom();
   }
 
-  scroller.addEventListener('scroll', updateToBottom, { passive: true });
+  function updateToBottom() {
+    const pending = hasPending();
+    toBottomButton.hidden = isAtBottom() || (entries.size === 0 && !pending);
+    toBottomButton.classList.toggle('pending', pending);
+    toBottomIcon.textContent = pending ? ICON.waiting : ICON.toBottom;
+    toBottomText.textContent = pending ? 'Claude aspetta una risposta' : 'Vai in fondo';
+  }
+
+  // The messages before are asked for once the top is reached; one request at a time.
+  function maybeLoadOlder() {
+    if (olderAsked || !fields.hasOlder || fields.isLoadingHistory || scroller.scrollTop > OLDER_TRIGGER) return;
+    olderAsked = true;
+    post({ type: 'loadOlder' });
+  }
+
+  scroller.addEventListener('scroll', () => {
+    // Away from the top, a request that was never answered may be made again.
+    if (scroller.scrollTop > OLDER_TRIGGER) olderAsked = false;
+    updateToBottom();
+    maybeLoadOlder();
+  }, { passive: true });
 
   toBottomButton.addEventListener('click', () => {
-    pendingBelow = false;
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: reduceMotion.matches ? 'auto' : 'smooth' });
     updateToBottom();
   });
-
-  olderButton.addEventListener('click', () => post({ type: 'loadOlder' }));
 
   // The page never navigates: the host decides what to do with a link.
   function openLink(event) {
@@ -662,10 +1018,28 @@
   scroller.addEventListener('scroll', () => { sticks = isAtBottom(); }, { passive: true });
   new ResizeObserver(() => { if (sticks) scrollToBottom(); }).observe(document.getElementById('column'));
 
+  // The page would take dragged files for itself: the app shows its own target over it.
+  for (const type of ['dragenter', 'dragover', 'drop']) {
+    document.addEventListener(type, (event) => {
+      if (!event.dataTransfer || !event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      if (type === 'dragenter') post({ type: 'filesOver' });
+    });
+  }
+
   // ---- Activity and empty state ----
 
   function updateEmpty() {
-    emptyNote.hidden = itemsBox.children.length > 0 || !!fields.activity;
+    const idle = itemsBox.children.length === 0 && !hasPending() && (fields.isLoadingHistory || fields.emptyText !== '');
+    emptyBox.hidden = !idle;
+    if (!idle) return;
+    const loading = !!fields.isLoadingHistory;
+    const titled = typeof fields.emptyText === 'string';
+    emptyIcon.hidden = loading;
+    emptySpinner.hidden = !loading;
+    emptyIcon.textContent = ICON.chat;
+    emptyTitle.textContent = loading ? 'Apertura della chat…' : titled ? fields.emptyText : 'Scrivi a Claude';
+    emptyLine.hidden = loading || titled;
   }
 
   function tickActivity() {
@@ -678,15 +1052,16 @@
   }
 
   function applyChrome() {
-    emptyNote.textContent = typeof fields.emptyText === 'string' ? fields.emptyText : DEFAULT_EMPTY;
-    olderButton.hidden = !fields.hasOlder;
-    olderButton.disabled = !!fields.isLoadingHistory;
+    olderBox.hidden = !fields.hasOlder;
     activityBox.hidden = !fields.activity;
     if (fields.activity) {
       activityText.textContent = fields.activity.text || '';
+      activityEsc.hidden = !!fields.isInterrupting;
       tickActivity();
     }
     if (typeof fields.state === 'string') document.documentElement.dataset.state = fields.state;
+    updateEmpty();
+    updateToBottom();
   }
 
   setInterval(tickActivity, 1000);
@@ -695,30 +1070,46 @@
 
   function buildUser(item) {
     const wrap = el('div', 'user');
-    const bubble = el('div', 'bubble');
-    if (item.text) bubble.append(el('div', 'bubble-text', item.text));
-    if (item.files && item.files.length) bubble.append(chipRow(item.files));
-    if (item.images && item.images.length) bubble.append(thumbRow(item.images));
-    wrap.append(bubble);
-    if (item.date) wrap.append(el('div', 'stamp', formatDate(item.date)));
+    const attachments = [...(item.files || []), ...(item.images || [])];
+    if (attachments.length) {
+      const row = el('div', 'attachments');
+      for (const path of attachments) row.append(IMAGE_EXT.test(path) ? pictureThumb(path, 'large') : fileCard(path, false));
+      wrap.append(row);
+    }
+    if (item.text) wrap.append(el('div', 'bubble', item.text));
     return wrap;
   }
 
+  // The answer's copy button shows only at the end of a turn, as on the Mac.
+  function endsTurn(index) {
+    const item = entries.get(order[index]).item;
+    if (item.isStreaming) return false;
+    const next = order[index + 1] !== undefined ? entries.get(order[index + 1]) : null;
+    if (next) return next.item.kind !== 'assistant' && next.item.kind !== 'tool';
+    return !fields.isBusy && !fields.activity;
+  }
+
+  function updateCopies() {
+    order.forEach((id, index) => {
+      const entry = entries.get(id);
+      if (!entry || entry.item.kind !== 'assistant') return;
+      const copy = entry.node.querySelector('.copy');
+      if (copy) copy.hidden = !endsTurn(index);
+    });
+  }
+
   function renderAssistantBody(node, item) {
-    const body = node.querySelector('.md');
-    body.replaceChildren(markdownFragment(item.text || ''));
-    node.querySelector('.copy').hidden = !!item.isStreaming;
-    // Colouring and previews wait for the end of the message: they would be redone at every step.
-    if (!item.isStreaming) {
-      colorMarkdownCode(body);
-      addPreviewButtons(body);
-    }
+    node.querySelector('.md').replaceChildren(richContent(item.text || '', !!item.isStreaming));
   }
 
   function buildAssistant(item) {
     const wrap = el('div', 'assistant');
-    wrap.append(el('div', 'md'));
-    wrap.append(button('Copia', 'copy', () => post({ type: 'copy', text: item.text || '' })));
+    const copy = copyControl(() => {
+      const entry = entries.get(item.id);
+      return (entry ? entry.item : item).text || '';
+    }, false);
+    copy.hidden = true;
+    wrap.append(el('div', 'md'), copy);
     renderAssistantBody(wrap, item);
     return wrap;
   }
@@ -738,27 +1129,65 @@
     return nodes;
   }
 
-  // Long texts show their first lines; ui.full remembers an expansion across rebuilds.
-  function textBlock(nodes, key, ui) {
-    const box = el('div', 'longtext');
-    if (nodes.length <= TEXT_LINES || ui.full.has(key)) {
-      appendAll(box, nodes);
-      return box;
-    }
-    const rest = el('div', 'longtext-rest');
-    rest.hidden = true;
-    appendAll(rest, nodes.slice(TEXT_LINES));
-    const toggle = button('Mostra tutto (' + nodes.length + ' righe)', 'more-btn', () => {
-      rest.hidden = false;
-      toggle.remove();
-      ui.full.add(key);
-    });
-    appendAll(box, nodes.slice(0, TEXT_LINES));
-    box.append(rest, toggle);
-    return box;
+  // At most 20,000 characters, ending with a whole line; the rest is said in a note.
+  function clipText(text) {
+    if (text.length <= TEXT_CHARS) return { text: text.replace(/\r?\n$/, ''), isCut: false };
+    const head = text.slice(0, TEXT_CHARS);
+    const cut = head.lastIndexOf('\n');
+    return { text: cut > 0 ? head.slice(0, cut) : head, isCut: true };
   }
 
-  // The content is built on the first opening only; ui.open survives a rebuild.
+  // Text of any length: its first lines, then all of it on request. ui.full remembers the expansion across rebuilds.
+  // options: language or path (colours by the host), ansi (terminal colours), firstLine, wraps, prose.
+  function textBlock(text, key, ui, options = {}) {
+    const clipped = clipText(text || '');
+    const language = options.language || null;
+    const path = options.path || null;
+    const useAnsi = !!options.ansi && !language && !path && hasAnsi(clipped.text);
+    const targets = [];
+    const firstLine = options.firstLine ?? null;
+    const rows = useAnsi ? ansiRows(clipped.text, firstLine) : codeLines(clipped.text, firstLine, targets);
+    if (targets.length && (language || path)) requestTokens(targets, language, path, clipped.text);
+
+    const wrap = el('div', 'textwrap');
+    const box = el('div', 'longtext' + (options.wraps ? ' wraps' : '') + (options.prose ? ' prose' : ''));
+    const total = rows.length;
+    wrap.append(box);
+    if (total <= TEXT_LINES) {
+      appendAll(box, rows);
+    } else {
+      appendAll(box, rows.slice(0, TEXT_LINES));
+      const rest = el('div', 'longtext-rest');
+      appendAll(rest, rows.slice(TEXT_LINES));
+      box.append(rest);
+      const more = button('', 'more-btn', () => setOpen(!ui.full.has(key)));
+      const setOpen = (open) => {
+        if (open) ui.full.add(key);
+        else ui.full.delete(key);
+        rest.hidden = !open;
+        more.textContent = open ? 'Mostra meno' : options.wraps ? 'Mostra tutto' : 'Mostra tutte le ' + total + ' righe';
+      };
+      setOpen(ui.full.has(key));
+      wrap.append(more);
+    }
+    if (clipped.isCut) wrap.append(el('p', 'note', CUT_NOTE));
+    return wrap;
+  }
+
+  // Code of a file, with its line numbers, coloured by the language of its path.
+  function numberedCode(code, ui) {
+    return textBlock(code.text || '', 'code', ui, { firstLine: code.firstLine ?? 1, path: code.path || null });
+  }
+
+  // Reasoning and instructions: folded away until they are opened.
+  function foldedRow(title, preview) {
+    const summary = el('summary', 'fold-row');
+    summary.append(el('span', 'fold-title', title));
+    if (preview) summary.append(el('span', 'fold-preview', preview));
+    summary.append(el('span', 'fill'), icon(ICON.right, 'chev'));
+    return summary;
+  }
+
   function lazyDetails(cls, summary, ui, buildContent) {
     const details = el('details', cls);
     details.append(summary);
@@ -779,39 +1208,83 @@
     return details;
   }
 
-  // Reasoning and instructions: text folded away until it is opened.
-  function buildFolded(kind, title, item, ui) {
-    const wrap = el('div', kind);
-    wrap.append(lazyDetails('fold', el('summary', '', title), ui,
-      () => textBlock(codeLines(item.text || '', null, null), 'text', ui)));
+  function buildThinking(item, ui) {
+    const wrap = el('div', 'thinking');
+    const summary = foldedRow('Ragionamento', oneLine(item.text || ''));
+    summary.prepend(icon(ICON.sparkle, 'thinking-icon'));
+    wrap.append(lazyDetails('fold', summary, ui, () => {
+      const body = el('div', 'thinking-body');
+      body.append(richBlock(item.text || '', false));
+      return body;
+    }));
     return wrap;
   }
 
-  function buildNotice(item) {
-    const wrap = el('div', 'notice notice-' + (item.notice || 'info'));
-    wrap.append(el('div', 'notice-text', item.text || ''));
-    const label = ACTION_LABELS[item.action];
-    if (label && fields.actionableNotice === item.id) {
-      wrap.append(button(label, 'action', () => post({ type: 'action', action: item.action })));
+  function buildInstructions(item, ui) {
+    const wrap = el('div', 'instructions');
+    wrap.append(lazyDetails('fold', foldedRow('Istruzioni di Claude', ''), ui,
+      () => textBlock(item.text || '', 'text', ui, { wraps: true, prose: true })));
+    return wrap;
+  }
+
+  function buildNotice(item, ui) {
+    const kind = item.notice || 'info';
+    const wrap = el('div', 'notice notice-' + kind);
+    const text = item.text || '';
+    if (kind === 'interruption') {
+      wrap.append(el('p', 'interrupted', text));
+    } else if (kind === 'compaction') {
+      wrap.append(el('span', 'rule'), el('span', 'compaction-text', text), el('span', 'rule'));
+    } else if (kind === 'info') {
+      wrap.append(icon(ICON.info, 'notice-icon'));
+      const lines = text.split('\n').length;
+      if (text.length > 600 || lines > 9) {
+        wrap.append(textBlock(text, 'notice', ui, { ansi: true, wraps: true }));
+      } else {
+        const paragraph = el('div', 'notice-text');
+        paragraph.append(ansiFragment(text));
+        wrap.append(paragraph);
+      }
+    } else {
+      wrap.append(icon(kind === 'error' ? ICON.error : ICON.warning, 'notice-icon'), el('div', 'notice-text', text));
+      const label = ACTION_LABELS[item.action];
+      if (label && fields.actionableNotice === item.id) {
+        wrap.append(button(label, 'action', () => post({ type: 'action', action: item.action })));
+      }
     }
     return wrap;
   }
 
+  // A file change: a header that opens and closes it, then its lines with numbers and a sign.
   function renderDiff(diff, ui) {
     const box = el('div', 'diff');
-    const head = el('div', 'diff-head');
-    head.append(el('span', 'diff-path', diff.shownPath || diff.path || ''));
-    const kindParts = [DIFF_KIND_LABELS[diff.kind], diff.isApplied ? '' : 'proposta'].filter(Boolean);
-    if (kindParts.length) head.append(el('span', 'diff-kind', kindParts.join(', ')));
-    head.append(el('span', 'diff-stat', '+' + (diff.added || 0) + ' −' + (diff.removed || 0)));
+    const head = el('button', 'diff-head');
+    head.type = 'button';
+    const chevron = icon(ICON.right, 'chev');
+    head.append(chevron, el('span', 'diff-path', diff.shownPath || diff.path || ''));
+    if (!diff.unavailable) head.append(el('span', 'diff-add', '+' + (diff.added || 0)), el('span', 'diff-del', '−' + (diff.removed || 0)));
+    if (DIFF_KIND_LABELS[diff.kind]) head.append(el('span', 'diff-kind', DIFF_KIND_LABELS[diff.kind]));
+    if (!diff.isApplied) head.append(el('span', 'diff-off', 'Non applicata'));
     box.append(head);
+
+    const body = el('div', 'diff-body');
+    const setClosed = (closed) => {
+      if (closed) ui.closed.add('diff');
+      else ui.closed.delete('diff');
+      body.hidden = closed;
+      chevron.classList.toggle('open', !closed);
+    };
+    head.addEventListener('click', () => setClosed(!ui.closed.has('diff')));
+    box.append(body);
+
     if (diff.unavailable) {
-      box.append(el('div', 'note', diff.unavailable === 'binary' ? 'File binario' : 'File troppo grande'));
+      body.append(el('div', 'note', DIFF_UNAVAILABLE[diff.unavailable] || DIFF_UNAVAILABLE.binary));
+      setClosed(ui.closed.has('diff'));
       return box;
     }
 
-    const expanded = ui.full.has('diff');
     const rows = [];
+    const beyond = []; // hidden until the user asks for all lines
     const targets = [];
     const lines = [];
     let offset = 0;
@@ -819,8 +1292,8 @@
     (diff.hunks || []).forEach((hunk, index) => {
       if (index > 0) {
         const separator = el('div', 'diff-sep', '…');
-        separator.hidden = !expanded && count >= DIFF_LINES;
         rows.push(separator);
+        if (count >= DIFF_LINES) beyond.push(separator);
       }
       for (const [sign, oldNo, newNo, text, marks] of hunk) {
         const line = String(text === undefined || text === null ? '' : text);
@@ -831,52 +1304,79 @@
         row.append(
           el('span', 'n', oldNo === null || oldNo === undefined ? '' : String(oldNo)),
           el('span', 'n', newNo === null || newNo === undefined ? '' : String(newNo)),
-          el('span', 'sign', sign),
+          el('span', 'sign', sign === '-' ? '−' : sign === '+' ? '+' : ''),
           body,
         );
-        row.hidden = !expanded && count >= DIFF_LINES;
         rows.push(row);
+        if (count >= DIFF_LINES) beyond.push(row);
         targets.push({ el: body, start: offset, text: line, marks });
         lines.push(line);
         offset += line.length + 1;
         count += 1;
       }
     });
-    appendAll(box, rows);
-    if (count > DIFF_LINES && !expanded) {
-      const toggle = button('Mostra tutte le ' + count + ' righe', 'more-btn', () => {
-        rows.forEach((row) => { row.hidden = false; });
-        toggle.remove();
-        ui.full.add('diff');
-      });
-      box.append(toggle);
+    if (count === 0) {
+      body.append(el('div', 'note', 'Nessuna differenza'));
+    } else {
+      appendAll(body, rows);
+    }
+    if (count > DIFF_LINES) {
+      const more = button('', 'more-btn', () => setAll(!ui.full.has('diff')));
+      const setAll = (all) => {
+        if (all) ui.full.add('diff');
+        else ui.full.delete('diff');
+        beyond.forEach((node) => { node.hidden = !all; });
+        more.textContent = all ? 'Mostra meno' : 'Mostra tutte le ' + count + ' righe';
+      };
+      setAll(ui.full.has('diff'));
+      body.append(more);
     }
     requestTokens(targets, null, diff.path || diff.shownPath || null, lines.join('\n'));
+    setClosed(ui.closed.has('diff'));
     return box;
   }
 
   function checklistNode(steps) {
     const list = el('ul', 'checklist');
     for (const step of steps) {
-      const state = STEP_LABELS[step.state] ? step.state : 'pending';
+      const state = step.state === 'done' || step.state === 'running' ? step.state : 'pending';
       const row = el('li', 'step step-' + state);
-      row.append(el('span', 'mark', STEP_LABELS[state]), el('span', 'step-text', step.text || ''));
+      const mark = state === 'done' ? icon(ICON.checkCircle, 'mark done')
+        : state === 'running' ? el('span', 'mark running')
+          : icon(ICON.empty, 'mark pending');
+      row.append(mark, el('span', 'step-text', step.text || ''));
       list.append(row);
     }
     return list;
   }
 
-  function sourcesList(sources) {
+  // Web pages Claude read or found: five at first, then all on request.
+  function sourcesList(sources, ui) {
+    const box = el('div', 'sources-box');
     const list = el('ul', 'sources');
+    const rows = [];
     for (const source of sources) {
       if (!source || typeof source.url !== 'string') continue;
       const link = el('a', '', source.title || source.url);
       link.setAttribute('href', source.url);
-      const row = el('li');
-      row.append(link);
+      const row = el('li', 'source');
+      row.append(link, el('span', 'source-host', hostOf(source.url)));
+      rows.push(row);
       list.append(row);
     }
-    return list;
+    box.append(list);
+    if (rows.length > SOURCES_SHOWN) {
+      const more = button('', 'more-btn', () => setAll(!ui.full.has('sources')));
+      const setAll = (all) => {
+        if (all) ui.full.add('sources');
+        else ui.full.delete('sources');
+        rows.forEach((row, index) => { row.hidden = !all && index >= SOURCES_SHOWN; });
+        more.textContent = all ? 'Mostra meno' : 'Mostra tutte le ' + rows.length + ' fonti';
+      };
+      setAll(ui.full.has('sources'));
+      box.append(more);
+    }
+    return box;
   }
 
   function answersList(answers) {
@@ -889,62 +1389,175 @@
     return box;
   }
 
-  function codeBlock(code, ui) {
-    const box = el('div', 'code-block');
-    if (code.path) box.append(el('div', 'code-path', code.path));
-    const text = code.text || '';
-    const targets = [];
-    const nodes = codeLines(text, code.firstLine ?? 1, targets);
-    box.append(textBlock(nodes, 'code', ui));
-    requestTokens(targets, null, code.path || null, text);
+  // Pictures of an action: one as it is, several as a grid of thumbnails, the first six at first.
+  function imageRow(paths, ui) {
+    const box = el('div', 'images');
+    if (paths.length === 1) {
+      box.append(pictureThumb(paths[0], 'single'));
+      return box;
+    }
+    const grid = el('div', 'thumbs');
+    const shown = () => (ui.full.has('images') ? paths : paths.slice(0, IMAGES_SHOWN));
+    const draw = () => grid.replaceChildren(...shown().map((path) => pictureThumb(path, 'grid')));
+    draw();
+    box.append(grid);
+    if (paths.length > IMAGES_SHOWN) {
+      const label = () => (ui.full.has('images') ? 'Mostra meno' : 'Mostra tutte le ' + paths.length + ' immagini');
+      const more = button(label(), 'more-btn', () => {
+        if (ui.full.has('images')) ui.full.delete('images');
+        else ui.full.add('images');
+        draw();
+        more.textContent = label();
+      });
+      box.append(more);
+    }
     return box;
   }
 
-  function toolBody(item, ui, diffInPreview, checklistLatest) {
-    const box = el('div', 'tool-body');
-    if (item.diff) {
-      if (!diffInPreview) box.append(renderDiff(item.diff, ui));
-    } else if (item.details) {
-      box.append(textBlock(codeLines(item.details, null, null), 'details', ui));
+  function widgetOrNull(item) {
+    return typeof item.widget === 'string' && item.widget ? item.widget : null;
+  }
+
+  // Language of the details of an action, as the Mac chooses it.
+  function detailLanguage(tool) {
+    switch (tool) {
+      case 'Bash': return 'shell';
+      case 'NotebookEdit': return 'python';
+      case 'Edit': case 'Read': case 'ExitPlanMode': case 'SendMessage': case 'Write': return null;
+      default: return 'json';
     }
-    if (item.code) box.append(codeBlock(item.code, ui));
-    if (item.result) box.append(textBlock(codeLines(item.result, null, null), 'result', ui));
-    if (item.sources && item.sources.length) box.append(sourcesList(item.sources));
-    if (item.answers && item.answers.length) box.append(answersList(item.answers));
-    if (item.files && item.files.length) box.append(chipRow(item.files));
-    if (item.savedOutput) box.append(chipRow([item.savedOutput]));
-    if (item.checklist && !checklistLatest) box.append(checklistNode(item.checklist));
+  }
+
+  // Connectors often answer with JSON.
+  function resultLanguage(item) {
+    return item.tool !== 'Bash' && /^[[{]/.test(item.result || '') ? 'json' : null;
+  }
+
+  // What is shown inside an action, when it is opened. A numbered file is shown only as its code.
+  function toolBody(item, ui) {
+    const box = el('div', 'tool-body');
+    if (item.checklist && fields.latestChecklist !== item.id) box.append(checklistNode(item.checklist));
+    if (item.code) {
+      box.append(numberedCode(item.code, ui));
+      return box;
+    }
+    const isExitPlan = item.tool === 'ExitPlanMode';
+    if (!item.diff && item.details) {
+      if (isExitPlan) {
+        box.append(richBlock(item.details, false));
+      } else {
+        box.append(textBlock(item.details, 'details', ui, {
+          language: detailLanguage(item.tool),
+          path: item.tool === 'Write' ? item.summary || null : null,
+          ansi: true,
+        }));
+      }
+    }
+    if (item.sources && item.sources.length) {
+      box.append(el('div', 'label', 'Fonti'), sourcesList(item.sources, ui));
+    } else if (item.result && !(isExitPlan && item.outcome === 'succeeded')) {
+      box.append(el('div', 'label', 'Risultato'));
+      if (item.tool === 'WebFetch' && item.outcome === 'succeeded' && item.result.length < TEXT_CHARS) {
+        box.append(richBlock(item.result, false));
+      } else {
+        const language = resultLanguage(item);
+        box.append(textBlock(item.result, 'result', ui, {
+          language,
+          wraps: !language && !HAS_COLUMNS.includes(item.tool),
+          ansi: true,
+        }));
+      }
+    }
+    if (item.savedOutput) {
+      box.append(button("Apri l'output completo", 'more-btn', () => post({ type: 'file', path: item.savedOutput })));
+    }
     return box;
+  }
+
+  // Outcome at the end of the row: a green check, a spinner, or the word for the others.
+  function outcomeNode(item) {
+    if (item.background === 'shell' && item.outcome === 'running') return el('span', 'tool-outcome muted', 'In background');
+    switch (item.outcome) {
+      case 'running': return el('span', 'spinner');
+      case 'succeeded': return icon(ICON.check, 'ok');
+      case 'failed': return el('span', 'tool-outcome danger', 'Non riuscita');
+      case 'denied': return el('span', 'tool-outcome muted', 'Rifiutata');
+      case 'interrupted': return el('span', 'tool-outcome muted', 'Interrotta');
+      default: return el('span');
+    }
   }
 
   function buildTool(item, ui) {
     const diff = item.diff || null;
-    const diffInPreview = !!diff && item.outcome === 'succeeded';
+    const applied = !['failed', 'denied', 'interrupted'].includes(item.outcome);
     const checklistLatest = !!item.checklist && fields.latestChecklist === item.id;
-    const widget = item.outcome === 'succeeded' && typeof item.widget === 'string' ? item.widget : '';
-
-    const summary = el('summary', 'tool-row');
-    summary.append(el('span', 'tool-title', item.title || item.tool || ''));
-    summary.append(el('span', 'tool-summary', item.summary || ''));
-    const outcome = OUTCOME_LABELS[item.outcome];
-    if (outcome) summary.append(el('span', 'tool-outcome', outcome));
-    if (diff) summary.append(el('span', 'tool-stat', '+' + (diff.added || 0) + ' −' + (diff.removed || 0)));
+    const answers = item.answers || [];
+    const files = item.files || [];
+    const images = item.images || [];
+    const hasDetails = item.background !== 'agent' && !checklistLatest && !answers.length && (!diff || !!item.result)
+      && !!(item.code || item.details || item.result || (item.sources && item.sources.length) || item.savedOutput);
 
     const wrap = el('div', 'tool');
-    wrap.append(lazyDetails('tool-fold', summary, ui,
-      () => toolBody(item, ui, diffInPreview, checklistLatest)));
+    const row = el('div', 'tool-row' + (hasDetails ? ' clickable' : ''));
+    row.append(icon(SYMBOLS[item.symbol] || ICON.settings, 'tool-icon'));
+    row.append(el('span', 'tool-title', item.title || item.tool || ''));
+    const summary = (item.summary || '').replace(/\n/g, ' ');
+    // The diff below shows the same file: its path is not repeated.
+    if (summary && !(diff && diff.shownPath === item.summary)) row.append(el('span', 'tool-summary', summary));
+    row.append(el('span', 'fill'), outcomeNode(item));
+    const chevron = hasDetails ? icon(ICON.right, 'chev') : null;
+    if (chevron) row.append(chevron);
+    wrap.append(row);
 
-    // Shown without opening: pictures, the latest checklist, diffs of finished actions.
     const preview = el('div', 'tool-preview');
-    if (item.images && item.images.length) preview.append(thumbRow(item.images));
-    if (item.caption) preview.append(el('div', 'caption', item.caption));
-    if (widget) preview.append(widgetBlock(widget, ui));
-    if (diffInPreview) preview.append(renderDiff(diff, ui));
+    if (diff) preview.append(renderDiff(diff, ui));
     if (checklistLatest) preview.append(checklistNode(item.checklist));
-    if (item.background) {
-      preview.append(button('Apri', 'open-bg', () => post({ type: 'background', id: item.id, kind: item.background })));
-    }
+    if (answers.length) preview.append(answersList(answers));
+    const widget = widgetOrNull(item);
+    if (widget && applied) preview.append(widgetBlock(widget, ui));
+    if (item.caption) preview.append(el('div', 'caption', item.caption));
+    for (const path of files) preview.append(sharedFile(path));
+    if (images.length) preview.append(imageRow(images, ui));
     if (preview.childNodes.length) wrap.append(preview);
+
+    if (hasDetails) {
+      const body = el('div', 'tool-details');
+      body.hidden = !ui.open;
+      const ensure = () => { if (!body.childNodes.length) body.append(toolBody(item, ui)); };
+      if (ui.open) ensure();
+      const toggle = () => {
+        ui.open = !ui.open;
+        body.hidden = !ui.open;
+        if (ui.open) ensure();
+        chevron.classList.toggle('open', ui.open);
+        row.setAttribute('aria-expanded', String(ui.open));
+      };
+      row.setAttribute('role', 'button');
+      row.setAttribute('aria-expanded', String(!!ui.open));
+      row.tabIndex = 0;
+      chevron.classList.toggle('open', !!ui.open);
+      row.addEventListener('click', toggle);
+      row.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          toggle();
+        }
+      });
+      wrap.append(body);
+    } else if (item.background === 'agent') {
+      // As on the Mac, the row opens the conversation of the agent; a command opens from the strip above the composer.
+      const open = () => post({ type: 'background', id: item.id, kind: item.background });
+      row.classList.add('clickable');
+      row.setAttribute('role', 'button');
+      row.tabIndex = 0;
+      row.append(icon(ICON.right, 'chev'));
+      row.addEventListener('click', open);
+      row.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        open();
+      });
+    }
     return wrap;
   }
 
@@ -953,9 +1566,9 @@
     switch (item.kind) {
       case 'user': node = buildUser(item); break;
       case 'assistant': node = buildAssistant(item); break;
-      case 'thinking': node = buildFolded('thinking', 'Ragionamento', item, ui); break;
-      case 'instructions': node = buildFolded('instructions', 'Istruzioni di Claude', item, ui); break;
-      case 'notice': node = buildNotice(item); break;
+      case 'thinking': node = buildThinking(item, ui); break;
+      case 'instructions': node = buildInstructions(item, ui); break;
+      case 'notice': node = buildNotice(item, ui); break;
       case 'tool': node = buildTool(item, ui); break;
       case 'diff': node = renderDiff(item, ui); break;
       default: node = el('div', 'unknown', item.text || ''); break;
@@ -988,7 +1601,7 @@
           const entry = entries.get(id);
           if (entry) renderAssistantBody(entry.node, entry.item);
         }
-      }, true);
+      });
     });
   }
 
@@ -996,6 +1609,7 @@
     entries.clear();
     dirtyIds.clear();
     order = [];
+    olderAsked = false;
     fields = Object.assign({}, message.fields || {});
     const fragment = document.createDocumentFragment();
     for (const item of message.items || []) {
@@ -1008,9 +1622,10 @@
     itemsBox.replaceChildren(fragment);
     applyChrome();
     scrollToBottom();
-    pendingBelow = false;
+    updateCopies();
     updateEmpty();
     updateToBottom();
+    maybeLoadOlder();
   }
 
   // The order list is authoritative; items it does not name keep their place at the end.
@@ -1040,7 +1655,7 @@
   }
 
   function applyItems(message) {
-    let grew = false;
+    const before = entries.size;
     withScroll(() => {
       const removed = message.removed || [];
       for (const id of removed) {
@@ -1064,11 +1679,14 @@
           entries.set(item.id, { item, node, ui });
           itemsBox.append(node);
           order.push(item.id);
-          grew = true;
         }
       }
       if (Array.isArray(message.order)) applyOrder(message.order);
-    }, grew);
+    });
+    // Older messages arrived: another page may be asked for if the top is still in view.
+    if (entries.size > before) olderAsked = false;
+    updateCopies();
+    maybeLoadOlder();
   }
 
   function applyText(message) {
@@ -1088,7 +1706,9 @@
         if (previous[key]) rerender(previous[key]);
         if (fields[key]) rerender(fields[key]);
       }
-    }, false);
+      updateCopies();
+    });
+    maybeLoadOlder();
   }
 
   function applyTheme(message) {
@@ -1109,6 +1729,7 @@
       case 'tokens': applyTokenReply(message); break;
       case 'drawing': applyDrawing(message); break;
       case 'remotePicture': applyRemotePicture(message); break;
+      case 'localPicture': applyLocalPicture(message); break;
       case 'previewReady': applyPreviewReady(message); break;
       default: break;
     }

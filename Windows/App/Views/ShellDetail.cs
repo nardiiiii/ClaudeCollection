@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Media;
 namespace ClaudeCollection.Views;
 
 /// A command in the background: what it has written so far, and a way to stop it while it runs.
-sealed class ShellDetail(MainWindow window, string chat, string item)
+sealed class ShellDetail(MainWindow window, string chat, string item, string title)
 {
     static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
 
@@ -69,7 +69,7 @@ sealed class ShellDetail(MainWindow window, string chat, string item)
         body.Width = Math.Clamp((window.Content.XamlRoot?.Size.Width ?? 800) - 120, 320, 680);
 
         using var closed = new CancellationTokenSource();
-        dialog = new ContentDialog { Title = "Comando in background", CloseButtonText = "Chiudi", Content = body };
+        dialog = new ContentDialog { Title = title == "" ? "Comando in background" : title, CloseButtonText = "Chiudi", Content = body };
         dialog.Resources["ContentDialogMaxWidth"] = 760.0;
         dialog.Opened += (_, _) => _ = Follow(closed.Token);
         dialog.Closed += (_, _) => closed.Cancel();
@@ -119,7 +119,7 @@ sealed class ShellDetail(MainWindow window, string chat, string item)
     void Apply(JsonObject found)
     {
         isRunning = found.Text("outcome") == "running";
-        if (found.Text("title") is { Length: > 0 } title && dialog is not null) dialog.Title = title;
+        if (found.Text("title") is { Length: > 0 } latest && dialog is not null) dialog.Title = latest;
         command.Text = found.Text("command");
         status.Text = found.Text("status");
         working.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;

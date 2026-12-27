@@ -10,17 +10,23 @@
 <body>
 <main id="scroll">
   <div id="column">
-    <button id="older" type="button" hidden>Mostra i messaggi precedenti</button>
+    <div id="older" role="status" aria-label="Carico i messaggi precedenti" hidden><span class="spinner"></span></div>
     <div id="items"></div>
-    <p id="empty" hidden>Scrivi un messaggio per iniziare</p>
+    <div id="empty" hidden>
+      <span class="icon" id="empty-icon" aria-hidden="true"></span>
+      <span class="spinner" id="empty-spinner" hidden></span>
+      <p id="empty-title"></p>
+      <p id="empty-line"></p>
+    </div>
     <div id="activity" hidden>
+      <span class="spinner" aria-hidden="true"></span>
       <span id="activity-text"></span>
       <span id="activity-time"></span>
-      <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span id="activity-esc">· Esc per interrompere</span>
     </div>
   </div>
 </main>
-<button id="to-bottom" type="button" title="Vai in fondo" aria-label="Vai in fondo" hidden>↓</button>
+<button id="to-bottom" class="to-bottom" type="button" hidden><span class="icon" id="to-bottom-icon" aria-hidden="true"></span><span id="to-bottom-text">Vai in fondo</span></button>
 <dialog id="zoom" class="zoom">
   <img alt="Disegno">
   <button id="zoom-close" class="zoom-close" type="button">Chiudi</button>

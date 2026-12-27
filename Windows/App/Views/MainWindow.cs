@@ -398,7 +398,8 @@ sealed partial class MainWindow : Window
     }
 
     /// What an agent or a command in the background is doing.
-    public Task ShowBackground(string chat, string item, bool isAgent) => isAgent ? new AgentDetail(this, chat, item).Show() : new ShellDetail(this, chat, item).Show();
+    public Task ShowBackground(string chat, string item, bool isAgent) => isAgent ? new AgentDetail(this, chat, item).Show() 
+        : new ShellDetail(this, chat, item, Store.Chats.GetValueOrDefault(chat)?.Fields.List("tasks").FirstOrDefault(t => t.Text("id") == item)?.Text("title") ?? "").Show();
 
     /// `pick`: Claude Code shows its own list of chats.
     public async Task LaunchInTerminal(string path, string? session = null, bool pick = false)

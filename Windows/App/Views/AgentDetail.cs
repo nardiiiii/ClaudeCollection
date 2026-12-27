@@ -79,7 +79,8 @@ sealed class AgentDetail(MainWindow window, string chat, string item)
             Remember(items);
             var fields = new JsonObject
             {
-                ["hasOlder"] = found.Flag("hasMore"), ["latestChecklist"] = found["latestChecklist"]?.DeepClone(), ["emptyText"] = "L'agente non ha ancora scritto nulla",
+                ["hasOlder"] = found.Flag("hasMore"), ["latestChecklist"] = found["latestChecklist"]?.DeepClone(), ["emptyText"] = "",
+                ["isBusy"] = found.Text("outcome") == "running",
             };
             var now = items.ToDictionary(i => i.Text("id"), i => i.ToJsonString());
             var ids = items.Select(i => i.Text("id")).ToList();

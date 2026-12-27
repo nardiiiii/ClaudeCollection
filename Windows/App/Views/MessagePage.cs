@@ -127,6 +127,11 @@ abstract partial class MessagePage : Grid
                 Send("localPicture", ("url", m["url"]), ("path", isPicture ? found : null));
                 break;
             case "file": Ui.Reveal(m.Text("path")); break;
+            // Only what the messages name: a preview, or a menu that can copy, for nothing else.
+            case "filePreview" when pictures.Contains(m.Text("path")): window.Dialogs.Run(() => Attachments.Preview(window, m.Text("path"))); break;
+            case "fileMenu" when pictures.Contains(m.Text("path")):
+                Attachments.Menu(window, m.Text("path")).ShowAt(web, new Windows.Foundation.Point(m.Number("x"), m.Number("y")));
+                break;
             case "key": window.PressKey((int)m.Number("code"), m.Flag("control"), m.Flag("shift")); break;
             case "copy": Ui.Copy(m.Text("text")); break;
             case "tokens": Colour(m); break;
