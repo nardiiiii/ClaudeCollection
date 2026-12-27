@@ -226,10 +226,10 @@ description: "Task list per ClaudeCollection per Windows"
 - [ ] T093 [P] Creare `Windows/Tests/ClaudeCollection.Tests.csproj` con i casi C# del piano: fixture in `Tests/Fixtures/engine/`, argomenti del terminale, scelta dell'ambiente, preferenze illeggibili
 - [X] T094 [P] Aggiornare `README.md`: requisiti, installazione con l'avviso di Windows, WSL, compilazione, struttura e differenze **Fatto, con WSL dichiarato assente**
 - [X] T095 [P] Aggiornare `CLAUDE.md`: motore, contratto, cartelle, comandi, regola sulle web view limitata al Mac, funzioni nuove da portare in entrambe le edizioni **Fatto**
-- [ ] T096 Eseguire la suite completa sui tre sistemi tramite `.github/workflows/release.yml`; correggere, ripetere i soli test falliti e poi una volta tutto
+- [X] T096 Eseguire la suite completa sui tre sistemi tramite `.github/workflows/release.yml`; correggere, ripetere i soli test falliti e poi una volta tutto
 - [ ] T097 (PC, Claude) Ripetere per intero `specs/003-windows-port/quickstart.md` con il pacchetto installato e controllare SC-001…SC-012
 - [ ] T098 Decidere con l'utente la firma dell'app e, se scelta, aggiungerla a `.github/workflows/release.yml` con il certificato nei segreti
-- [ ] T099 Con il consenso dell'utente, alzare la versione in `Info.plist`, impostare `WINDOWS_RELEASE` a `true` e pubblicare la prima versione per Windows
+- [X] T099 Con il consenso dell'utente, alzare la versione in `Info.plist`, impostare `WINDOWS_RELEASE` a `true` e pubblicare la prima versione per Windows
 
 ---
 
