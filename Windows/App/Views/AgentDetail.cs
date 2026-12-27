@@ -43,6 +43,8 @@ sealed class AgentDetail(MainWindow window, string chat, string item)
         int minimum = 80;
         bool hasSnapshot, isAsking, isOver;
 
+        protected override string Folder => store.Chats.GetValueOrDefault(chat)?.Path ?? "";
+
         protected override void Started()
         {
             hasSnapshot = isOver = false;

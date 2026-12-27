@@ -94,14 +94,16 @@ sealed partial class FilesPage : Grid
         hidden = Ui.IconButton(Icons.Show, "Mostra file nascosti", () => Run(ToggleHidden));
         SetHiddenLabel();
         var tools = Ui.Row(2,
-            Ui.IconButton(Icons.NewFolder, "Nuova cartella", () => Run(() => NewItem(true, Target()))),
-            Ui.IconButton(Icons.File, "Nuovo file di testo", () => Run(() => NewItem(false, Target()))),
-            Ui.IconButton(Icons.Import, "Importa file", () => Run(Import)),
+            Tool(Icons.NewFolder, "Nuova cartella", "Nuova cartella", () => Run(() => NewItem(true, Target()))),
+            Tool(Icons.File, "Nuovo file", "Nuovo file di testo", () => Run(() => NewItem(false, Target()))),
+            Tool(Icons.Import, "Importa file", "Copia file dal PC in questa cartella", () => Run(Import)),
             hidden,
-            Ui.IconButton(Icons.Folder, "Apri in Esplora file", () => Ui.Reveal(root ?? "")));
+            Tool(Icons.Folder, "Apri in Esplora file", "Apri la cartella in Esplora file", () => Ui.Reveal(root ?? "")));
         var bar = Ui.Columns(Ui.Rest, Ui.Fit);
         bar.ColumnSpacing = 8;
         bar.Margin = new Thickness(12, 4, 12, 4);
+        searchBox.MaxWidth = 300;
+        searchBox.HorizontalAlignment = HorizontalAlignment.Left;
         bar.Children.Add(searchBox.At(0, 0));
         bar.Children.Add(tools.At(0, 1));
         Children.Add(bar.At(0));
@@ -158,6 +160,14 @@ sealed partial class FilesPage : Grid
     }
 
     void Run(Func<Task> work) => window.Dialogs.Run(work);
+
+    /// A toolbar button: the name is the label of the Mac, the tip its longer help.
+    static Button Tool(string glyph, string name, string tip, Action click)
+    {
+        var button = Ui.IconButton(glyph, name, click);
+        ToolTipService.SetToolTip(button, tip);
+        return button;
+    }
 
     // Tree and search
 
@@ -346,11 +356,12 @@ sealed partial class FilesPage : Grid
         if (waiting) empty.Children.Add(ring);
         else if (rows.Count == 0)
         {
-            var text = root == null ? "Scegli un progetto dalla barra laterale per vedere i suoi file."
-                : problem != "" ? problem
-                : query != "" ? $"Nessun risultato per “{query}”"
-                : "Cartella vuota. Trascina qui dei file oppure creane di nuovi.";
-            empty.Children.Add(Ui.Text(text, secondary: true, wrap: true));
+            if (root == null) empty.Children.Add(Ui.Text("Scegli un progetto dalla barra laterale per vedere i suoi file.", secondary: true, wrap: true));
+            else if (problem != "") empty.Children.Add(Ui.Text(problem, secondary: true, wrap: true));
+            else if (query != "") empty.Children.Add(Ui.Nothing(Ui.Icon(Icons.Search, 48), $"Nessun risultato per “{query}”"));
+            else empty.Children.Add(Ui.Nothing(Ui.Icon(Icons.Folder, 48), "Cartella vuota", "Trascina qui dei file oppure creane di nuovi.",
+                Ui.Button("Nuova cartella", () => Run(() => NewItem(true, Target()))),
+                Ui.Button("Importa file…", () => Run(Import))));
         }
         empty.Visibility = waiting || rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -400,14 +411,19 @@ sealed partial class FilesPage : Grid
         e.Handled = true;
         e.ItemContainer.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         e.ItemContainer.MinHeight = 30;
+        // By position, so that a reused row gets the right stripe.
+        Stripe(e.ItemContainer, e.ItemIndex);
         foreach (var width in Widths) cell.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
         var size = row.Item.Size is { } bytes && !row.Item.IsDirectory ? FormatSize(bytes) : "—";
         cell.Children.Add(NameCell(row).At(0, 0));
         cell.Children.Add(Ui.Text(row.Item.Date is { } ms ? FormatDate(ms) : "—", 12, secondary: true).At(0, 1));
         cell.Children.Add(Ui.Text(size, 12, secondary: true).At(0, 2));
-        ToolTipService.SetToolTip(cell, row.Item.Path);
         e.ItemContainer.ContextFlyout = RowMenu(row);
     }
+
+    /// Every other row has a background, as the Mac's alternating rows.
+    static void Stripe(Control container, int index) =>
+        container.Background = index % 2 == 1 ? Ui.Tint(12) : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 
     Grid NameCell(Row row)
     {
@@ -425,9 +441,7 @@ sealed partial class FilesPage : Grid
             arrow = button;
         }
         name.Children.Add(Ui.Row(0, new Border { Width = row.Depth * 20 }, arrow).At(0, 0));
-        var icon = Ui.Icon(row.Item.IsDirectory ? Icons.Folder : Icons.File, 14);
-        icon.VerticalAlignment = VerticalAlignment.Center;
-        name.Children.Add(icon.At(0, 1));
+        name.Children.Add(FileIcons.Element(row.Item.Path, row.Item.IsDirectory).At(0, 1));
         name.Children.Add(Ui.Text(row.Item.Name).At(0, 2));
         if (row.Folder != "")
         {
@@ -456,12 +470,13 @@ sealed partial class FilesPage : Grid
             if (single is { IsDirectory: false }) menu.Items.Add(Ui.Item("Apri con…", () => Run(() => OpenWith(single!))));
             menu.Items.Add(Ui.Item("Anteprima", () => Run(() => Preview(items[0])), Icons.Show));
             menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(Ui.Item("Rinomina…", () => Run(() => Rename(single!)), Icons.Rename, single != null));
+            if (single is { } only) menu.Items.Add(Ui.Item("Rinomina…", () => Run(() => Rename(only)), Icons.Rename));
             menu.Items.Add(Ui.Item("Duplica", () => Run(() => Duplicate(items))));
             menu.Items.Add(Ui.Item("Copia", () => Run(() => CopyFiles(items)), Icons.Copy));
             menu.Items.Add(Ui.Item("Incolla", () => Run(() => Paste(Target())), Icons.Paste, ClipboardHasFiles()));
             menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(Ui.Item("Mostra in Esplora file", () => Ui.Reveal(items[0].Path), Icons.Folder));
+            // One window per item, as the Mac reveals them all; not more than ten at once.
+            menu.Items.Add(Ui.Item("Mostra in Esplora file", () => { foreach (var item in items.Take(10)) Ui.Reveal(item.Path); }, Icons.Folder));
             menu.Items.Add(Ui.Item("Copia percorso", () => Ui.Copy(string.Join(Environment.NewLine, items.Select(i => i.Path))), Icons.Copy));
             menu.Items.Add(new MenuFlyoutSeparator());
             menu.Items.Add(Ui.Item("Sposta nel Cestino", () => Run(() => Trash(items)), Icons.Delete));
@@ -571,19 +586,18 @@ sealed partial class FilesPage : Grid
     async Task<bool> Present(string path)
     {
         if (File.Exists(path) || Directory.Exists(path)) return true;
-        await window.Dialogs.Tell("Elemento non trovato", "Non esiste più nella cartella. L'elenco viene aggiornato.");
+        // As the Mac: no message, the list is simply brought up to date.
         await Reload();
         return false;
     }
 
+    /// Opens each item as the Mac does: a file in its app, a folder in a window of its own.
     async Task OpenAll(IReadOnlyList<FileItem> items)
     {
         foreach (var item in items)
         {
             if (!await Present(item.Path)) return;
-            if (item.IsDirectory && query != "") Ui.Reveal(item.Path); // the results have no levels to open
-            else if (item.IsDirectory) await ToggleFolder(item);
-            else Process.Start(new ProcessStartInfo(item.Path) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(item.Path) { UseShellExecute = true });
         }
     }
 
@@ -648,6 +662,7 @@ sealed partial class FilesPage : Grid
     async Task Rename(FileItem item)
     {
         var box = new TextBox { Text = item.Name, MinWidth = 320 };
+        var content = Ui.Column(8, Ui.Text($"Inserisci un nuovo nome per “{item.Name}”.", wrap: true), box);
         box.Loaded += (_, _) =>
         {
             // The extension is left out of the selection, so only the name changes.
@@ -658,7 +673,7 @@ sealed partial class FilesPage : Grid
         var dialog = new ContentDialog
         {
             Title = "Rinomina", PrimaryButtonText = "Rinomina", CloseButtonText = "Annulla",
-            DefaultButton = ContentDialogButton.Primary, Content = box,
+            DefaultButton = ContentDialogButton.Primary, Content = content,
         };
         if (await window.Dialogs.Show(dialog) != ContentDialogResult.Primary) return;
         var name = box.Text.Trim();
@@ -785,13 +800,25 @@ sealed partial class FilesPage : Grid
 
     static double? Optional(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue(out double d) ? d : null;
 
-    static string FormatSize(double bytes) => bytes switch
+    /// As ByteCountFormatter ".file" on the Mac: decimal units up to TB, one decimal at most, in the language of the system.
+    static string FormatSize(double bytes)
     {
-        < 1024 => $"{bytes:0} B",
-        < 1024 * 1024 => $"{bytes / 1024:0} KB",
-        _ => $"{bytes / (1024 * 1024):0.0} MB",
-    };
+        if (bytes == 0) return "Zero KB";
+        if (bytes < 1000) return $"{bytes:0} byte";
+        // The same decimals as the Mac: none for KB, one for MB, two from GB up.
+        (string Name, string Format)[] units = [("KB", "0"), ("MB", "0.#"), ("GB", "0.##"), ("TB", "0.##")];
+        var value = bytes / 1000;
+        var unit = 0;
+        // What would be rounded to 1000 moves to the next unit.
+        while (unit < units.Length - 1 && Math.Round(value, unit, MidpointRounding.AwayFromZero) >= 1000)
+        {
+            value /= 1000;
+            unit++;
+        }
+        return $"{value.ToString(units[unit].Format, CultureInfo.CurrentCulture)} {units[unit].Name}";
+    }
 
+    /// "27 dic 2026, 02:07": the date and the short time, as the Mac.
     static string FormatDate(double milliseconds) =>
-        DateTimeOffset.FromUnixTimeMilliseconds((long)milliseconds).LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
+        DateTimeOffset.FromUnixTimeMilliseconds((long)milliseconds).LocalDateTime.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture);
 }

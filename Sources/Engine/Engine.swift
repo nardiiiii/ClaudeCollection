@@ -94,6 +94,7 @@ final class Engine {
                     "minimum": ClaudeInstallation.minimumVersion]
         case "projects.scan": return try await scanProjects(p)
         case "projects.rows": return rows(p)
+        case "projects.info": return try projectInfo(p.string("path"))
         case "projects.recent": return recentProjects()
         case "projects.create": return try createProject(p)
         case "chats.list": return try await listChats(p.string("path"))
@@ -105,8 +106,10 @@ final class Engine {
         case "composer.search":
             let commands = try chat(p).commands
             let text = try p.string("text")
-            guard let query = SlashSearch.query(in: text, cursor: p.int("cursor") ?? text.utf16.count) else { return ["open": false] }
-            return ["open": true, "loading": commands == nil, "commands": SlashSearch.results(commands ?? [], query: query).map(EngineMessages.command)]
+            // The command already written in full: Enter sends it instead of completing it.
+            let exact = SlashSearch.exactMatch(commands ?? [], in: text).map(EngineMessages.command) ?? NSNull() as Any
+            guard let query = SlashSearch.query(in: text, cursor: p.int("cursor") ?? text.utf16.count) else { return ["open": false, "exact": exact] }
+            return ["open": true, "exact": exact, "loading": commands == nil, "commands": SlashSearch.results(commands ?? [], query: query).map(EngineMessages.command)]
         case "code.tokens":
             guard let language = p.optional("language").flatMap(CodeLanguage.init(label:)) ?? p.optional("path").flatMap(CodeLanguage.init(path:)) else { return ["tokens": []] }
             let code = try p.string("text")
@@ -177,11 +180,6 @@ final class Engine {
         let isFavorite = { (q: Project) in favorites.contains(Paths.key(q.path)) }
         let matching = known.filter { $0.matches(search) }
         let severalRoots = Set(known.map(\.root)).count > 1
-        func row(_ q: Project, location: String?) -> JSONObject {
-            ["path": q.path, "name": q.name, "location": location ?? NSNull(), "chats": q.chats.count, "isContainer": q.isContainer,
-             "selectable": true, "activity": chats.activity[q.path].map { $0 == .waiting ? "waiting" : "working" } ?? NSNull(),
-             "date": q.lastActivity.map(EngineMessages.date) ?? NSNull()]
-        }
         func flat(_ list: [Project]) -> [JSONObject] {
             list.sorted { sort.precedes(($0.name, $0.lastActivity ?? .distantPast), ($1.name, $1.lastActivity ?? .distantPast)) }
                 .map { row($0, location: [severalRoots && !$0.isRoot ? $0.rootName : "", $0.location].filter { !$0.isEmpty }.joined(separator: "/")) }
@@ -200,6 +198,23 @@ final class Engine {
         }
         return ["favorites": flat(matching.filter(isFavorite)), "projects": list, "total": known.count,
                 "containers": known.filter(\.isContainer).map { ["path": $0.path, "isRoot": $0.isRoot] as JSONObject }]
+    }
+
+    private func row(_ q: Project, location: String?) -> JSONObject {
+        ["path": q.path, "name": q.name, "location": location ?? NSNull(), "chats": q.chats.count, "isContainer": q.isContainer,
+         "selectable": true, "activity": chats.activity[q.path].map { $0 == .waiting ? "waiting" : "working" } ?? NSNull(),
+         "date": q.lastActivity.map(EngineMessages.date) ?? NSNull()]
+    }
+
+    /// A project whatever the sidebar shows, with how many projects it holds.
+    private func projectInfo(_ path: String) throws -> JSONObject {
+        guard let project = projects.first(where: { Paths.same($0.path, path) }).map(withoutEmptyChats) else {
+            throw EngineError(code: "unknownProject", message: "Il progetto non è più nell'elenco.")
+        }
+        var info = row(project, location: project.location)
+        info["root"] = project.root
+        info["inside"] = projects.count { !$0.isContainer && !Paths.same($0.path, project.path) && Paths.relative($0.path, to: project.path) != nil }
+        return info
     }
 
     /// For the menu outside the window: it opens at once, so chats that have not been read yet have no title.

@@ -9,7 +9,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
-using Windows.System;
 
 namespace ClaudeCollection.Views;
 
@@ -17,16 +16,33 @@ sealed partial class MainWindow : Window
 {
     public Store Store { get; } = new();
     public Dialogs Dialogs { get; }
-    readonly ProjectPage project;
+    readonly ProjectHeader header;
+    readonly ChatList chats;
+    readonly Border headerLine = new() { Height = 1 };
+    readonly StackPanel nothing;
+    readonly Grid opening = new() { Visibility = Visibility.Collapsed };
+    readonly WelcomePage welcome;
+    readonly Grid columns = Ui.Columns(new GridLength(280), Ui.Rest).At(1);
+    readonly StackPanel tools;
+    readonly LimitsCompactButton compactLimits;
     readonly ChatPage chat;
     readonly FilesPage files;
     readonly GitPage git;
-    readonly SelectorBar tabs = new() { Padding = new Thickness(12, 0, 12, 0) };
+    readonly SelectorBar tabs = new() { VerticalAlignment = VerticalAlignment.Center };
     /// The chat tab is the one shown.
     public bool ShowsChats => tabs.SelectedItem == chatTab;
     public event Action? TabChanged;
 
-    readonly SelectorBarItem chatTab = new() { Text = "Chat" }, filesTab = new() { Text = "File" }, gitTab = new() { Text = "Git" };
+    readonly SelectorBarItem chatTab = Tab("Chat", Ui.Claude(16, isPlain: true), 1), filesTab = Tab("File", Ui.Icon(Icons.File, 16), 2), gitTab = Tab("Git", Ui.Branch(16), 3);
+
+    static SelectorBarItem Tab(string name, FrameworkElement icon, int number)
+    {
+        var tab = new SelectorBarItem { Child = icon };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tab, name);
+        ToolTipService.SetToolTip(tab, $"{name} (Ctrl+{number})");
+        return tab;
+    }
+
     readonly Sidebar sidebar;
     readonly Grid content = new();
     readonly InfoBar notice = new() { Severity = InfoBarSeverity.Warning, IsOpen = false, Margin = new Thickness(12), Visibility = Visibility.Collapsed };
@@ -49,31 +65,55 @@ sealed partial class MainWindow : Window
         var icon = Path.Combine(AppContext.BaseDirectory, "ClaudeCollection.ico");
         if (File.Exists(icon)) AppWindow.SetIcon(icon);
 
-        var root = Ui.Rows(new GridLength(40), Ui.Rest);
+        var root = Ui.Rows(new GridLength(48), Ui.Rest);
         Dialogs = new Dialogs(root);
-        var bar = new Grid { Padding = new Thickness(16, 0, 0, 0) }.At(0);
-        bar.Children.Add(Ui.Text("ClaudeCollection", 12));
-        root.Children.Add(bar);
-        SetTitleBar(bar);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
 
         sidebar = new Sidebar(this);
-        project = new ProjectPage(this);
+        header = new ProjectHeader(this) { Padding = new Thickness(32, 12, 32, 16) };
+        chats = new ChatList(this) { Margin = new Thickness(32, 20, 32, 0) };
         chat = new ChatPage(this);
         files = new FilesPage(this);
         git = new GitPage(this);
+        welcome = new WelcomePage(this);
+        nothing = Ui.Nothing(Ui.Icon(Icons.Panel, 40), "Nessun progetto selezionato", "Scegli un progetto dalla barra laterale per vedere le sue chat.");
+        compactLimits = new LimitsCompactButton(this) { VerticalAlignment = VerticalAlignment.Center };
+
+        // Only the middle of the bar moves the window: the rest are buttons.
+        var bar = Ui.Columns(Ui.Fit, Ui.Rest, Ui.Fit, new GridLength(146));
+        var handle = new Grid { Padding = new Thickness(8, 0, 0, 0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        handle.Children.Add(Ui.Text("ClaudeCollection", 12));
+        bar.Children.Add(Ui.Row(6, Ui.IconButton(Icons.Panel, "Mostra o nascondi la barra laterale", ToggleSidebar), compactLimits));
+        ((FrameworkElement)bar.Children[0]).Margin = new Thickness(8, 0, 0, 0);
+        bar.Children.Add(handle.At(0, 1));
         foreach (var tab in new[] { chatTab, filesTab, gitTab }) tabs.Items.Add(tab);
         tabs.SelectedItem = chatTab;
+        tools = Ui.Row(6, tabs, Ui.IconButton(Icons.Refresh, "Aggiorna (F5)", () => Dialogs.Run(Store.Reload))).At(0, 2);
+        bar.Children.Add(tools);
+        root.Children.Add(bar);
+        SetTitleBar(handle);
+
         var right = Ui.Rows(Ui.Fit, Ui.Fit, Ui.Fit, Ui.Rest).At(0, 1);
         right.Background = Ui.Tint(12);
+        Ui.Themed(headerLine, "DividerStrokeColorDefaultBrush", b => headerLine.Background = b);
         right.Children.Add(notice.At(0));
-        right.Children.Add(new UpdateNotice(updater, () => Dialogs.Run(InstallUpdate)).At(1));
-        right.Children.Add(tabs.At(2));
+        right.Children.Add(header.At(1));
+        right.Children.Add(headerLine.At(2));
         right.Children.Add(content.At(3));
-        foreach (var page in new UIElement[] { project, files, git, chat }) content.Children.Add(page);
-        var columns = Ui.Columns(new GridLength(300), Ui.Rest).At(1);
+        foreach (var page in new UIElement[] { chats, nothing, files, git, chat }) content.Children.Add(page);
+        // Above the content, not in its place: an open chat keeps its state.
+        var progress = Ui.Column(10, new ProgressRing { Width = 28, Height = 28 }, Ui.Text("Apertura della chat…", secondary: true));
+        progress.HorizontalAlignment = HorizontalAlignment.Center;
+        progress.VerticalAlignment = VerticalAlignment.Center;
+        opening.Children.Add(progress);
+        Ui.Themed(opening, "SolidBackgroundFillColorBaseBrush", b => opening.Background = b);
+        Grid.SetRowSpan(opening, 4);
+        right.Children.Add(opening);
         columns.Children.Add(sidebar);
         columns.Children.Add(right);
         root.Children.Add(columns);
+        root.Children.Add(welcome.At(1));
+        root.Children.Add(new UpdateNotice(updater, () => Dialogs.Run(InstallUpdate)).At(1));
         Content = root;
 
         shortcuts = new Shortcuts(this, root);
@@ -90,6 +130,7 @@ sealed partial class MainWindow : Window
         tabs.SelectionChanged += (_, _) => { ShowSelection(); ShowTools(); TabChanged?.Invoke(); };
         Store.SelectionChanged += () => { ShowSelection(); ShowTools(); };
         Store.OpenChatsChanged += ShowSelection;
+        Store.OpeningChanged += ShowOpening;
         Store.ChatShown += () => tabs.SelectedItem = chatTab;
         Store.Engine.Exited += () => gitPath = null; // a new engine does not know it
         Store.Failed += message => { notice.Message = message; notice.IsOpen = true; notice.Visibility = Visibility.Visible; };
@@ -103,7 +144,31 @@ sealed partial class MainWindow : Window
         AppWindow.Closing += Closing;
         AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
         root.Loaded += (_, _) => { Dialogs.Run(Store.Start); updater.Start(); };
+        ShowSidebar();
         ShowSelection();
+    }
+
+    void ToggleSidebar()
+    {
+        Store.Preferences.ShowsSidebar = !Store.Preferences.ShowsSidebar;
+        Store.Preferences.Save();
+        ShowSidebar();
+    }
+
+    /// Without the sidebar its limits move to the title bar.
+    void ShowSidebar()
+    {
+        var isShown = Store.Preferences.ShowsSidebar;
+        sidebar.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
+        columns.ColumnDefinitions[0].Width = isShown ? new GridLength(280) : new GridLength(0);
+        compactLimits.Visibility = isShown || !Store.Roots.Any() ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void ShowOpening()
+    {
+        var isOpening = Store.Opening != null && Store.Same(Store.Opening, Store.Selected);
+        opening.Visibility = isOpening ? Visibility.Visible : Visibility.Collapsed;
+        ((ProgressRing)((StackPanel)opening.Children[0]).Children[0]).IsActive = isOpening;
     }
 
     /// In the middle of the screen, and never larger than it. Windows wants real pixels here.
@@ -126,21 +191,35 @@ sealed partial class MainWindow : Window
     /// A key pressed in the page of the messages.
     public void PressKey(int code, bool isControl, bool isShift) => shortcuts.Press(code, isControl, isShift);
 
-    public void FocusSearch() => sidebar.FocusSearch();
+    public void FocusSearch()
+    {
+        if (!Store.Preferences.ShowsSidebar) ToggleSidebar();
+        sidebar.FocusSearch();
+    }
 
     void ShowSelection()
     {
         if (isQuitting) return; // the last events of the engine can arrive after the window has gone
         var isChat = Store.Selected == null || tabs.SelectedItem == chatTab;
-        tabs.Visibility = Store.Selected == null ? Visibility.Collapsed : Visibility.Visible;
+        static Visibility When(bool isShown) => isShown ? Visibility.Visible : Visibility.Collapsed;
+        var hasRoots = Store.Roots.Any();
+        welcome.Visibility = When(!hasRoots);
+        columns.Visibility = When(hasRoots);
+        tools.Visibility = When(hasRoots && Store.Selected != null);
+        ShowSidebar();
+        ShowOpening();
         Store.SetChatOnScreen(isChat && AppWindow.IsVisible);
         ClearSeen();
         var open = isChat ? Store.VisibleChat : null;
         // Before its content: a hidden control cannot take the focus.
         chat.Visibility = open == null ? Visibility.Collapsed : Visibility.Visible;
         if (isChat) chat.Show(open);
-        project.Visibility = isChat && open == null ? Visibility.Visible : Visibility.Collapsed;
-        if (isChat && open == null) project.Show(Store.Selected);
+        // The project stays above its three views; an open chat takes the whole space.
+        header.Visibility = headerLine.Visibility = When(Store.Selected != null && open == null);
+        if (open == null) header.Show(Store.Selected);
+        chats.Visibility = When(isChat && open == null && Store.Selected != null);
+        if (isChat && open == null) chats.Show(Store.Selected);
+        nothing.Visibility = When(Store.Selected == null);
     }
 
     public Task Go(int tab)
@@ -296,22 +375,37 @@ sealed partial class MainWindow : Window
             }
             catch (EngineException e) when (e.Code is "claudeMissing" or "folderMissing" or "invalidOptions")
             {
-                await Dialogs.Tell(e.Code switch
-                {
-                    "claudeMissing" => "Claude Code non è installato",
-                    "folderMissing" => "La cartella del progetto non è disponibile",
-                    _ => "Controlla le opzioni extra",
-                }, e.Message);
+                await Explain(e, path);
                 return;
             }
+        }
+    }
+
+    async Task Explain(EngineException e, string path)
+    {
+        switch (e.Code)
+        {
+            case "claudeMissing":
+                await Dialogs.Tell("Claude Code non è installato", "Installalo da claude.com/claude-code e controlla che il comando “claude” funzioni nel terminale, poi riprova.");
+                break;
+            case "folderMissing":
+                await Dialogs.Tell("La cartella del progetto non è disponibile", $"{path}\n\nPotrebbe essere stata spostata, rinominata o eliminata. Aggiorna l'elenco dei progetti.");
+                break;
+            default:
+                if (await Dialogs.TellOrSettings("Controlla le opzioni extra", e.Message)) await ShowSettings();
+                break;
         }
     }
 
     /// What an agent or a command in the background is doing.
     public Task ShowBackground(string chat, string item, bool isAgent) => isAgent ? new AgentDetail(this, chat, item).Show() : new ShellDetail(this, chat, item).Show();
 
-    public async Task LaunchInTerminal(string path, string? session = null) =>
-        ExternalTerminal.Open(await Store.Engine.Ask("terminal.command", new() { ["path"] = path, ["session"] = session }));
+    /// `pick`: Claude Code shows its own list of chats.
+    public async Task LaunchInTerminal(string path, string? session = null, bool pick = false)
+    {
+        try { ExternalTerminal.Open(await Store.Engine.Ask("terminal.command", new() { ["path"] = path, ["session"] = session, ["pick"] = pick })); }
+        catch (EngineException e) when (e.Code is "claudeMissing" or "folderMissing" or "invalidOptions") { await Explain(e, path); }
+    }
 
     public async Task ContinueLast(string path)
     {
@@ -325,88 +419,11 @@ sealed partial class MainWindow : Window
         if (result?.Path is { Length: > 0 } path) await Store.AddRoot(path);
     }
 
-    public async Task NewProject()
-    {
-        var roots = Store.Roots.ToList();
-        if (roots.Count == 0) { await AddRoot(); return; }
-        var name = new TextBox { Header = "Nome", PlaceholderText = "nome-del-progetto" };
-        var where = new ComboBox { Header = "Cartella", ItemsSource = roots, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var dialog = new ContentDialog
-        {
-            Title = "Nuovo progetto", PrimaryButtonText = "Crea", CloseButtonText = "Annulla", DefaultButton = ContentDialogButton.Primary, IsPrimaryButtonEnabled = false,
-            Content = Ui.Column(12, Ui.Text("Verrà creata una cartella con un CLAUDE.md.", wrap: true), name, where),
-        };
-        name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = name.Text.Trim() != "";
-        if (await Dialogs.Show(dialog) != ContentDialogResult.Primary) return;
-        var made = await Store.Engine.Ask("projects.create", new() { ["name"] = name.Text.Trim(), ["root"] = roots[where.SelectedIndex] });
-        await Store.Reload();
-        Store.Select(made.Text("path"));
-        await Launch(made.Text("path"));
-    }
+    public Task NewProject() => Store.Roots.Any() ? new NewProjectDialog(this).Show() : AddRoot();
 
     public async Task ShowSettings()
     {
-        var p = Store.Preferences;
-        var roots = new StackPanel { Spacing = 4 };
-        void ListRoots()
-        {
-            roots.Children.Clear();
-            foreach (var path in Store.Roots.ToList())
-            {
-                var row = Ui.Columns(Ui.Rest, Ui.Fit);
-                row.Children.Add(Ui.Text(path));
-                row.Children.Add(Ui.Button("Rimuovi", () => Dialogs.Run(async () => { await Store.RemoveRoot(path); ListRoots(); })).At(0, 1));
-                roots.Children.Add(row);
-            }
-        }
-        ListRoots();
-        var destination = new ComboBox { Header = "Apri le chat in", ItemsSource = new List<string> { "Questa app", "Terminale" }, SelectedIndex = p.Terminal switch { "app" => 0, "terminal" => 1, _ => -1 }, PlaceholderText = "Chiedi alla prima chat" };
-        var flags = new TextBox { Header = "Opzioni extra", PlaceholderText = "es. --model opus", Text = p.ExtraFlags };
-        var flat = new ToggleSwitch { Header = "Mostra i progetti in un elenco unico", OnContent = "Sì", OffContent = "No", IsOn = p.Flat };
-        var notify = new ToggleSwitch { Header = "Notifiche quando una chat finisce o ti aspetta", OnContent = "Sì", OffContent = "No", IsOn = p.Notifications };
-        var blocked = Ui.Text("Windows non mostra le notifiche di questa app: controlla Impostazioni di Windows > Sistema > Notifiche.", 12, secondary: true, wrap: true);
-        blocked.Visibility = notifications.IsBlocked ? Visibility.Visible : Visibility.Collapsed;
-        var stays = new ToggleSwitch { Header = "Chiudendo la finestra, resta attiva vicino all'orologio", OnContent = "Sì", OffContent = "No", IsOn = p.StaysInTray };
-        var claude = Ui.Text("Claude Code: ricerca in corso…", 12, secondary: true, wrap: true);
-        Dialogs.Run(async () =>
-        {
-            var status = await Store.Engine.Ask("claude.status");
-            claude.Text = status.Flag("installed") ? $"Claude Code {status.Text("version")}: {status.Text("path")}" : "Claude Code non trovato";
-        });
-        var installs = false;
-        // Here and not in a dialog: Windows shows one at a time.
-        var outcome = Ui.Text("", 12, secondary: true, wrap: true);
-        outcome.Visibility = Visibility.Collapsed;
-        var install = Ui.Button("Aggiorna e riavvia", () => { installs = true; Dialogs.Dismiss(); }, accent: true);
-        install.Visibility = Visibility.Collapsed;
-        Button check = null!;
-        check = Ui.Button(updater.CanInstall ? "Cerca aggiornamenti" : "Scarica l'ultima versione", () => Dialogs.Run(async () =>
-        {
-            if (!updater.CanInstall) { await Launcher.LaunchUriAsync(new Uri(Updater.Page)); return; }
-            check.IsEnabled = false;
-            outcome.Visibility = Visibility.Visible;
-            outcome.Text = "Ricerca in corso…";
-            try
-            {
-                var newer = await updater.CheckNow();
-                outcome.Text = newer == null ? $"La versione {updater.InstalledVersion} è la più recente."
-                    : $"Versione {newer} disponibile. L'app si chiuderà e si riaprirà aggiornata.";
-                install.Visibility = newer != null && updater.State != Updater.Stage.Installing ? Visibility.Visible : Visibility.Collapsed;
-            }
-            catch (Exception e) { outcome.Text = "Impossibile cercare aggiornamenti. " + Updater.Explain(e); }
-            check.IsEnabled = true;
-        }));
-        var panel = Ui.Column(16,
-            Ui.Column(8, Ui.Text("Cartelle dei progetti", bold: true), roots, Ui.Button("Aggiungi cartella…", () => Dialogs.Run(async () => { await AddRoot(); ListRoots(); }))),
-            flat, Ui.Column(4, notify, blocked), stays, destination, flags, new ActiveHours(this), claude,
-            Ui.Column(8, Ui.Text($"ClaudeCollection {updater.InstalledVersion}", 12, secondary: true), outcome, Ui.Row(8, check, install)));
-        await Dialogs.Show(new ContentDialog { Title = "Impostazioni", CloseButtonText = "Fine", Content = new ScrollViewer { Content = panel, Padding = new Thickness(0, 0, 16, 0) } });
-        if (destination.SelectedIndex >= 0) p.Terminal = destination.SelectedIndex == 1 ? "terminal" : "app";
-        p.Flat = flat.IsOn;
-        p.Notifications = notify.IsOn;
-        p.StaysInTray = stays.IsOn;
-        await Store.Changed();
-        if (flags.Text.Trim() != p.ExtraFlags) await Store.SetExtraFlags(flags.Text.Trim());
-        if (installs) await InstallUpdate();
+        if (await new SettingsDialog(this, updater, notifications).Show()) await InstallUpdate();
+        ShowSelection(); // the roots may have changed
     }
 }

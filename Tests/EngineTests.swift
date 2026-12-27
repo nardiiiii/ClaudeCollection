@@ -227,4 +227,19 @@ import Testing
         #expect(ExtraOptions.split(#"--add-dir C:\Dati\x"#) == ["--add-dir", #"C:\Dati\x"#])
     }
     #endif
+
+    /// A folder whose name only starts the same is not inside, and neither are the levels between.
+    @MainActor @Test func aContainerCountsOnlyTheProjectsInsideIt() async throws {
+        let root = temporaryFolder()
+        for path in ["gruppo/a", "gruppo/altri/b", "gruppo-due/c"] {
+            let folder = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data().write(to: folder.appendingPathComponent("CLAUDE.md"))
+        }
+        let engine = engine(FakeWorld()) { _ in }
+        _ = try await engine.answer("projects.scan", Params(["roots": [root.path]]))
+        let info = try await engine.answer("projects.info", Params(["path": root.appendingPathComponent("gruppo").path]))
+        #expect(info["inside"] as? Int == 2)
+        #expect(info["isContainer"] as? Bool == true)
+    }
 }

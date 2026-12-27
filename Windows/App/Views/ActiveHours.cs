@@ -40,7 +40,6 @@ sealed partial class ActiveHours : StackPanel
         foreach (var (number, shortName, name) in Days)
         {
             var toggle = new ToggleButton { Content = shortName, MinWidth = 52 };
-            ToolTipService.SetToolTip(toggle, name);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, name);
             toggle.Click += (_, _) => Toggled(number, toggle.IsChecked == true);
             toggles.Add((number, toggle));
@@ -49,7 +48,6 @@ sealed partial class ActiveHours : StackPanel
         start.SelectionChanged += (_, _) => { if (!loading && start.SelectedItem is Clock from) StartChanged(from.Minutes); };
         end.SelectionChanged += (_, _) => { if (!loading && end.SelectedItem is Clock to) EndChanged(to.Minutes); };
 
-        Children.Add(Ui.Text("Limiti", bold: true));
         Children.Add(toggleRow);
         Children.Add(Ui.Row(12, start, end));
         Children.Add(Ui.Text("La previsione settimanale conta solo queste ore.", 12, secondary: true, wrap: true));

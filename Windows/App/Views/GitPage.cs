@@ -54,10 +54,9 @@ sealed partial class GitPage : Grid
 
     // Not ready yet, or no repository.
     readonly StackPanel state = Ui.Column(12);
-    readonly ProgressRing stateRing = new() { Width = 28, Height = 28 };
-    readonly TextBlock stateTitle = Ui.Text("", 16, bold: true, wrap: true);
-    readonly TextBlock stateDetail = Ui.Text("", secondary: true, wrap: true);
-    readonly Button retry;
+    /// The project whose kind is known, and whether it only holds other projects.
+    string? containerOf;
+    bool isContainer;
 
     // Ready: the bar above, then the graph and the details.
     readonly Grid body = Ui.Rows(Ui.Fit, Ui.Rest);
@@ -68,8 +67,6 @@ sealed partial class GitPage : Grid
     };
     readonly ListView commits;
     readonly StackPanel emptyPanel = Ui.Column(8);
-    readonly ProgressRing emptyRing = new() { Width = 24, Height = 24 };
-    readonly TextBlock emptyText = Ui.Text("", secondary: true, wrap: true);
     readonly StackPanel footer = Ui.Column(4);
     readonly ProgressRing footerRing = new() { Width = 16, Height = 16 };
     readonly TextBlock footerText = Ui.Text("", 12, secondary: true, wrap: true);
@@ -125,8 +122,7 @@ sealed partial class GitPage : Grid
         // The mark of the selection would cover the dots of the graph and the icons of the files.
         foreach (var list in new[] { commits, files }) list.Resources["ListViewItemSelectionIndicatorVisualEnabled"] = false;
 
-        diffList = new DiffList(window);
-        retry = Ui.Button("Riprova", () => Send("git.refresh"));
+        diffList = new DiffList(window, limit: 400);
         reveal = Ui.IconButton(Icons.Folder, "Mostra in Esplora file", () => { if (fullPath is { } path) Ui.Reveal(path); }, 12);
         copyPath = Ui.IconButton(Icons.Copy, "Copia percorso", () => { if (fullPath is { } path) Ui.Copy(path); }, 12);
         branches.SelectionChanged += (_, _) =>
@@ -135,15 +131,10 @@ sealed partial class GitPage : Grid
         };
 
         // Not ready.
-        stateRing.IsActive = true;
         state.MaxWidth = 420;
         state.Margin = new Thickness(24);
         state.HorizontalAlignment = HorizontalAlignment.Center;
         state.VerticalAlignment = VerticalAlignment.Center;
-        state.Children.Add(stateRing);
-        state.Children.Add(stateTitle);
-        state.Children.Add(stateDetail);
-        state.Children.Add(retry);
 
         // Left: the graph, with what is shown while there are no rows.
         commitIdText.FontFamily = mono;
@@ -156,8 +147,6 @@ sealed partial class GitPage : Grid
         commitHeader.Children.Add(commitMeta);
         commitHeader.Children.Add(Ui.Row(4, commitIdText, Ui.IconButton(Icons.Copy, "Copia identificativo", () => Ui.Copy(commitId), 12)));
 
-        emptyPanel.Children.Add(emptyRing);
-        emptyPanel.Children.Add(emptyText);
         emptyPanel.Margin = new Thickness(24);
         footer.Children.Add(footerRing);
         footer.Children.Add(footerText);
@@ -211,7 +200,7 @@ sealed partial class GitPage : Grid
         right.Children.Add(pane.At(1));
 
         var main = new Grid();
-        main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(360), MinWidth = 250 });
+        main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(340), MinWidth = 250, MaxWidth = 620 });
         main.ColumnDefinitions.Add(new ColumnDefinition { Width = Ui.Rest });
         main.Children.Add(left);
         main.Children.Add(right.At(0, 1));
@@ -282,13 +271,35 @@ sealed partial class GitPage : Grid
     {
         var loading = f.Text("phase") == "loading";
         var error = Child(f, "error");
-        stateRing.IsActive = loading;
-        stateRing.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
-        stateTitle.Text = loading ? "" : error.Flag("isNoRepository") ? "Nessun repository Git" : "Git non disponibile";
-        stateTitle.Visibility = loading ? Visibility.Collapsed : Visibility.Visible;
-        stateDetail.Text = loading ? "" : error.Text("text");
-        stateDetail.Visibility = stateDetail.Text == "" ? Visibility.Collapsed : Visibility.Visible;
-        retry.Visibility = loading ? Visibility.Collapsed : Visibility.Visible;
+        var path = window.Store.Git.Path ?? "";
+        var noRepository = !loading && error.Flag("isNoRepository");
+        if (noRepository && path != "" && !Store.Same(containerOf, path)) CheckContainer(path);
+        var extra = noRepository && Store.Same(containerOf, path) && isContainer ? "Scegli nella barra laterale uno dei progetti che contiene." : "";
+        if (!Differs("state", loading ? "loading" : $"{noRepository}\n{error.Text("text")}\n{extra}")) return;
+        state.Children.Clear();
+        if (loading)
+        {
+            state.Children.Add(new ProgressRing { IsActive = true, Width = 28, Height = 28 });
+            return;
+        }
+        var text = extra == "" ? error.Text("text") : error.Text("text") + "\n" + extra;
+        state.Children.Add(Ui.Nothing(Ui.Branch(40), noRepository ? "Nessun repository Git" : "Git non disponibile", text,
+            Ui.Button("Riprova", () => Send("git.refresh"))));
+    }
+
+    /// Asks whether the project only holds other projects: then the message says to choose one of them.
+    async void CheckContainer(string path)
+    {
+        containerOf = path;
+        isContainer = false;
+        try
+        {
+            var info = await window.Store.Info(path);
+            if (!Store.Same(containerOf, path)) return;
+            isContainer = info.Flag("isContainer");
+        }
+        catch (EngineException) { return; }
+        if (isContainer) DispatcherQueue.TryEnqueue(() => { if (Fields.Text("phase") != "ready") ShowState(Fields); });
     }
 
     void ShowBar(JsonObject f)
@@ -297,8 +308,8 @@ sealed partial class GitPage : Grid
         if (f["head"] is JsonObject head)
         {
             barInfo.Children.Add(head.Text("kind") == "detached"
-                ? Label($"Nessun ramo attivo, fermo sul commit {Short(head.Text("commit"))}")
-                : Label(head.Text("name"), bold: true));
+                ? Labelled($"Nessun ramo attivo, fermo sul commit {Short(head.Text("commit"))}", Ui.Icon(Icons.StatusDot, 12))
+                : Labelled(head.Text("name"), Ui.Branch(14), $"Ramo attivo: {head.Text("name")}", bold: true));
         }
         if (f["upstream"] is JsonObject upstream)
         {
@@ -306,18 +317,18 @@ sealed partial class GitPage : Grid
             var tip = $"Confronto con {name}, secondo l'ultimo stato noto su questo computer: l'app non contatta il server.";
             if (OptionalCount(upstream, "ahead") is { } ahead && OptionalCount(upstream, "behind") is { } behind)
             {
-                if (ahead == 0 && behind == 0) barInfo.Children.Add(Label("Allineato", tip, secondary: true));
-                if (ahead > 0) barInfo.Children.Add(Label($"{ahead} da inviare", tip, secondary: true));
-                if (behind > 0) barInfo.Children.Add(Label($"{behind} da ricevere", tip, secondary: true));
+                if (ahead == 0 && behind == 0) barInfo.Children.Add(Labelled("Allineato", null, tip, secondary: true));
+                if (ahead > 0) barInfo.Children.Add(Labelled($"{ahead} da inviare", Ui.Icon(Icons.Up, 12), tip, secondary: true));
+                if (behind > 0) barInfo.Children.Add(Labelled($"{behind} da ricevere", Ui.Icon(Icons.Down, 12), tip, secondary: true));
             }
-            else barInfo.Children.Add(Label("Ramo remoto assente", $"{name} non esiste più su questo computer.", secondary: true));
+            else barInfo.Children.Add(Labelled("Ramo remoto assente", null, $"{name} non esiste più su questo computer.", secondary: true));
         }
         var operation = f.Text("operation");
-        if (operation != "") barInfo.Children.Add(Label($"{operation} da concludere", color: Ui.Orange()));
+        if (operation != "") barInfo.Children.Add(Labelled($"{operation} da concludere", Ui.Icon(Icons.Warning, 12), color: Ui.Orange()));
         var problem = f.Text("problem");
-        if (problem != "") barInfo.Children.Add(Label("Non aggiornato", problem, secondary: true));
+        if (problem != "") barInfo.Children.Add(Labelled("Non aggiornato", Ui.Icon(Icons.Warning, 12), problem, secondary: true));
         if (f.Flag("isInside") && f["repository"] is JsonObject repository)
-            barInfo.Children.Add(Label(repository.Text("name"), $"Il progetto fa parte del repository {repository.Text("root")}", secondary: true));
+            barInfo.Children.Add(Labelled(repository.Text("name"), Ui.Icon(Icons.Folder, 12), $"Il progetto fa parte del repository {repository.Text("root")}", secondary: true));
     }
 
     void ShowHistory(JsonObject f)
@@ -328,10 +339,7 @@ sealed partial class GitPage : Grid
         var problem = history.Text("problem");
         var shallow = Child(f, "repository").Flag("isShallow");
         emptyPanel.Visibility = window.Store.Git.Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        emptyRing.IsActive = !loaded;
-        emptyRing.Visibility = loaded ? Visibility.Collapsed : Visibility.Visible;
-        emptyText.Text = problem != "" ? "Cronologia non disponibile" : "Nessun commit";
-        emptyText.Visibility = loaded ? Visibility.Visible : Visibility.Collapsed;
+        if (Differs("empty", !loaded ? "loading" : problem != "" ? "problem\n" + problem : "none")) ShowEmpty(loaded, problem);
         footerText.Text = problem != "" ? problem
             : loaded && !hasOlder && shallow ? "La cronologia si ferma qui perché il repository è stato scaricato solo in parte."
             : "";
@@ -340,6 +348,15 @@ sealed partial class GitPage : Grid
         var loading = problem == "" && count > 0 && (!loaded || hasOlder && olderAsked == count);
         footerRing.IsActive = loading;
         footerRing.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// What the list shows while it has no rows: loading, a problem, or no commit at all.
+    void ShowEmpty(bool loaded, string problem)
+    {
+        emptyPanel.Children.Clear();
+        if (!loaded) emptyPanel.Children.Add(new ProgressRing { IsActive = true, Width = 24, Height = 24 });
+        else if (problem != "") emptyPanel.Children.Add(Ui.Nothing(Ui.Icon(Icons.Warning, 32), "Cronologia non disponibile", problem));
+        else emptyPanel.Children.Add(Ui.Nothing(Ui.Icon(Icons.History, 32), "Nessun commit", "In questo repository non ci sono ancora commit."));
     }
 
     void ShowTopStatus(JsonObject f, string selected)
@@ -368,7 +385,7 @@ sealed partial class GitPage : Grid
             : "";
         commitMerge.Visibility = commitMerge.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         var date = Local(c.Number("date"));
-        commitMeta.Text = $"{c.Text("author")} <{c.Text("email")}>, {date:D}, {date:t}";
+        commitMeta.Text = $"{c.Text("author")} <{c.Text("email")}>, {date:d MMMM yyyy}, {date:HH:mm}";
     }
 
     void RebuildFiles(JsonObject f, bool uncommitted)
@@ -700,20 +717,27 @@ sealed partial class GitPage : Grid
         _ => null,
     };
 
-    static TextBlock Label(string text, string? tip = null, bool bold = false, bool secondary = false, Brush? color = null)
+    /// A piece of the bar: an optional icon, then the text. Secondary text is faded as a whole, icon included.
+    static FrameworkElement Labelled(string text, FrameworkElement? icon, string? tip = null, bool bold = false, bool secondary = false, Brush? color = null)
     {
-        var label = Ui.Text(text, 13, secondary, bold);
+        var row = Ui.Row(5);
+        row.Opacity = secondary ? 0.65 : 1;
+        if (icon is FontIcon font && color != null) font.Foreground = color;
+        if (icon != null) row.Children.Add(icon);
+        var label = Ui.Text(text, 13, bold: bold);
         if (color != null) label.Foreground = color;
-        if (tip != null) ToolTipService.SetToolTip(label, tip);
-        return label;
+        row.Children.Add(label);
+        if (tip != null) ToolTipService.SetToolTip(row, tip);
+        return row;
     }
 
     /// A reference of a commit: a branch, a remote branch or a tag. The active one is stronger.
     static FrameworkElement Badge(GitReference reference)
     {
         var content = Ui.Row(3);
-        var glyph = reference.Kind switch { "remoteBranch" => Icons.Cloud, "tag" => Icons.Tag, _ => null };
-        if (glyph != null) content.Children.Add(Ui.Icon(glyph, 10));
+        if (reference.Kind == "branch") content.Children.Add(Ui.Branch(10));
+        else if (reference.Kind == "remoteBranch") content.Children.Add(Ui.Icon(Icons.Cloud, 10));
+        else if (reference.Kind == "tag") content.Children.Add(Ui.Icon(Icons.Tag, 10));
         content.Children.Add(Ui.Text(reference.Name, 11, bold: reference.IsCurrent));
         var badge = new Border
         {
@@ -736,11 +760,25 @@ sealed partial class GitPage : Grid
         if (row.References.Count > 0) top.ColumnSpacing = 6;
         var labels = Ui.Row(4);
         foreach (var reference in row.References.Take(2)) labels.Children.Add(Badge(reference));
-        if (row.References.Count > 2) labels.Children.Add(Ui.Text($"+{row.References.Count - 2}", 11, secondary: true));
+        if (row.References.Count > 2)
+        {
+            var more = Ui.Text($"+{row.References.Count - 2}", 11, secondary: true);
+            ToolTipService.SetToolTip(more, string.Join("\n", row.References.Skip(2).Select(r => r.Name)));
+            labels.Children.Add(more);
+        }
         top.Children.Add(labels);
         top.Children.Add(Ui.Text(row.Subject == "" ? "Senza messaggio" : row.Subject, 13, bold: isCurrent).At(0, 1));
         var date = Local(row.Date);
-        return Ui.Column(2, top, Ui.Text($"{row.Author} · {date:d} {date:t} · {Short(row.Id)}", 12, secondary: true));
+        var meta = Ui.Columns(Ui.Rest, Ui.Fit, Ui.Fit);
+        meta.Children.Add(Ui.Text(row.Author, 12, secondary: true));
+        var when = Ui.Text(date.ToString("d MMM yyyy, HH:mm"), 12, secondary: true);
+        when.Margin = new Thickness(6, 0, 0, 0);
+        meta.Children.Add(when.At(0, 1));
+        var id = Ui.Text(Short(row.Id), 12, secondary: true);
+        id.FontFamily = mono;
+        id.Margin = new Thickness(6, 0, 0, 0);
+        meta.Children.Add(id.At(0, 2));
+        return Ui.Column(2, top, meta);
     }
 
     /// The slice of the graph beside one row: the lines from the top and to the bottom, then the dot.

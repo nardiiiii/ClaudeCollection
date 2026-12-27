@@ -118,7 +118,14 @@ abstract partial class MessagePage : Grid
                 SendTheme();
                 Started();
                 break;
-            case "link": window.Dialogs.Run(() => Ui.OpenLink(m.Text("url"))); break;
+            case "link": window.Dialogs.Run(() => OpenLink(m.Text("url"))); break;
+            case "filesOver": FilesOver?.Invoke(); break;
+            case "localPicture":
+                var found = FileInProject(m.Text("url"));
+                var isPicture = found != null && imageTypes.ContainsKey(Path.GetExtension(found)) && File.Exists(found);
+                if (isPicture) pictures.Add(found!);
+                Send("localPicture", ("url", m["url"]), ("path", isPicture ? found : null));
+                break;
             case "file": Ui.Reveal(m.Text("path")); break;
             case "key": window.PressKey((int)m.Number("code"), m.Flag("control"), m.Flag("shift")); break;
             case "copy": Ui.Copy(m.Text("text")); break;
@@ -132,6 +139,42 @@ abstract partial class MessagePage : Grid
                 break;
             default: Asked(m); break;
         }
+    }
+
+    /// Files dragged over the page, which would keep them for itself.
+    public event Action? FilesOver;
+
+    /// The folder the paths in the messages start from.
+    protected abstract string Folder { get; }
+
+    /// Links to files are paths, often relative to the project and with a line at the end. Null if there is no such file.
+    string? LocalFile(string url)
+    {
+        var raw = url.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.LocalPath : Uri.UnescapeDataString(url.Split('#', '?')[0]);
+        foreach (var candidate in new[] { raw, LineNumber().Replace(raw, "") })
+        {
+            // A network path would make Windows sign in to that computer.
+            if (candidate == "" || candidate.StartsWith(@"\\") || candidate.StartsWith("//")) continue;
+            try
+            {
+                var path = Path.GetFullPath(candidate.StartsWith('~') ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + candidate[1..] : candidate, Folder == "" ? Path.GetTempPath() : Folder);
+                if (!path.StartsWith(@"\\") && (File.Exists(path) || Directory.Exists(path))) return path;
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { }
+        }
+        return null;
+    }
+
+    /// Only inside the project: the page must not show pictures from the rest of the disk because a message names them.
+    string? FileInProject(string url) => LocalFile(url) is { } path && Folder != "" && path.StartsWith(Folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) ? path : null;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(:\d+(-\d+)?){1,2}$")] private static partial System.Text.RegularExpressions.Regex LineNumber();
+
+    async Task OpenLink(string url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" or "mailto") { await Ui.OpenLink(url); return; }
+        if (LocalFile(url) is { } path) Ui.Reveal(path);
+        else await window.Dialogs.Tell("File non trovato", $"{url}\n\nPotrebbe essere stato spostato, rinominato o eliminato.");
     }
 
     /// The question is native, with the whole address: the page alone can never reach the network.

@@ -115,7 +115,7 @@ try {
   (Find 'Messaggio').SetFocus()
   Press 'Passa al terminale incorporato'
   # C'è ancora un agente in corso: la chat è occupata e l'app chiede conferma
-  Press 'Interrompi e passa'
+  Press 'Interrompi e cambia vista'
   Wait-Content "$demo\terminale.txt" 'avviato'
   Find 'Torna alla chat' Button | Out-Null
   Start-Sleep 1
@@ -201,7 +201,7 @@ try {
   Set-Content "$demo\terminale.txt" ''
   Select-Tab 'Chat'
   Press 'Passa al terminale incorporato'
-  Press-IfShown 'Interrompi e passa'
+  Press-IfShown 'Interrompi e cambia vista'
   Wait-Content "$demo\terminale.txt" 'avviato'
   Start-Process 'dist\windows\ClaudeCollection.exe' '--quit' -Wait
   # Con un lavoro in corso l'app chiede conferma prima di uscire

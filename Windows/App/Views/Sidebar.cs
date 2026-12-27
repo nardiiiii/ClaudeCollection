@@ -11,7 +11,10 @@ namespace ClaudeCollection.Views;
 /// The folders, already in order: the engine decides levels, order and what a search finds.
 sealed partial class Sidebar : Grid
 {
-    sealed record Row(string Path, string Name, string Location, int Chats, int Depth, bool? Expanded, string Activity, bool Favorite, bool Selectable, bool IsHeader = false)
+    /// Date is the last chat's time in milliseconds, kept raw: the words for it are made when the row is drawn.
+    /// Location is null in the tree (where the indentation shows it) and a string in flat lists.
+    sealed record Row(string Path, string Name, string? Location, int Chats, int Depth, bool? Expanded, string Activity, bool Favorite, bool Selectable,
+        bool IsContainer, double? Date, bool IsHeader = false)
     {
         /// What Windows reads aloud.
         public override string ToString() => Name;
@@ -22,7 +25,7 @@ sealed partial class Sidebar : Grid
     readonly ObservableCollection<Row> rows = [];
     readonly ListView list;
     readonly StackPanel empty = new() { Spacing = 12, Margin = new Thickness(20), VerticalAlignment = VerticalAlignment.Center };
-    readonly AutoSuggestBox search = new() { PlaceholderText = "Cerca progetti", QueryIcon = new SymbolIcon(Symbol.Find) };
+    readonly AutoSuggestBox search = new() { PlaceholderText = "Cerca", QueryIcon = new SymbolIcon(Symbol.Find) };
     bool isUpdating;
 
     public Sidebar(MainWindow window)
@@ -32,12 +35,13 @@ sealed partial class Sidebar : Grid
         foreach (var height in new[] { Ui.Fit, Ui.Rest, Ui.Fit }) RowDefinitions.Add(new RowDefinition { Height = height });
 
         search.TextChanged += (_, _) => window.Dialogs.Run(() => store.SetSearch(search.Text));
+        // Settings stays here: Windows has no menu bar with that command.
         var tools = Ui.Row(2,
-            Ui.IconButton(Icons.NewFolder, "Nuovo progetto (Ctrl+Maiusc+N)", () => window.Dialogs.Run(window.NewProject)),
             ListOptions(),
-            Ui.IconButton(Icons.Refresh, "Aggiorna (F5)", () => window.Dialogs.Run(store.Reload)),
+            Ui.IconButton(Icons.NewFolder, "Nuovo progetto (Ctrl+Maiusc+N)", () => window.Dialogs.Run(window.NewProject)),
             Ui.IconButton(Icons.Settings, "Impostazioni (Ctrl+,)", () => window.Dialogs.Run(window.ShowSettings)));
-        var top = Ui.Column(6, search, new LimitsPanel(window), tools);
+        tools.HorizontalAlignment = HorizontalAlignment.Right;
+        var top = Ui.Column(6, tools, new LimitsPanel(window), search);
         top.Margin = new Thickness(12, 4, 12, 4);
         Children.Add(top);
 
@@ -48,7 +52,8 @@ sealed partial class Sidebar : Grid
             ItemTemplate = (DataTemplate)XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Grid/></DataTemplate>"),
         };
         list.ContainerContentChanging += Fill;
-        list.SelectionChanged += (_, _) => { if (!isUpdating && list.SelectedItem is Row { Selectable: true } row) store.Select(row.Path); };
+        // A container of a favourite is not selectable itself: its click selects that favourite, as on the Mac.
+        list.SelectionChanged += (_, _) => { if (!isUpdating && list.SelectedItem is Row row) store.Select(row.Path); };
         Children.Add(list.At(1));
         Children.Add(empty.At(1));
         Children.Add(new OpenChatsPanel(window).At(2));
@@ -63,11 +68,13 @@ sealed partial class Sidebar : Grid
     Button ListOptions()
     {
         var button = Ui.IconButton(Icons.Filter, "Opzioni elenco");
+        ToolTipService.SetToolTip(button, "Ordina, espandi o comprimi l'elenco");
         var menu = new MenuFlyout();
         menu.Opening += (_, _) =>
         {
             menu.Items.Clear();
-            foreach (var (value, name) in new[] { ("recent", "Ordina per attività recente"), ("name", "Ordina per nome") })
+            menu.Items.Add(new MenuFlyoutItem { Text = "Ordina per", IsEnabled = false });
+            foreach (var (value, name) in new[] { ("recent", "Attività recente"), ("name", "Nome") })
             {
                 var item = new RadioMenuFlyoutItem { Text = name, GroupName = "sort", IsChecked = store.Preferences.Sort == value };
                 item.Click += (_, _) => window.Dialogs.Run(() => { store.Preferences.Sort = value; return store.Changed(); });
@@ -75,17 +82,21 @@ sealed partial class Sidebar : Grid
             }
             if (store.Preferences.Flat) return;
             menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(Ui.Item("Espandi tutto", () => window.Dialogs.Run(() => { store.Preferences.Collapsed.Clear(); return store.Changed(); })));
-            menu.Items.Add(Ui.Item("Comprimi tutto", () => window.Dialogs.Run(store.CollapseAll)));
+            menu.Items.Add(Ui.Item("Espandi tutto", () => window.Dialogs.Run(() => { store.Preferences.Collapsed.Clear(); return store.Changed(); }), Icons.Down));
+            menu.Items.Add(Ui.Item("Comprimi tutto", () => window.Dialogs.Run(store.CollapseAll), Icons.Right));
         };
         button.Flyout = menu;
         return button;
     }
 
-    static Row Read(JsonObject o, bool favorite) => new(o.Text("path"), o.Text("name"), o.Text("location"), (int)o.Number("chats"), (int)o.Number("depth"),
-        o["expanded"] == null ? null : o.Flag("expanded"), o.Text("activity"), favorite, o.Flag("selectable"));
+    static string? Location(JsonObject o) => o["location"] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
 
-    static Row Header(string name) => new("", name, "", 0, 0, null, "", false, false, true);
+    static double? Date(JsonObject o) => o["date"] is JsonValue v && v.TryGetValue(out double ms) ? ms : null;
+
+    static Row Read(JsonObject o, bool favorite) => new(o.Text("path"), o.Text("name"), Location(o), (int)o.Number("chats"), (int)o.Number("depth"),
+        o["expanded"] == null ? null : o.Flag("expanded"), o.Text("activity"), favorite, o.Flag("selectable"), o.Flag("isContainer"), Date(o));
+
+    static Row Header(string name) => new("", name, null, 0, 0, null, "", false, false, false, null, true);
 
     void Update()
     {
@@ -93,7 +104,8 @@ sealed partial class Sidebar : Grid
         var favorites = store.Rows.List("favorites").Select(o => Read(o, true)).ToList();
         var projects = store.Rows.List("projects").Select(o => Read(o, false)).ToList();
         if (favorites.Count > 0) { wanted.Add(Header("Preferiti")); wanted.AddRange(favorites); }
-        if (projects.Count > 0) { wanted.Add(Header("Progetti")); wanted.AddRange(projects); }
+        // The Mac always shows this header; here it is left out when empty, so it does not sit under the empty state.
+        if (projects.Count > 0) { wanted.Add(Header(favorites.Count > 0 ? "Altri progetti" : "Progetti")); wanted.AddRange(projects); }
 
         isUpdating = true;
         // Changes only the rows that differ, so the list does not lose its position.
@@ -118,20 +130,21 @@ sealed partial class Sidebar : Grid
     void ShowEmpty(bool isEmpty)
     {
         empty.Children.Clear();
-        if (!isEmpty || store.IsLoading) return;
-        if (!store.Roots.Any())
-        {
-            empty.Children.Add(Ui.Text("Benvenuto in ClaudeCollection", 16, bold: true, wrap: true));
-            empty.Children.Add(Ui.Text("Scegli una o più cartelle che contengono i tuoi progetti. Verranno cercati anche nelle sottocartelle.", secondary: true, wrap: true));
-            empty.Children.Add(Ui.Button("Scegli cartella…", () => window.Dialogs.Run(window.AddRoot), accent: true));
-        }
-        else if (store.Search != "") empty.Children.Add(Ui.Text($"Nessun risultato per “{store.Search}”", secondary: true, wrap: true));
-        else
-        {
-            empty.Children.Add(Ui.Text("Nessun progetto trovato", 16, bold: true, wrap: true));
-            empty.Children.Add(Ui.Text("Un progetto è una cartella con un CLAUDE.md, AGENTS.md o README.md, un repository Git, un manifest come package.json o una chat di Claude.", secondary: true, wrap: true));
-        }
+        // With no folder chosen, the welcome screen of the main window explains what to do.
+        if (!isEmpty || store.IsLoading || !store.Roots.Any()) return;
+        if (store.Search != "") empty.Children.Add(Ui.Nothing(Ui.Icon(Icons.Search, 32), $"Nessun risultato per “{store.Search}”"));
+        else empty.Children.Add(Ui.Nothing(Ui.Icon(Icons.Folder, 32), "Nessun progetto trovato",
+            "Un progetto è una cartella con un CLAUDE.md, AGENTS.md o README.md, un repository Git, un manifest come package.json o una chat di Claude."));
         if (store.MissingRoots.Count > 0) empty.Children.Add(Ui.Text("Cartelle non disponibili: " + string.Join(", ", store.MissingRoots), 12, secondary: true, wrap: true));
+    }
+
+    /// The second line, as on the Mac: the location in flat lists, then the last activity.
+    static string? Caption(Row row)
+    {
+        // In the tree an unused container is just a level: a caption would only add noise.
+        if (row.Location == null && row.IsContainer && row.Chats == 0) return null;
+        var activity = row.Date is { } date ? Ui.Relative(date) : "Nessuna chat";
+        return string.Join(" · ", new[] { row.Location ?? "", activity }.Where(part => part != ""));
     }
 
     void Fill(ListViewBase sender, ContainerContentChangingEventArgs e)
@@ -163,47 +176,50 @@ sealed partial class Sidebar : Grid
             arrow.HorizontalAlignment = HorizontalAlignment.Right;
             cell.Children.Add(arrow);
         }
-        var names = Ui.Column(0, Ui.Text(row.Name, secondary: !row.Selectable, bold: row.IsHeader));
+
+        // Containers have their own glyph, as on the Mac; the others are filled once they hold chats.
+        var icon = Ui.Icon(row.IsContainer ? Icons.Container : row.Chats > 0 ? Icons.FolderFilled : Icons.Folder, 14);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        icon.Opacity = row.Selectable ? 1 : 0.65;
+        var names = Ui.Column(0, Ui.Text(row.Name, secondary: !row.Selectable));
         names.VerticalAlignment = VerticalAlignment.Center;
-        if (row.Location != "") names.Children.Add(Ui.Text(row.Location, 11, secondary: true));
-        cell.Children.Add(names.At(0, 1));
+        if (Caption(row) is { } caption) names.Children.Add(Ui.Text(caption, 11, secondary: true));
+        var line = Ui.Columns(Ui.Fit, Ui.Rest);
+        line.Children.Add(icon.At(0, 0));
+        line.Children.Add(names.At(0, 1));
+        cell.Children.Add(line.At(0, 1));
+
         var side = Ui.Row(6);
-        if (row.Activity != "")
-        {
-            var isWaiting = row.Activity == "waiting";
-            side.Children.Add(isWaiting ? new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 8, Height = 8, Fill = Ui.Orange(), VerticalAlignment = VerticalAlignment.Center }
-                : new ProgressRing { Width = 14, Height = 14, MinWidth = 14, MinHeight = 14 });
-            ToolTipService.SetToolTip(side, isWaiting ? "Claude aspetta una tua risposta" : "Claude sta lavorando");
-        }
+        side.VerticalAlignment = VerticalAlignment.Center;
+        if (Ui.Activity(row.Activity, 14) is { } activity) side.Children.Add(activity);
         if (row.Chats > 0) side.Children.Add(Ui.Text(row.Chats.ToString(), 12, secondary: true));
         cell.Children.Add(side.At(0, 2));
         ToolTipService.SetToolTip(cell, row.Path);
-        if (row.Selectable) e.ItemContainer.ContextFlyout = ProjectMenu(window, row.Path);
+        if (row.Selectable) e.ItemContainer.ContextFlyout = ProjectMenu(window, row.Path, row.Chats > 0);
     }
 
-    public static MenuFlyout ProjectMenu(MainWindow window, string path)
+    public static MenuFlyout ProjectMenu(MainWindow window, string path, bool hasChats = true)
     {
         var store = window.Store;
         var menu = new MenuFlyout();
         // The keys act on the selected project, so they are shown only in its menu.
-        MenuFlyoutItem Item(string text, Action click, string? glyph, string keys)
+        MenuFlyoutItem Item(string text, Action click, string? glyph, string keys, bool enabled = true)
         {
-            var item = Ui.Item(text, click, glyph);
+            var item = Ui.Item(text, click, glyph, enabled);
             if (Store.Same(path, store.Selected)) item.KeyboardAcceleratorTextOverride = keys;
             return item;
         }
         menu.Opening += (_, _) =>
         {
             menu.Items.Clear();
-            menu.Items.Add(Item("Nuova chat", () => window.Dialogs.Run(() => window.Launch(path)), Icons.Add, "Ctrl+N"));
-            menu.Items.Add(Item("Continua ultima chat", () => window.Dialogs.Run(() => window.ContinueLast(path)), null, "Ctrl+Invio"));
+            menu.Items.Add(Item("Nuova chat", () => window.Dialogs.Run(() => window.Launch(path)), Icons.Chat, "Ctrl+N"));
+            menu.Items.Add(Item("Continua ultima chat", () => window.Dialogs.Run(() => window.ContinueLast(path)), Icons.Forward, "Ctrl+Invio", hasChats));
             menu.Items.Add(new MenuFlyoutSeparator());
             var isFavorite = store.IsFavorite(path);
-            menu.Items.Add(Item(isFavorite ? "Togli dai preferiti" : "Aggiungi ai preferiti",
+            menu.Items.Add(Item(isFavorite ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti",
                 () => window.Dialogs.Run(() => store.Toggle(store.Preferences.Favorites, path)), isFavorite ? Icons.StarFilled : Icons.Star, "Ctrl+D"));
-            menu.Items.Add(new MenuFlyoutSeparator());
             menu.Items.Add(Item("Mostra in Esplora file", () => Ui.Reveal(path), Icons.Folder, "Ctrl+Maiusc+R"));
-            if (Shell.CodeEditor.IsInstalled) menu.Items.Add(Ui.Item("Apri in VS Code", () => Shell.CodeEditor.Open(path)));
+            if (Shell.CodeEditor.IsInstalled) menu.Items.Add(Ui.Item("Apri in VS Code", () => Shell.CodeEditor.Open(path), Icons.Code));
             menu.Items.Add(Item("Copia percorso", () => Ui.Copy(path), Icons.Copy, "Ctrl+Maiusc+C"));
         };
         return menu;

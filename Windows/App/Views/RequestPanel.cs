@@ -18,10 +18,10 @@ sealed partial class RequestPanel : Grid
     public RequestPanel(MainWindow window)
     {
         this.window = window;
-        CornerRadius = new CornerRadius(8);
+        CornerRadius = new CornerRadius(12);
         BorderThickness = new Thickness(1.5);
         BorderBrush = Ui.Orange();
-        Background = Ui.Tint(24);
+        Ui.Themed(this, "SolidBackgroundFillColorQuarternaryBrush", b => Background = b);
         Padding = new Thickness(14);
         Visibility = Visibility.Collapsed;
     }
@@ -36,7 +36,9 @@ sealed partial class RequestPanel : Grid
         Visibility = request == null ? Visibility.Collapsed : Visibility.Visible;
         Children.Clear();
         if (request == null) return;
-        var panel = Ui.Column(12, Ui.Text("Claude aspetta una tua risposta", 13, secondary: true));
+        var waiting = Ui.Icon(Icons.Waiting);
+        waiting.Foreground = Ui.Orange();
+        var panel = Ui.Column(12, Ui.Row(6, waiting, Ui.Text("Claude aspetta una tua risposta", 13, secondary: true)));
         switch (request.Text("kind"))
         {
             case "plan": Plan(panel, request); break;
@@ -61,7 +63,7 @@ sealed partial class RequestPanel : Grid
     void Permission(StackPanel panel, JsonObject request)
     {
         var title = request.Text("title");
-        panel.Children.Add(Ui.Text("Claude chiede il permesso: " + (title == "" ? "" : char.ToLower(title[0]) + title[1..]), 15, bold: true, wrap: true));
+        panel.Children.Add(Ui.Row(8, Ui.Icon(Icons.For(request.Text("symbol")), 16), Ui.Text("Claude chiede il permesso: " + title.ToLower(), 15, bold: true, wrap: true)));
         var isPreparing = request.Flag("isDiffPending");
         if (isPreparing) panel.Children.Add(Ui.Row(8, new ProgressRing { Width = 16, Height = 16, MinWidth = 16, MinHeight = 16 }, Ui.Text("Preparo le differenze…", secondary: true)));
         else if (request["diff"] is JsonObject diff) panel.Children.Add(Diff(diff));
@@ -69,7 +71,10 @@ sealed partial class RequestPanel : Grid
 
         var allow = Ui.Button("Approva", () => Answer(request, "allow"), accent: true);
         allow.IsEnabled = !isPreparing;
-        var buttons = Ui.Row(8, allow, Ui.Button("Rifiuta", () => Answer(request, "deny")));
+        var buttons = Ui.Columns(Ui.Fit, Ui.Fit, Ui.Rest, Ui.Fit);
+        buttons.ColumnSpacing = 8;
+        buttons.Children.Add(allow);
+        buttons.Children.Add(Ui.Button("Rifiuta", () => Answer(request, "deny")).At(0, 1));
         if (request["similar"] is JsonObject similar)
         {
             var isRules = similar.Text("kind") == "rules";
@@ -80,17 +85,24 @@ sealed partial class RequestPanel : Grid
             }
             var allowSimilar = Ui.Button(isRules ? "Approva simili in questa chat" : "Approva e accetta le modifiche ai file in questa chat", () => Answer(request, "allowSimilar"));
             allowSimilar.IsEnabled = !isPreparing;
-            buttons.Children.Add(allowSimilar);
+            buttons.Children.Add(allowSimilar.At(0, 3));
+            // In a narrow window it goes below the others.
+            buttons.RowDefinitions.Add(new RowDefinition { Height = Ui.Fit });
+            buttons.RowDefinitions.Add(new RowDefinition { Height = Ui.Fit });
+            buttons.SizeChanged += (_, e) =>
+            {
+                var isNarrow = e.NewSize.Width < 560;
+                allowSimilar.At(isNarrow ? 1 : 0, isNarrow ? 0 : 3).Margin = new Thickness(0, isNarrow ? 8 : 0, 0, 0);
+                SetColumnSpan(allowSimilar, isNarrow ? 4 : 1);
+            };
         }
         panel.Children.Add(buttons);
     }
 
     void Plan(StackPanel panel, JsonObject request)
     {
-        panel.Children.Add(Ui.Text("Piano proposto da Claude", 15, bold: true));
-        var plan = Ui.Text(request.Text("plan"), wrap: true);
-        plan.IsTextSelectionEnabled = true;
-        panel.Children.Add(Scrolling(plan, 300));
+        panel.Children.Add(Ui.Row(8, Ui.Icon(Icons.List, 16), Ui.Text("Piano proposto da Claude", 15, bold: true)));
+        panel.Children.Add(Scrolling(MarkdownBlock.Show(request.Text("plan")), 300));
         panel.Children.Add(Ui.Row(8, Ui.Button("Approva", () => Answer(request, "allow"), accent: true),
             Ui.Button("Continua a pianificare", () => Answer(request, "deny"))));
     }
@@ -113,11 +125,13 @@ sealed partial class RequestPanel : Grid
                 var label = Ui.Column(1, Ui.Text(option.Text("label"), wrap: true));
                 if (option.Text("description") != "") label.Children.Add(Ui.Text(option.Text("description"), 12, secondary: true, wrap: true));
                 Microsoft.UI.Xaml.Controls.Primitives.ToggleButton button = several ? new CheckBox { Content = label } : new RadioButton { Content = label, GroupName = group };
-                if (option.Text("preview") != "") ToolTipService.SetToolTip(button, new ToolTip { Content = Plain(option.Text("preview")) });
-                button.Checked += (_, _) => { if (!several) other.Text = ""; Check(); };
-                button.Unchecked += (_, _) => Check();
+                // Shown under the option while it is chosen.
+                var preview = option.Text("preview") == "" ? null : new Border { Child = Scrolling(Plain(option.Text("preview")), 200), Background = Ui.Tint(24), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Visibility = Visibility.Collapsed };
+                button.Checked += (_, _) => { if (preview != null) preview.Visibility = Visibility.Visible; if (!several) other.Text = ""; Check(); };
+                button.Unchecked += (_, _) => { if (preview != null) preview.Visibility = Visibility.Collapsed; Check(); };
                 buttons.Add((button, option.Text("label")));
                 block.Children.Add(button);
+                if (preview != null) block.Children.Add(preview);
             }
             other.TextChanged += (_, _) =>
             {
@@ -144,32 +158,62 @@ sealed partial class RequestPanel : Grid
 
     static TextBlock Plain(string text) => new() { Text = text, FontFamily = mono, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
 
-    /// All the lines, or a clear sign that some are missing: the user is approving them.
+    /// The first lines, then all of them on request: the button says how many there are, because the user is approving them.
     static UIElement Diff(JsonObject diff)
     {
-        const int limit = 2000;
-        var head = Ui.Text($"{diff.Text("shownPath")}   +{diff.Number("added")} −{diff.Number("removed")}", 12, secondary: true);
-        if (diff.Text("unavailable") is { Length: > 0 } reason) return Ui.Column(6, head, Ui.Text(reason == "binary" ? "File binario: le differenze non si possono mostrare." : "File troppo grande per mostrare le differenze.", wrap: true));
+        const int limit = 400;
+        var kind = diff.Text("kind") switch { "created" => "File nuovo", "deleted" => "File eliminato", "renamed" => "File rinominato", _ => "" };
+        var added = Ui.Text($"+{diff.Number("added")}", 12);
+        added.Foreground = Ui.Green();
+        var removed = Ui.Text($"−{diff.Number("removed")}", 12);
+        removed.Foreground = Ui.Red();
+        var head = Ui.Columns(Ui.Rest, Ui.Fit, Ui.Fit, Ui.Fit);
+        head.ColumnSpacing = 8;
+        head.Children.Add(Ui.Text(diff.Text("shownPath"), 13, bold: true, wrap: true));
+        head.Children.Add(Ui.Text(kind, 12, secondary: true).At(0, 1));
+        head.Children.Add(added.At(0, 2));
+        head.Children.Add(removed.At(0, 3));
+        if (diff.Text("unavailable") is { Length: > 0 } reason)
+            return Ui.Column(6, head, Ui.Text(reason == "binary" ? "Il file non è di testo: il contenuto non viene mostrato." : "Il file è troppo grande per mostrare le differenze.", wrap: true));
+        var hunks = (diff["hunks"] as JsonArray ?? []).OfType<JsonArray>().ToList();
+        var total = hunks.Sum(h => h.Count);
+        if (total == 0) return Ui.Column(6, head, Ui.Text("Nessuna differenza", secondary: true));
+        var lines = Scrolling(Lines(hunks, limit), 360);
+        var result = Ui.Column(6, head, lines);
+        if (total <= limit) return result;
+        var isWhole = false;
+        Button more = null!;
+        more = Ui.Button($"Mostra tutte le {total} righe", () =>
+        {
+            isWhole = !isWhole;
+            lines.Content = Lines(hunks, isWhole ? int.MaxValue : limit);
+            more.Content = isWhole ? "Mostra meno" : $"Mostra tutte le {total} righe";
+        });
+        result.Children.Add(more);
+        return result;
+    }
+
+    static RichTextBlock Lines(List<JsonArray> hunks, int limit)
+    {
         var block = new RichTextBlock { FontFamily = mono, FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
         var paragraph = new Paragraph();
         block.Blocks.Add(paragraph);
         var count = 0;
-        foreach (var hunk in (diff["hunks"] as JsonArray ?? []).OfType<JsonArray>())
+        foreach (var hunk in hunks)
         {
+            if (count >= limit) break;
             if (count > 0) paragraph.Inlines.Add(new Run { Text = "⋯\n" });
             foreach (var line in hunk.OfType<JsonArray>())
             {
                 if (++count > limit) break;
                 var sign = line[0]!.GetValue<string>();
                 var number = (sign == "-" ? line[1] : line[2])?.ToString() ?? "";
-                var run = new Run { Text = $"{number,5} {sign} {line[3]!.GetValue<string>()}\n" };
+                var run = new Run { Text = $"{number,5} {(sign == "-" ? "−" : sign)} {line[3]!.GetValue<string>()}\n" };
                 if (sign == "+") run.Foreground = Ui.Green();
                 else if (sign == "-") run.Foreground = Ui.Red();
                 paragraph.Inlines.Add(run);
             }
         }
-        var result = Ui.Column(6, head, Scrolling(block, 360));
-        if (count > limit) result.Children.Add(Ui.Text($"Sono mostrate solo le prime {limit} righe: controlla il resto prima di approvare.", 12, wrap: true));
-        return result;
+        return block;
     }
 }

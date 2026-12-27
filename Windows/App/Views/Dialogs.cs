@@ -33,6 +33,13 @@ sealed class Dialogs(FrameworkElement owner)
 
     public Task Tell(string title, string text) => Show(new ContentDialog { Title = title, Content = Ui.Text(text, wrap: true), CloseButtonText = "OK" });
 
+    /// As Tell, with a button that opens the Settings. True if the user chose it.
+    public async Task<bool> TellOrSettings(string title, string text) =>
+        await Show(new ContentDialog
+        {
+            Title = title, Content = Ui.Text(text, wrap: true), CloseButtonText = "OK", PrimaryButtonText = "Apri Impostazioni", DefaultButton = ContentDialogButton.Close,
+        }) == ContentDialogResult.Primary;
+
     /// Enter chooses to cancel.
     public async Task<bool> Confirm(string title, string text, string action) =>
         await Show(new ContentDialog
@@ -55,7 +62,7 @@ sealed class Dialogs(FrameworkElement owner)
     /// "app", "terminal", or null if the user cancels.
     public async Task<string?> AskDestination()
     {
-        var choices = new RadioButtons { ItemsSource = new List<string> { "In questa app", "Nel terminale" }, SelectedIndex = 0 };
+        var choices = new RadioButtons { ItemsSource = new List<string> { "In questa app", "Terminale" }, SelectedIndex = 0 };
         var dialog = new ContentDialog
         {
             Title = "Dove vuoi aprire le chat con Claude?", PrimaryButtonText = "Continua", CloseButtonText = "Annulla", DefaultButton = ContentDialogButton.Primary,

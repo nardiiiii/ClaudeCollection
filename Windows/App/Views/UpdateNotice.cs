@@ -1,22 +1,41 @@
 using ClaudeCollection.Updates;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace ClaudeCollection.Views;
 
-/// A new version, offered above the content until it is installed or dismissed.
+/// A new version, offered in a card over the top right corner until it is installed or dismissed.
 sealed partial class UpdateNotice : Grid
 {
-    readonly InfoBar bar = new() { Severity = InfoBarSeverity.Informational };
-    readonly ProgressBar progress = new() { Margin = new Thickness(0, 0, 0, 16) };
+    readonly Button offer = new() { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(0) };
+    readonly FontIcon icon = new() { Glyph = Icons.Import, FontSize = 20, VerticalAlignment = VerticalAlignment.Top };
+    readonly TextBlock title = Ui.Text("", 14, bold: true), detail = Ui.Text("", 12, secondary: true);
+    readonly ProgressBar progress = new() { Margin = new Thickness(0, 8, 0, 0) };
+    readonly Button close;
+    readonly Border card = new() { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(12), MinWidth = 280 };
 
     public UpdateNotice(Updater updater, Action install)
     {
         Margin = new Thickness(12);
-        bar.ActionButton = Ui.Button("Aggiorna e riavvia", install);
-        bar.Content = progress;
-        bar.CloseButtonClick += (_, _) => updater.Dismiss();
-        Children.Add(bar);
+        HorizontalAlignment = HorizontalAlignment.Right;
+        VerticalAlignment = VerticalAlignment.Top;
+        Ui.Themed(card, "CardBackgroundFillColorDefaultBrush", brush => card.Background = brush);
+        Ui.Themed(card, "CardStrokeColorDefaultBrush", brush => card.BorderBrush = brush);
+        Ui.Themed(icon, "AccentTextFillColorPrimaryBrush", brush => icon.Foreground = brush);
+
+        offer.Content = Ui.Row(12, icon, Ui.Column(2, title, detail));
+        offer.VerticalAlignment = VerticalAlignment.Top;
+        offer.Click += (_, _) => install();
+        close = Ui.IconButton(Icons.Close, "Chiudi avviso di aggiornamento", updater.Dismiss, size: 12);
+        close.VerticalAlignment = VerticalAlignment.Top;
+
+        var top = Ui.Columns(Ui.Rest, Ui.Fit);
+        top.Children.Add(offer.At(0, 0));
+        top.Children.Add(close.At(0, 1));
+        card.Child = Ui.Column(0, top, progress);
+        Children.Add(card);
+
         updater.Changed += () => Show(updater);
         Show(updater);
     }
@@ -25,18 +44,16 @@ sealed partial class UpdateNotice : Grid
     {
         var isInstalling = updater.State == Updater.Stage.Installing;
         Visibility = updater.Version == null ? Visibility.Collapsed : Visibility.Visible;
-        bar.IsOpen = updater.Version != null;
-        bar.Title = $"Versione {updater.Version} disponibile";
-        bar.Severity = updater.State == Updater.Stage.Failed ? InfoBarSeverity.Error : InfoBarSeverity.Informational;
-        bar.Message = updater.State switch
+        title.Text = $"Versione {updater.Version} disponibile";
+        detail.Text = updater.State switch
         {
-            Updater.Stage.Installing => "Aggiornamento in corso, l'app si riavvierà.",
-            Updater.Stage.Failed => "Aggiornamento non riuscito. Puoi continuare a usare questa versione e riprovare.",
-            _ => $"Hai la {updater.InstalledVersion}.",
+            Updater.Stage.Installing => "Aggiornamento in corso, l'app si riavvierà",
+            Updater.Stage.Failed => "Aggiornamento non riuscito",
+            _ => "Clicca per aggiornare e riavviare",
         };
-        bar.IsClosable = !isInstalling;
-        bar.ActionButton.Visibility = progress.Visibility = Visibility.Visible;
-        if (isInstalling) bar.ActionButton.Visibility = Visibility.Collapsed; else progress.Visibility = Visibility.Collapsed;
+        offer.IsEnabled = !isInstalling;
+        close.IsEnabled = !isInstalling;
+        progress.Visibility = isInstalling ? Visibility.Visible : Visibility.Collapsed;
         progress.Value = updater.Progress;
     }
 }

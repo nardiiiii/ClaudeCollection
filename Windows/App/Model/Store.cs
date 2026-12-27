@@ -54,6 +54,9 @@ sealed class Store
     bool hasRestarted;
     bool isChatOnScreen = true;
     int rowsRequest;
+    /// Project whose chat is about to open, while Claude Code is looked for.
+    public string? Opening { get; private set; }
+    public event Action? OpeningChanged;
 
     public event Action? RowsChanged;
     public event Action? SelectionChanged;
@@ -142,6 +145,9 @@ sealed class Store
         RowsChanged?.Invoke();
     }
 
+    /// The row of a project even when the sidebar does not show it, with `inside`: how many projects a container holds.
+    public Task<JsonObject> Info(string path) => Engine.Ask("projects.info", new() { ["path"] = path });
+
     public Task SetSearch(string text) { Search = text; return RefreshRows(); }
 
     public void Select(string path)
@@ -200,8 +206,18 @@ sealed class Store
 
     public async Task OpenChat(string path, string? session, string? title, bool acceptOutdated)
     {
-        var result = await Engine.Ask("chat.open", new JsonObject { ["path"] = path, ["session"] = session, ["title"] = title, ["acceptOutdated"] = acceptOutdated });
-        Show(path, result.Text("chat"));
+        Opening = path;
+        OpeningChanged?.Invoke();
+        try
+        {
+            var result = await Engine.Ask("chat.open", new JsonObject { ["path"] = path, ["session"] = session, ["title"] = title, ["acceptOutdated"] = acceptOutdated });
+            Show(path, result.Text("chat"));
+        }
+        finally
+        {
+            Opening = null;
+            OpeningChanged?.Invoke();
+        }
     }
 
     public async Task ShowOpenChat(string id)

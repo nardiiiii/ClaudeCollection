@@ -25,8 +25,7 @@ sealed partial class OpenChatsPanel : Grid
     readonly StackPanel list = new();
     readonly ScrollViewer scroll;
     readonly Button toggle;
-    readonly FontIcon chevron;
-    readonly RotateTransform turn = new();
+    readonly FontIcon more;
     readonly Microsoft.UI.Xaml.Shapes.Ellipse alert = new()
     {
         Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
@@ -42,12 +41,10 @@ sealed partial class OpenChatsPanel : Grid
         Margin = new Thickness(10, 0, 10, 8);
         Visibility = Visibility.Collapsed;
 
-        chevron = Ui.Icon(Icons.Down, 12);
-        chevron.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
-        chevron.RenderTransform = turn;
+        more = Ui.Icon(Icons.More, 12);
         toggle = new Button
         {
-            Content = new Grid { Children = { chevron, alert } }, Width = Slot, Height = Slot,
+            Content = new Grid { Children = { more, alert } }, Width = Slot, Height = Slot,
             Padding = new Thickness(0), MinWidth = 0, MinHeight = 0, BorderThickness = new Thickness(0),
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
@@ -134,7 +131,6 @@ sealed partial class OpenChatsPanel : Grid
     {
         isExpanded = value;
         scroll.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
-        turn.Angle = value ? 180 : 0;
         var name = value ? "Nascondi l'elenco delle chat aperte" : "Mostra l'elenco delle chat aperte";
         ToolTipService.SetToolTip(toggle, name);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, name);
@@ -238,6 +234,40 @@ sealed partial class OpenChatsPanel : Grid
         }
     }
 
+    /// The state of a chat in the list, as on the Mac: a ring while Claude works, otherwise a symbol.
+    sealed class RowStatus : Grid
+    {
+        readonly ProgressRing ring = new() { Width = 14, Height = 14, MinWidth = 14, MinHeight = 14, Visibility = Visibility.Collapsed };
+        readonly FontIcon icon = new() { FontSize = 14 };
+        /// The colour of the quiet states; taken again when the theme changes.
+        Brush? quiet;
+        string shown = "";
+
+        public RowStatus()
+        {
+            Width = 18;
+            Height = 18;
+            HorizontalAlignment = HorizontalAlignment.Center;
+            VerticalAlignment = VerticalAlignment.Center;
+            Children.Add(ring);
+            Children.Add(icon);
+            Ui.Themed(icon, "TextFillColorTertiaryBrush", brush => quiet = brush);
+        }
+
+        public void Show(string status)
+        {
+            if (status == shown) return;
+            shown = status;
+            var working = status == "working";
+            ring.IsActive = working;
+            ring.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
+            icon.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
+            icon.Glyph = status switch { "waiting" => Icons.Waiting, "failed" => Icons.Warning, "empty" => Icons.Empty, _ => Icons.CheckCircle };
+            Brush? colour = status switch { "waiting" => Ui.Orange(), "failed" => Ui.Red(), _ => quiet };
+            icon.Foreground = colour;
+        }
+    }
+
     /// The controls of one open chat, in the strip and in the list.
     sealed class Entry
     {
@@ -246,7 +276,7 @@ sealed partial class OpenChatsPanel : Grid
         readonly Border iconHighlight, rowHighlight;
         readonly TextBlock label = new() { FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         readonly StateMark iconMark = new(10) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
-        readonly StateMark rowMark = new(14);
+        readonly RowStatus rowMark = new();
         readonly Microsoft.UI.Xaml.Documents.Run titleRun = new(), projectRun = new();
         string shownLine = "", shownTip = "";
         bool shownCurrent;
@@ -294,7 +324,6 @@ sealed partial class OpenChatsPanel : Grid
         MenuFlyout Menu()
         {
             var menu = new MenuFlyout();
-            menu.Items.Add(Ui.Item("Mostra la chat", () => panel.Show(id), Icons.Show));
             menu.Items.Add(Ui.Item("Chiudi chat", () => panel.Close(id), Icons.Close));
             return menu;
         }

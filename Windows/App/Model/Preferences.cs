@@ -23,6 +23,9 @@ sealed class Preferences
     public string Sort { get; set; } = "recent";
     public bool Flat { get; set; }
     public bool ShowHiddenFiles { get; set; }
+    /// Where the list of chats opens beside a chat: "popover" or "sidebar".
+    public string ChatList { get; set; } = "popover";
+    public bool ShowsSidebar { get; set; } = true;
     public bool Notifications { get; set; } = true;
     /// Closing the window leaves the app in the notification area.
     public bool StaysInTray { get; set; } = true;

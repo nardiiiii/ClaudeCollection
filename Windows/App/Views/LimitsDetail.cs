@@ -16,26 +16,49 @@ sealed class LimitsDetail(MainWindow window)
 
     readonly ScrollViewer view = new() { Padding = new Thickness(0, 0, 16, 0) };
     readonly StackPanel body = new() { Spacing = 18 };
-    readonly TextBlock age = Ui.Text("", 12, secondary: true);
-    readonly TextBlock working = Ui.Text("", 12, secondary: true);
-    readonly StackPanel workingRow = Ui.Row(5, new Ellipse { Width = 6, Height = 6, Fill = Ui.Orange() });
+    readonly TextBlock title = Ui.Text("Limiti di Claude", 14, bold: true);
+    readonly TextBlock age = Ui.Text("", 12);
+    readonly TextBlock working = Ui.Text("", 12);
+    readonly WorkingDot dot = new();
+    readonly StackPanel workingRow = Ui.Row(5);
+    readonly Button settings = new()
+    {
+        Content = Ui.Row(4, Ui.Icon(Icons.Settings, 12), Ui.Text("Impostazioni", 12)),
+        Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(4, 2, 4, 2),
+    };
     readonly RefreshControl refresh = new(window);
     bool dark;
 
     public async Task Show()
     {
-        workingRow.Children.Add(working);
-        // The dialog is as wide as its content.
-        view.Width = Math.Clamp((window.Content.XamlRoot?.Size.Width ?? 800) - 120, 320, 680);
-        view.Content = Ui.Column(18, Ui.Row(12, workingRow, age, refresh), body);
+        // As wide as on the Mac, 640 points, less when the window is narrower.
+        view.Width = Math.Min(640, Math.Max(320, (window.Content.XamlRoot?.Size.Width ?? 800) - 120));
+        view.Content = Ui.Column(18, Header(), body);
         view.Loaded += (_, _) => Render();
         view.ActualThemeChanged += (_, _) => Render();
-        var dialog = new ContentDialog { Title = "Limiti di Claude", CloseButtonText = "Chiudi", Content = view };
+        var dialog = new ContentDialog { CloseButtonText = "Chiudi", Content = view };
         dialog.Resources["ContentDialogMaxWidth"] = 760.0;
         window.Store.LimitsChanged += Render;
         dialog.Closed += (_, _) => window.Store.LimitsChanged -= Render;
         Render();
         await window.Dialogs.Show(dialog);
+    }
+
+    UIElement Header()
+    {
+        Ui.Themed(settings, "TextFillColorSecondaryBrush", brush => settings.Foreground = brush);
+        settings.Click += (_, _) =>
+        {
+            // The detail closes first: the settings are a dialog of their own.
+            window.Dialogs.Dismiss();
+            window.Dialogs.Run(window.ShowSettings);
+        };
+        workingRow.Children.Add(dot.Shape);
+        workingRow.Children.Add(working);
+        var header = Ui.Columns(Ui.Fit, Ui.Rest, Ui.Fit);
+        header.Children.Add(Ui.Row(10, title, workingRow).At(0, 0));
+        header.Children.Add(Ui.Row(10, settings, age, refresh).At(0, 2));
+        return header;
     }
 
     /// Rebuilds everything from the state of the engine; the header controls stay.
@@ -45,43 +68,49 @@ sealed class LimitsDetail(MainWindow window)
         dark = view.ActualTheme == ElementTheme.Dark;
         var busy = window.Store.OpenChats.Count(c => c.Text("status") == "working");
         working.Text = busy == 1 ? "1 chat al lavoro" : $"{busy} chat al lavoro";
+        working.Foreground = LimitColors.Theme("TextFillColorSecondaryBrush");
         workingRow.Visibility = busy > 0 ? Visibility.Visible : Visibility.Collapsed;
-        age.Text = limits.Text("age") is { Length: > 0 } last ? $"letti {last}" : "";
+        dot.Set(busy > 0, dark);
+        var last = limits.Text("age");
+        age.Text = last.Length > 0 ? $"letti {last}" : "";
+        age.Foreground = LimitColors.Theme("TextFillColorSecondaryBrush");
+        age.Visibility = last.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         refresh.SetUpdating(limits.Flag("isUpdating"));
 
         body.Children.Clear();
-        if (limits.Count == 0) return;
-        if (!limits.Flag("isAvailable"))
+        if (limits.Count > 0)
         {
-            body.Children.Add(Ui.Text("Nessun limite di abbonamento", secondary: true));
-            return;
+            if (!limits.Flag("isAvailable")) body.Children.Add(LimitDraw.Tone("Nessun limite di abbonamento", 12, "TextFillColorSecondaryBrush"));
+            else
+            {
+                var windows = limits.List("windows").ToList();
+                var read = windows.Where(w => w["used"] is not null).ToList();
+                if (read.Count > 0)
+                {
+                    var verdicts = Ui.Columns(Enumerable.Repeat(Ui.Rest, read.Count).ToArray());
+                    for (var i = 0; i < read.Count; i++) verdicts.Children.Add(Verdict(read[i], i == read.Count - 1).At(0, i));
+                    body.Children.Add(verdicts);
+                }
+                var rulers = Ui.Column(12);
+                foreach (var limit in windows) rulers.Children.Add(Ruler(limit));
+                body.Children.Add(rulers);
+                if (limits["chart"] is JsonObject chart) body.Children.Add(Chart(new LimitWeek(chart)));
+            }
         }
-        var windows = limits.List("windows").ToList();
-        var read = windows.Where(w => w["used"] is not null).ToList();
-        if (read.Count > 0)
-        {
-            var verdicts = Ui.Columns(Ui.Rest, Ui.Rest);
-            for (var i = 0; i < read.Count; i++) verdicts.Children.Add(Verdict(read[i], i).At(0, i));
-            body.Children.Add(verdicts);
-        }
-        var rulers = Ui.Column(12);
-        foreach (var limit in windows) rulers.Children.Add(Ruler(limit));
-        body.Children.Add(rulers);
-        if (limits["chart"] is JsonObject chart) body.Children.Add(Chart(new LimitWeek(chart)));
-        body.Children.Add(Ui.Text("I limiti riguardano tutto l'account, anche l'uso fuori da questa app.", 11, secondary: true, wrap: true));
+        body.Children.Add(LimitDraw.Tone("I limiti riguardano tutto l'account, anche l'uso fuori da questa app.", 11, "TextFillColorTertiaryBrush", wrap: true));
     }
 
     Brush TintOf(JsonObject limit) => limit.Flag("isOld") ? LimitColors.Theme("TextFillColorSecondaryBrush") : LimitColors.Risk(limit.Text("state"), dark);
 
-    Grid Verdict(JsonObject limit, int column)
+    Grid Verdict(JsonObject limit, bool isLast)
     {
         var isOld = limit.Flag("isOld");
         var words = Ui.Column(3,
-            Ui.Text(limit.Text("one"), 17, secondary: isOld, bold: true, wrap: true),
-            Ui.Text(limit.Text("two"), 13, secondary: true, wrap: true));
+            LimitDraw.Tone(limit.Text("one"), 17, isOld ? "TextFillColorSecondaryBrush" : "TextFillColorPrimaryBrush", bold: true, wrap: true),
+            LimitDraw.Tone(limit.Text("two"), 12, "TextFillColorSecondaryBrush", wrap: true));
         words.Margin = new Thickness(10, 0, 0, 0);
-        var row = Ui.Columns(new GridLength(3), Ui.Rest);
-        row.Margin = new Thickness(0, 0, column == 0 ? 20 : 0, 0);
+        var row = Ui.Columns(new GridLength(2.5), Ui.Rest);
+        row.Margin = new Thickness(0, 0, isLast ? 0 : 20, 0);
         row.Children.Add(new Rectangle { RadiusX = 1, RadiusY = 1, Fill = TintOf(limit) });
         row.Children.Add(words.At(0, 1));
         return row;
@@ -90,15 +119,15 @@ sealed class LimitsDetail(MainWindow window)
     UIElement Ruler(JsonObject limit)
     {
         var head = Ui.Columns(Ui.Rest, Ui.Fit);
-        head.Children.Add(Ui.Text(limit.Text("name"), 13, bold: true));
+        head.Children.Add(Ui.Row(6, Ui.Claude(14), LimitDraw.Tone(limit.Text("name"), 13, "TextFillColorPrimaryBrush", bold: true)).At(0, 0));
         var side = Ui.Row(10);
-        if (limit["used"] is null) side.Children.Add(Ui.Text("in attesa di una lettura", 12, secondary: true));
+        if (limit["used"] is null) side.Children.Add(LimitDraw.Tone("in attesa di una lettura", 12, "TextFillColorSecondaryBrush"));
         else
         {
-            if (limit.Flag("isOld")) side.Children.Add(Ui.Text($"letto {limit.Text("age")}", 12, secondary: true));
-            side.Children.Add(Ui.Text(limit.Text("pace"), 12, secondary: true));
+            if (limit.Flag("isOld")) side.Children.Add(LimitDraw.Tone($"letto {limit.Text("age")}", 12, "TextFillColorTertiaryBrush"));
+            side.Children.Add(LimitDraw.Tone(limit.Text("pace"), 12, "TextFillColorSecondaryBrush"));
             side.Children.Add(LimitDraw.Mono(limit.Text("percent"), 17));
-            side.Children.Add(Ui.Text(limit.Text("reset"), 12, secondary: true));
+            side.Children.Add(LimitDraw.Tone(limit.Text("reset"), 12, "TextFillColorSecondaryBrush"));
         }
         head.Children.Add(side.At(0, 1));
         var bar = new Canvas { Height = 44, Background = new SolidColorBrush(Colors.Transparent) };
@@ -124,8 +153,8 @@ sealed class LimitsDetail(MainWindow window)
 
         var used = X(limit.Number("used"));
         var end = X(isOut ? 100 : limit.Number("projected"));
-        LimitDraw.Fill(c, 0, top, width, h, Ui.Tint(40), 4);
-        LimitDraw.Fill(c, 0, top, used, h, tint, 4);
+        LimitDraw.Fill(c, 0, top, width, h, LimitColors.Ink(26), 4);
+        LimitDraw.Bar(c, 0, top, used, h, tint, 4, roundRight: used >= width - 4);
         if (!isOut && end - used >= 2)
         {
             // The room the current pace will use, hatched from just after the use.
@@ -150,14 +179,17 @@ sealed class LimitsDetail(MainWindow window)
         }
 
         LimitDraw.Fill(c, X(limit.Number("even")) - 1, 0, 2, h + 6, primary);
-        foreach (var tick in limit.List("ticks"))
+        var ticks = limit.List("ticks").ToList();
+        for (var i = 0; i < ticks.Count; i++)
         {
+            var tick = ticks[i];
             var from = Frac(tick.Number("from"));
             var to = Frac(tick.Number("to"));
+            // The first tick starts at the window's start, which has no mark. The weekly one needs less room than the five hours.
+            if (i > 0) LimitDraw.Fill(c, from, h + 9, 1, 4, tertiary);
             var current = tick.Flag("isNow");
-            if (tick.Number("from") > 0) LimitDraw.Fill(c, from, h + 9, 1, 4, tertiary);
             var text = LimitDraw.Label(tick.Text("label"), 10.5, current ? primary : tertiary, current);
-            if (to - from >= LimitDraw.Measure(text).Width + 6) LimitDraw.Place(c, text, from + 4, h + 10);
+            if (to - from >= (limit.Text("name") == "Settimana" ? 26 : 40)) LimitDraw.Place(c, text, from + 4, h + 10);
         }
     }
 
@@ -167,57 +199,58 @@ sealed class LimitsDetail(MainWindow window)
         var plot = new Canvas();
         var overlay = new Canvas { Background = new SolidColorBrush(Colors.Transparent) };
         var cursor = new Line { Y1 = Top, Y2 = ChartHeight - Foot, StrokeThickness = 1, Visibility = Visibility.Collapsed };
-        var tipText = Ui.Text("", 11);
-        var tip = new Border { Child = tipText, Padding = new Thickness(6, 3, 6, 3), CornerRadius = new CornerRadius(4), Visibility = Visibility.Collapsed };
-        tip.Background = LimitColors.Theme("ContentDialogBackground");
         cursor.Stroke = LimitColors.Theme("TextFillColorSecondaryBrush");
         overlay.Children.Add(cursor);
-        overlay.Children.Add(tip);
+        // The head says the breaks, or what is under the pointer.
+        var idle = week.HasBreaks ? "ombreggiate: ore non attive" : "";
+        var caption = Ui.Text(idle, 11);
+        caption.Foreground = LimitColors.Theme("TextFillColorTertiaryBrush");
         plot.SizeChanged += (_, _) => DrawWeek(plot, week);
+        void Leave()
+        {
+            cursor.Visibility = Visibility.Collapsed;
+            caption.Text = idle;
+        }
         overlay.PointerMoved += (_, e) =>
         {
             var x = e.GetCurrentPoint(overlay).Position.X;
             if (x < Axis)
             {
-                cursor.Visibility = Visibility.Collapsed;
-                tip.Visibility = Visibility.Collapsed;
+                Leave();
                 return;
             }
             var share = Math.Clamp((x - Axis) / Math.Max(1, overlay.ActualWidth - Axis), 0, 1);
-            tipText.Text = Caption(week, week.Start + (week.End - week.Start) * share);
+            caption.Text = Caption(week, week.Start + (week.End - week.Start) * share);
             cursor.X1 = cursor.X2 = x;
             cursor.Visibility = Visibility.Visible;
-            tip.Visibility = Visibility.Visible;
-            tip.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            var left = x + 10 + tip.DesiredSize.Width > overlay.ActualWidth ? x - 10 - tip.DesiredSize.Width : x + 10;
-            Canvas.SetLeft(tip, left);
-            Canvas.SetTop(tip, Top + 2);
         };
-        overlay.PointerExited += (_, _) =>
-        {
-            cursor.Visibility = Visibility.Collapsed;
-            tip.Visibility = Visibility.Collapsed;
-        };
+        overlay.PointerExited += (_, _) => Leave();
 
         var host = new Grid { Height = ChartHeight };
         host.Children.Add(plot);
         host.Children.Add(overlay);
         var head = Ui.Columns(Ui.Rest, Ui.Fit);
-        head.Children.Add(Ui.Text("Settimana", 13, bold: true));
-        head.Children.Add(Ui.Text(week.HasBreaks ? "ombreggiate: ore non attive" : "", 11, secondary: true).At(0, 1));
+        head.Children.Add(Ui.Row(6, Ui.Claude(13), Ui.Text("Settimana", 12, bold: true)).At(0, 0));
+        head.Children.Add(caption.At(0, 1));
         return Ui.Column(8, head, host);
     }
 
+    /// "oggi 14:30: 42% usato, ritmo 35%", "domani ...", or the weekday, as on the Mac.
     static string Caption(LimitWeek week, double date)
     {
         var past = date <= week.Now;
         var line = LimitWeek.At(past ? week.UsedLine : week.Projection, date);
         var here = line is double value ? Percent(value) : "–";
         var pace = Percent(LimitWeek.At(week.Even, date) ?? 0);
-        var local = DateTimeOffset.FromUnixTimeMilliseconds((long)date).LocalDateTime;
-        var day = local.Date == DateTime.Today ? "oggi" : (week.Days.FirstOrDefault(d => date >= d.From && date < d.To).Label ?? "");
+        var local = Local(date);
+        var today = Local(week.Now).Date;
+        var day = local.Date == today ? "oggi"
+            : local.Date == today.AddDays(1) ? "domani"
+            : week.Days.LastOrDefault(d => date >= d.From).Label ?? "";
         return $"{day} {local:HH:mm}: {here} {(past ? "usato" : "previsto")}, ritmo {pace}".TrimStart();
     }
+
+    static DateTime Local(double milliseconds) => DateTimeOffset.FromUnixTimeMilliseconds((long)milliseconds).LocalDateTime;
 
     static string Percent(double value) => $"{Math.Round(value, MidpointRounding.AwayFromZero):0}%";
 
@@ -240,22 +273,24 @@ sealed class LimitsDetail(MainWindow window)
         var from = week.Start;
         foreach (var (a, b) in week.Spans.Append((week.End, week.End)))
         {
-            if (a > from) LimitDraw.Fill(c, X(from), y0, X(a) - X(from), y1 - y0, Ui.Tint(13));
+            if (a > from) LimitDraw.Fill(c, X(from), y0, X(a) - X(from), y1 - y0, LimitColors.Ink(13));
             from = b;
         }
-        foreach (var v in new[] { 25.0, 50, 75 }) LimitDraw.Fill(c, x0, Y(v), x1 - x0, 0.5, Ui.Tint(26));
-        LimitDraw.Line(c, x0, Y(100), x1, Y(100), Ui.Tint(64), 1, dash: [2, 3]);
-        LimitDraw.Fill(c, x0, y1, x1 - x0, 1, Ui.Tint(51));
+        foreach (var v in new[] { 25.0, 50, 75 }) LimitDraw.Fill(c, x0, Y(v), x1 - x0, 0.5, LimitColors.Ink(26));
+        LimitDraw.Line(c, x0, Y(100), x1, Y(100), LimitColors.Ink(64), 1, dash: [2, 3]);
+        LimitDraw.Fill(c, x0, y1, x1 - x0, 1, LimitColors.Ink(51));
         foreach (var v in new[] { 50.0, 100 })
         {
             var label = LimitDraw.Label(Percent(v), 10.5, tertiary);
             LimitDraw.Place(c, label, x0 - 6 - LimitDraw.Measure(label).Width, Y(v) - LimitDraw.Measure(label).Height / 2);
         }
-        foreach (var day in week.Days)
+        for (var i = 0; i < week.Days.Count; i++)
         {
-            var a = X(Math.Max(day.From, week.Start));
-            if (day.From > week.Start) LimitDraw.Fill(c, X(day.From), y1, 1, 5, Ui.Tint(51));
-            if (X(Math.Min(day.To, week.End)) - a >= 28) LimitDraw.Place(c, LimitDraw.Label(day.Label, 10.5, tertiary), a + 4, y1 + 4);
+            var day = week.Days[i];
+            var a = X(day.From);
+            // The first day starts at the window's start, which has no mark.
+            if (i > 0) LimitDraw.Fill(c, a, y1, 1, 5, LimitColors.Ink(51));
+            if (X(day.To) - a >= 28) LimitDraw.Place(c, LimitDraw.Label(day.Label, 10.5, tertiary), a + 4, y1 + 4);
         }
 
         // The stretch without any left: hatched.
@@ -274,9 +309,9 @@ sealed class LimitsDetail(MainWindow window)
         if (week.Projection.Count > 0) LimitDraw.Poly(c, week.Projection.Select(p => (X(p.X), Y(p.Y))), tint, 1.5, dash: [4, 3]);
         if (week.Burst.Count == 2) LimitDraw.Line(c, X(week.Burst[0].X), Y(week.Burst[0].Y), X(week.Burst[1].X), Y(week.Burst[1].Y), tint, 1.5, dash: [2, 3], opacity: 0.6);
         LimitDraw.Poly(c, usedPoints, primary, 1.5);
-        LimitDraw.Fill(c, X(week.Now), y0, 1, y1 - y0, Ui.Tint(64));
-        var dot = new Ellipse { Width = 7, Height = 7, Fill = primary };
-        LimitDraw.Place(c, dot, X(week.Now) - 3.5, Y(week.Used) - 3.5);
+        LimitDraw.Fill(c, X(week.Now), y0, 1, y1 - y0, LimitColors.Ink(64));
+        var marker = new Ellipse { Width = 7, Height = 7, Fill = primary };
+        LimitDraw.Place(c, marker, X(week.Now) - 3.5, Y(week.Used) - 3.5);
 
         // The names of the lines: the upper one above its line, the lower one below, so that they cross neither.
         void Name(string text, Brush brush, List<(double X, double Y)> points, bool upper)
@@ -357,6 +392,14 @@ static class LimitDraw
         Text = text, FontSize = size, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Consolas"), VerticalAlignment = VerticalAlignment.Center,
     };
 
+    /// Text in one of the theme's text colours, by its key.
+    public static TextBlock Tone(string text, double size, string key, bool bold = false, bool wrap = false)
+    {
+        var block = Ui.Text(text, size, bold: bold, wrap: wrap);
+        block.Foreground = LimitColors.Theme(key);
+        return block;
+    }
+
     public static TextBlock Label(string text, double size, Brush brush, bool bold = false)
     {
         var label = Ui.Text(text, size, bold: bold);
@@ -381,6 +424,26 @@ static class LimitDraw
     {
         var box = new Rectangle { Width = Math.Max(0, width), Height = Math.Max(0, height), Fill = fill, RadiusX = radius, RadiusY = radius };
         Place(c, box, x, y);
+    }
+
+    /// A bar whose left corners are rounded, as the track's; its right ones only where it reaches the end of the track.
+    public static void Bar(Canvas c, double x, double y, double width, double height, Brush fill, double radius, bool roundRight)
+    {
+        if (width <= 0) return;
+        var r = Math.Min(radius, Math.Min(width, height) / 2);
+        var rr = roundRight ? r : 0;
+        var figure = new PathFigure { StartPoint = new Windows.Foundation.Point(x + r, y), IsClosed = true };
+        void Straight(double px, double py) => figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(px, py) });
+        void Corner(double px, double py) => figure.Segments.Add(new ArcSegment { Point = new Windows.Foundation.Point(px, py), Size = new Windows.Foundation.Size(r, r), SweepDirection = SweepDirection.Clockwise });
+        Straight(x + width - rr, y);
+        if (roundRight) Corner(x + width, y + r);
+        Straight(x + width, y + height - rr);
+        if (roundRight) Corner(x + width - r, y + height);
+        Straight(x + r, y + height);
+        Corner(x, y + height - r);
+        Straight(x, y + r);
+        Corner(x + r, y);
+        c.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = new PathGeometry { Figures = { figure } }, Fill = fill });
     }
 
     public static Line Line(Canvas c, double x1, double y1, double x2, double y2, Brush stroke, double thickness = 1, double[]? dash = null, double opacity = 1)

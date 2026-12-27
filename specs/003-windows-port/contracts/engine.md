@@ -31,6 +31,7 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 | `claude.status` | → `installed`, `path`, `version`, `outdated`, `minimum` |
 | `projects.scan` | `roots` → `count`, `latest`, `missingRoots`; una nuova richiesta annulla la precedente (`cancelled`) |
 | `projects.rows` | `search`, `sort`, `favorites`, `collapsed`, `flat` → righe della barra laterale già in ordine, con livello e attività |
+| `projects.info` | `path` → la riga del progetto, anche se la barra laterale non la mostra, con `root` e `inside` (quanti progetti contiene); `unknownProject` se non è nell'elenco |
 | `projects.recent` | → `projects`: gli ultimi 10 con attività, ognuno con `path`, `name` e le ultime 8 chat (`id`, `title` o `null` se non ancora letta, `date`); per il menu dell'area di notifica |
 | `projects.create` | `name`, `root` → `path` |
 | `chats.list` | `path` → chat con titolo, ultimo messaggio e data |
@@ -45,7 +46,7 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 | `chat.perform` | `action` di un avviso: `retry`, `reopen`, `login` |
 | `chat.loadOlder`, `chat.agent`, `chat.shellOutput`, `chat.stopTask` | messaggi precedenti, agenti, comandi in background |
 | `chat.openTerminal`, `chat.closeTerminal`, `chat.terminalTitle`, `chat.terminalEnded` | terminale incorporato; il comando da avviare arriva con l'evento `chat.terminal`. `chat.terminalEnded` è dovuta a ogni `chat.terminalStop`, anche per una chat già chiusa o un terminale mai partito |
-| `composer.search` | `chat`, `text`, `cursor` → elenco "/" filtrato |
+| `composer.search` | `chat`, `text`, `cursor` → elenco "/" filtrato, con `loading` finché i comandi non sono noti; `exact` è il comando già scritto per intero, o nullo |
 | `code.tokens` | `language` o `path`, `text` → parti da colorare |
 | `limits.read` | nuova lettura; `availableAt` ("14:35") se è troppo presto, altrimenti nullo |
 | `limits.state` | stato dei limiti, sotto; `limits.changed` porta lo stesso oggetto |
@@ -84,6 +85,8 @@ Le linee del grafo (`incoming`, `outgoing`) sono numeri a gruppi di tre: colonna
 | `git.changed` | `path` e solo i campi cambiati |
 | `git.history` | `path`, `from`, `rows`: le righe da `from` in poi sostituiscono quelle precedenti |
 | `chat.terminal`, `chat.terminalStop` | programma, argomenti, cartella e ambiente del terminale incorporato; richiesta di chiuderlo |
+
+Tra i campi di una chat: `isInterrupting`; `mode` e `modes` con `symbol` (nome del simbolo) e `isConfigured` (modalità scelta nelle impostazioni di Claude Code, non selezionabile nell'app); `context.model`; `tasks`, agenti e comandi, con `status` ("al lavoro, 3 azioni").
 
 Regole:
 

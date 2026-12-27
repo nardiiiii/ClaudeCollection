@@ -16,6 +16,7 @@ enum EngineMessages {
             "state": name(chat.state),
             "status": name(chat.status),
             "isBusy": chat.isBusy,
+            "isInterrupting": chat.isInterrupting,
             "canSend": chat.canSend,
             "canInterrupt": (chat.state == .working || chat.state == .waiting) && !chat.isInterrupting && chat.surface == .chat,
             "surface": chat.surface == .chat ? "chat" : "terminal",
@@ -24,12 +25,13 @@ enum EngineMessages {
             "model": ["name": chat.modelName ?? NSNull(), "value": model?.value ?? NSNull()] as JSONObject,
             "models": chat.models.map { ["value": $0.value, "name": chat.name(of: $0), "isDefault": $0.isDefault, "isSecondary": $0.isSecondary] as JSONObject },
             "context": chat.context.map {
-                ["used": $0.used, "capacity": $0.capacity, "percentage": $0.percentage, "isNearlyFull": $0.isNearlyFull] as JSONObject
+                ["used": $0.used, "capacity": $0.capacity, "percentage": $0.percentage, "isNearlyFull": $0.isNearlyFull, "model": $0.model] as JSONObject
             } ?? NSNull(),
             "activity": chat.activity.map { ["text": text(of: $0, in: chat), "startedAt": date($0.startedAt)] as JSONObject } ?? NSNull(),
             "pending": chat.pending.map { request($0, project: chat.projectPath) },
             "tasks": chat.backgroundTasks.map {
-                ["id": $0.id, "title": $0.isAgent ? $0.agentTitle : $0.shellTitle, "kind": $0.isAgent ? "agent" : "shell", "outcome": name($0.shownOutcome)] as JSONObject
+                ["id": $0.id, "title": $0.isAgent ? $0.agentTitle : $0.shellTitle, "kind": $0.isAgent ? "agent" : "shell", "outcome": name($0.shownOutcome),
+                 "status": $0.isAgent ? $0.agentStatus : $0.shellStatus] as JSONObject
             },
             "hasOlder": chat.hasOlderItems,
             "isLoadingHistory": chat.isLoadingHistory,
@@ -130,7 +132,9 @@ enum EngineMessages {
 
     // MARK: Names
 
-    static func mode(_ m: PermissionMode) -> JSONObject { ["value": m.rawValue, "label": m.label, "skipsEveryRequest": m.skipsEveryRequest] }
+    static func mode(_ m: PermissionMode) -> JSONObject {
+        ["value": m.rawValue, "label": m.label, "symbol": m.symbol, "skipsEveryRequest": m.skipsEveryRequest, "isConfigured": !PermissionMode.selectable.contains(m)]
+    }
 
     static func name(_ s: ChatState) -> String {
         switch s {

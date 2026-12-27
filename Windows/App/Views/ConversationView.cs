@@ -11,6 +11,8 @@ sealed partial class ConversationView : MessagePage
 
     public ConversationView(MainWindow window) : base(window) => store.ChatEvent += Forward;
 
+    protected override string Folder => chat?.Path ?? "";
+
     public void Show(ChatState? shown)
     {
         if (chat?.Id == shown?.Id) return;
