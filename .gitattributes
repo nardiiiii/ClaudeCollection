@@ -1,0 +1,2 @@
+# Hooks run in sh on Windows too, where Git would otherwise give them CRLF line endings.
+.claude/hooks/*.sh text eol=lf
