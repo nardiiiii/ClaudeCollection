@@ -34,7 +34,7 @@ final class FakeTransport: ClaudeTransport {
     func exit(_ status: Int32 = 0, _ text: String = "") { onExit(ProcessExit(status: status, errorOutput: text)) }
 
     var messages: [String] {
-        sent.compactMap { if case .message(let t) = $0 { t } else { nil } }
+        sent.compactMap { if case .message(let t, _) = $0 { t } else { nil } }
     }
     var modelChanges: [(model: String, id: String)] {
         sent.compactMap { if case .setModel(let m, let id) = $0 { (m, id) } else { nil } }

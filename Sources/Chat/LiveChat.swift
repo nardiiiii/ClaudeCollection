@@ -216,12 +216,21 @@ enum ChatState {
     case suspended
 }
 
-/// A message written while Claude works, sent when the answer ends.
+/// A message written while Claude works. Claude reads it as soon as the current action ends, or at the end of the answer.
 struct QueuedMessage: Identifiable, Equatable {
-    let id = UUID().uuidString
+    let id = UUID().uuidString.lowercased()
     let text: String
     /// Written after stopping the answer: it goes first, and it is sent even though the answer was stopped.
     var isUrgent = false
+    /// Claude Code has it, but has not read it yet.
+    var isDelivered = false
+    /// The user asked to send it without waiting.
+    var isRequested = false
+    /// The user took it back: it goes away when Claude Code confirms.
+    var isRemoved = false
+
+    /// Not in the hands of Claude Code any more. With a new id, because it ignores one it has already seen.
+    var returned: QueuedMessage { QueuedMessage(text: text, isUrgent: isUrgent) }
 }
 
 enum ChatSurface { case chat, embeddedTerminal }
@@ -307,6 +316,12 @@ final class LiveChat: ObservableObject, Identifiable {
     @Published private(set) var queue: [QueuedMessage] = []
     /// The message of the conversation that left the queue by itself, last.
     private(set) var dequeuedItemID: String?
+    /// Known at the first turn. Without it, messages wait here for the end of the answer.
+    private var takesQueue = false
+    /// A queued message was asked to go at once: the answer in progress may be cut short.
+    private var isMakingWay = false
+    /// The turn is over, and Claude Code is about to start another with the messages it has.
+    private var awaitsNextTurn = false
     private var lastPrompt: String?
     @Published private var wasInterrupted = false
     private var turnFailure: TurnFailure?
@@ -450,6 +465,7 @@ final class LiveChat: ObservableObject, Identifiable {
         guard !isStopping else { onStopped.append { [weak self] in self?.start() }; return }
         generation += 1
         let g = generation
+        takesQueue = false
         modelRequests = []
         startedModel = chosenModel
         do {
@@ -530,6 +546,10 @@ final class LiveChat: ObservableObject, Identifiable {
         settleTurn()
         settleAgents()
         wasInterrupted = false
+        isMakingWay = false
+        awaitsNextTurn = false
+        queue.removeAll(where: \.isRemoved)
+        queue = queue.map { $0.isDelivered ? $0.returned : $0 }
         if isStopping {
             isStopping = false
             let actions = onStopped
@@ -593,7 +613,7 @@ final class LiveChat: ObservableObject, Identifiable {
         sendOrQueue(text)
     }
 
-    /// Sends the message now or, while Claude works, at the end of the answer.
+    /// Sends the message now or, while Claude works, as soon as Claude can read it.
     func sendOrQueue(_ text: String) {
         guard canQueue else { return send(text) }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -601,16 +621,67 @@ final class LiveChat: ObservableObject, Identifiable {
         let message = QueuedMessage(text: text, isUrgent: wasInterrupted)
         let place = message.isUrgent ? queue.firstIndex { !$0.isUrgent } : nil
         queue.insert(message, at: place ?? queue.count)
+        deliverQueue()
     }
 
+    /// Claude Code reads them between one action and the next, without waiting for the end of the answer.
+    private func deliverQueue() {
+        guard takesQueue, isAnswering, !wasInterrupted, !isStopping, let transport else { return }
+        for i in queue.indices where !queue[i].isDelivered {
+            transport.send(.message(queue[i].text, id: queue[i].id))
+            queue[i].isDelivered = true
+        }
+    }
+
+    /// A message Claude Code already has leaves when it confirms: it may have just been read.
     func removeQueued(_ id: String) {
-        queue.removeAll { $0.id == id }
+        guard let i = queue.firstIndex(where: { $0.id == id }) else { return }
+        guard queue[i].isDelivered else { queue.remove(at: i); return }
+        queue[i].isRemoved = true
+        Task { await ask(.withdraw(id)) }
     }
 
-    /// For the messages left waiting by an interruption or an error.
+    /// Without waiting: it cuts short what Claude is doing, or starts again a queue left waiting by an interruption or an error.
     func sendQueued(_ id: String) {
-        guard canSend, let i = queue.firstIndex(where: { $0.id == id }) else { return }
-        send(queue.remove(at: i).text)
+        guard let i = queue.firstIndex(where: { $0.id == id }), !queue[i].isRequested else { return }
+        if canSend { return send(queue.remove(at: i).text) }
+        guard isAnswering, !wasInterrupted else { return }
+        queue[i].isRequested = true
+        if queue[i].isDelivered {
+            guard !awaitsNextTurn else { return }
+            isMakingWay = true
+            transport?.send(.sendNow(id))
+        } else {
+            queue[i].isUrgent = true
+            queue.insert(queue.remove(at: i), at: 0)
+            interrupt()
+        }
+    }
+
+    private func messageTaken(_ id: String) {
+        guard let i = queue.firstIndex(where: { $0.id == id }) else { return }
+        let message = queue.remove(at: i)
+        awaitsNextTurn = false
+        isMakingWay = false
+        finishStreaming(with: nil)
+        if !message.isRequested { dequeuedItemID = id }
+        items.append(ChatItem(id: id, content: .user(text: message.text, date: .now)))
+        lastPrompt = message.text
+        phase = .thinking
+    }
+
+    /// By the user, or by an interruption: then it waits here for the user to go on.
+    private func messageWithdrawn(_ id: String) {
+        guard let i = queue.firstIndex(where: { $0.id == id }) else { return }
+        if queue[i].isRemoved { queue.remove(at: i) } else { queue[i] = queue[i].returned }
+        // Nothing is left to start the turn that was expected.
+        guard awaitsNextTurn, !queue.contains(where: \.isDelivered) else { return }
+        awaitsNextTurn = false
+        let interrupted = wasInterrupted
+        wasInterrupted = false
+        set(.ready)
+        if !interrupted { onEvent(self, .finished) }
+        if !interrupted || queue.first?.isUrgent == true { sendNextQueued() }
     }
 
     private func sendNextQueued() {
@@ -644,15 +715,17 @@ final class LiveChat: ObservableObject, Identifiable {
         guard state == .ready, let transport, !queued.isEmpty else { return }
         turnFailure = nil
         wasInterrupted = false
+        isMakingWay = false
         transport.send(.message(queued.removeFirst()))
         set(.working)
+        deliverQueue()
     }
 
     func interrupt() {
         guard state == .working || state == .waiting, !wasInterrupted else { return }
         wasInterrupted = true
         pending = []
-        transport?.send(.interrupt)
+        transport?.send(.stop)
         set(.working)
     }
 
@@ -790,6 +863,13 @@ final class LiveChat: ObservableObject, Identifiable {
             guard new != mode else { return }
             if mode != nil || chosenMode != nil { chosenMode = new }
             mode = new
+        case .takesQueue:
+            takesQueue = true
+            deliverQueue()
+        case .messageTaken(let id):
+            messageTaken(id)
+        case .messageWithdrawn(let id):
+            messageWithdrawn(id)
         case .assistant(let blocks, let failure):
             if let failure { turnFailure = failure; discardStreamingItem(); return }
             for b in blocks {
@@ -809,7 +889,7 @@ final class LiveChat: ObservableObject, Identifiable {
                 updateTool(r.toolUseID) {
                     let wasRefused = $0.outcome == .denied
                     $0.finish(r)
-                    if wasInterrupted, !wasRefused, $0.outcome != .succeeded { $0.outcome = .interrupted }
+                    if wasInterrupted || isMakingWay, !wasRefused, $0.outcome != .succeeded { $0.outcome = .interrupted }
                 }
             }
             phase = .thinking
@@ -867,14 +947,24 @@ final class LiveChat: ObservableObject, Identifiable {
 
     private func endTurn(isError: Bool, message: String?) {
         settleTurn()
-        let interrupted = wasInterrupted
+        let interrupted = wasInterrupted || isMakingWay
         wasInterrupted = false
+        isMakingWay = false
         if interrupted {
             append(.notice(.interrupted))
         } else if isError {
             append(.notice(notice(for: message ?? "")))
         }
         turnFailure = nil
+        // Claude Code goes on by itself with the messages it has: the chat never stops being at work.
+        awaitsNextTurn = isAnswering && queue.contains(where: \.isDelivered)
+        if awaitsNextTurn {
+            turnStartedAt = .now
+            phase = .thinking
+            set(.working)
+            refreshContext()
+            return
+        }
         if state != .closed, state != .switching { set(.ready) }
         if !interrupted { onEvent(self, isError ? .failed : .finished) }
         refreshContext()
@@ -905,7 +995,7 @@ final class LiveChat: ObservableObject, Identifiable {
                 continue
             }
             if t.outcome == .running {
-                t.outcome = wasInterrupted || isStopping ? .interrupted : .failed
+                t.outcome = wasInterrupted || isMakingWay || isStopping ? .interrupted : .failed
                 if t.diff == nil { t.diff = FileDiff.unplaced(tool: t.name, input: t.input) }
                 items[i].content = .tool(t)
             }

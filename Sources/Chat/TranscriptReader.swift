@@ -106,7 +106,9 @@ final class TranscriptReader: @unchecked Sendable {
         if type == "attachment" {
             // Written while Claude was working: it was added to the answer in progress, not saved as a message.
             guard let a = o["attachment"] as? JSONObject, a["type"] as? String == "queued_command", a["commandMode"] as? String == "prompt",
-                  a["isMeta"] as? Bool != true, (a["origin"] as? JSONObject)?["kind"] as? String == "human" else { return }
+                  a["isMeta"] as? Bool != true else { return }
+            // Those sent by this app have no origin.
+            if let origin = a["origin"] as? JSONObject, origin["kind"] as? String != "human" { return }
             appendUser(a["prompt"], id: id, date: Self.date(o["timestamp"]), into: &newestFirst)
             return
         }

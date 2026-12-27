@@ -72,6 +72,69 @@ struct LiveClaudeTests {
         await withCheckedContinuation { k in m.shutDownAll { k.resume() } }
     }
 
+    private func startSleeping(_ c: LiveChat) async throws {
+        c.send("Run exactly `sleep 12 && touch slept.txt` with Bash in the foreground, once. Then answer with the word FINE.")
+        try await eventually("command") { c.isWaiting || c.state == .ready }
+        c.respond(to: try #require(c.pending.first), .allow)
+        try await Task.sleep(for: .seconds(2))
+    }
+
+    @Test func queuedMessageIsReadDuringTheAnswer() async throws {
+        let folder = temporaryFolder()
+        defer { cleanUp(folder) }
+        let (m, claude) = try await manager()
+        let c = m.open(path: folder.path, session: nil, installation: claude)
+        try await startSleeping(c)
+        c.sendOrQueue("Forget this one.")
+        c.sendOrQueue("End your answer with the word ORTICA too.")
+        c.removeQueued(c.queue[0].id)
+        try await eventually(within: 5, "withdrawn") { c.queue.count == 1 }
+        try await eventually("read") { c.queue.isEmpty }
+        #expect(c.state == .working)
+        try await eventually("end of turn") { c.state == .ready }
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("slept.txt").path))
+        #expect(c.items.last?.summary.contains("ORTICA") == true)
+        let messages = { c.items.map(\.summary).filter { $0.hasPrefix("utente:") } }
+        let live = messages()
+        #expect(live.count == 2)
+        c.loadHistory()
+        try await eventually("history") { !c.items.isEmpty }
+        #expect(messages() == live)
+        await withCheckedContinuation { k in m.shutDownAll { k.resume() } }
+    }
+
+    @Test func sendingNowStopsTheCommand() async throws {
+        let folder = temporaryFolder()
+        defer { cleanUp(folder) }
+        let (m, claude) = try await manager()
+        let c = m.open(path: folder.path, session: nil, installation: claude)
+        try await startSleeping(c)
+        c.sendOrQueue("Do not run anything else. Answer with the word ORTICA only.")
+        c.sendQueued(c.queue[0].id)
+        try await eventually(within: 5, "read") { c.queue.isEmpty }
+        try await eventually("end of turn") { c.state == .ready }
+        #expect(c.items.last?.summary.contains("ORTICA") == true)
+        #expect(!c.items.contains { $0.summary == "avviso:error" })
+        await withCheckedContinuation { k in m.shutDownAll { k.resume() } }
+    }
+
+    @Test func interruptedQueueWaitsThenGoesOn() async throws {
+        let folder = temporaryFolder()
+        defer { cleanUp(folder) }
+        let (m, claude) = try await manager()
+        let c = m.open(path: folder.path, session: nil, installation: claude)
+        try await startSleeping(c)
+        c.sendOrQueue("Reply with the word ORTICA only.")
+        c.interrupt()
+        try await eventually(within: 10, "interrupted") { c.state == .ready }
+        try await Task.sleep(for: .seconds(2))
+        #expect(c.state == .ready && c.queue.count == 1)
+        c.send("Reply with the word FINE only. Do not run anything.")
+        try await eventually("both answered") { c.state == .ready && c.queue.isEmpty }
+        #expect(c.items.last?.summary.contains("ORTICA") == true)
+        await withCheckedContinuation { k in m.shutDownAll { k.resume() } }
+    }
+
     @Test func similarRequestsAreNotAskedAgain() async throws {
         let folder = temporaryFolder()
         defer { cleanUp(folder) }

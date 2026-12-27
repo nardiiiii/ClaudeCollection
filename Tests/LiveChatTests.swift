@@ -62,6 +62,74 @@ import Testing
         #expect(t.messages == ["uno", "invece"] && c.queue.map(\.text) == ["due"])
     }
 
+    /// A chat at work with a message Claude Code has, but has not read.
+    private func chatWithDeliveredMessage() -> (LiveChat, FakeTransport, id: String) {
+        let (c, t) = world.readyChat()
+        c.send("vai")
+        t.onEvents([.takesQueue, .assistant([.toolUse(id: "b", name: "Bash", input: [:])], failure: nil)])
+        c.sendOrQueue("aggiungi")
+        return (c, t, c.queue[0].id)
+    }
+
+    @Test func queuedMessageEntersTheAnswerWhenClaudeReadsIt() {
+        let (c, t, id) = chatWithDeliveredMessage()
+        #expect(t.messages == ["vai", "aggiungi"] && c.items.count == 2)
+        t.onEvents([.toolResults([ToolResult(toolUseID: "b", text: "", isError: false)]), .messageTaken(id)])
+        #expect(c.items.map(\.summary) == ["utente:vai", "azione:Bash:succeeded", "utente:aggiungi"])
+        #expect(c.queue.isEmpty && c.state == .working)
+        t.onEvents([turnEnd])
+        #expect(c.state == .ready && t.messages.count == 2)
+    }
+
+    @Test func chatStaysAtWorkBetweenAnAnswerAndTheQueuedMessage() {
+        let (c, t, id) = chatWithDeliveredMessage()
+        var events: [LiveChat.Event] = []
+        c.onEvent = { events.append($1) }
+        t.onEvents([turnEnd])
+        #expect(c.state == .working && !events.contains(.finished))
+        t.onEvents([.messageTaken(id), turnEnd])
+        #expect(c.state == .ready && events.contains(.finished))
+    }
+
+    @Test func removingTheMessageThatWasAboutToStartFreesTheChat() {
+        let (c, t, id) = chatWithDeliveredMessage()
+        c.removeQueued(id)
+        t.onEvents([turnEnd, .messageWithdrawn(id)])
+        #expect(c.queue.isEmpty && c.state == .ready)
+    }
+
+    @Test func sendingAQueuedMessageAtOnceCutsTheAnswerShortWithoutAnError() {
+        let (c, t, id) = chatWithDeliveredMessage()
+        c.sendQueued(id)
+        #expect(t.sent.last?.json["request"] as? NSDictionary == ["subtype": "interrupt", "send_now": true, "message_uuid": id])
+        t.onEvents([.toolResults([ToolResult(toolUseID: "b", text: "no", isError: true)]), .turnEnded(isError: true, message: nil), .messageTaken(id)])
+        #expect(c.items.map(\.summary) == ["utente:vai", "azione:Bash:interrupted", "avviso:interruption", "utente:aggiungi"])
+        #expect(c.state == .working)
+    }
+
+    /// Claude Code would otherwise answer them right after the interruption.
+    @Test func interruptingTakesBackTheMessagesNotReadYet() {
+        let (c, t, id) = chatWithDeliveredMessage()
+        c.interrupt()
+        #expect((t.sent.last?.json["request"] as? JSONObject)?["cancel_queued"] as? Bool == true)
+        t.onEvents([.messageWithdrawn(id), .turnEnded(isError: true, message: nil)])
+        #expect(c.state == .ready && c.queue.map(\.text) == ["aggiungi"] && t.messages.count == 2)
+        c.sendQueued(c.queue[0].id)
+        #expect(t.messages.last == "aggiungi" && c.queue.isEmpty)
+    }
+
+    /// Older versions of Claude Code do not say when a message is read.
+    @Test func withoutNewsFromClaudeSendingAtOnceStopsTheAnswerFirst() {
+        let (c, t) = world.readyChat()
+        c.send("uno")
+        c.sendOrQueue("due")
+        c.sendOrQueue("tre")
+        c.sendQueued(c.queue[1].id)
+        #expect(t.messages == ["uno"])
+        t.onEvents([.turnEnded(isError: true, message: nil)])
+        #expect(t.messages == ["uno", "tre"] && c.queue.map(\.text) == ["due"])
+    }
+
     @Test func streamedTextIsReplacedNotRepeated() throws {
         let (c, t) = world.readyChat()
         c.send("ciao")

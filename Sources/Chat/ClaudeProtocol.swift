@@ -80,6 +80,12 @@ enum ClaudeEvent {
     /// Something Claude Code tells the user, outside the conversation.
     case notice(String)
     case limits(LimitSnapshot)
+    /// This version reports what happens to the messages sent while it works.
+    case takesQueue
+    /// Claude has read a message sent with this id, during an answer or to start a new one.
+    case messageTaken(String)
+    /// It will never be read.
+    case messageWithdrawn(String)
     case turnEnded(isError: Bool, message: String?)
 }
 
@@ -97,6 +103,13 @@ enum ClaudeProtocol {
             return systemEvents(o)
         case "rate_limit_event":
             return streamedLimits(o).map { [.limits($0)] } ?? []
+        case "command_lifecycle":
+            guard let id = o["command_uuid"] as? String else { return [] }
+            return switch o["state"] as? String {
+            case "started": [.messageTaken(id)]
+            case "cancelled": [.messageWithdrawn(id)]
+            default: []
+            }
         case "stream_event":
             guard !isSubagent, let e = o["event"] as? JSONObject else { return [] }
             if e["type"] as? String == "content_block_start" {
@@ -161,6 +174,7 @@ enum ClaudeProtocol {
         switch o["subtype"] as? String {
         case "init":
             if let names = o["terminal_slash_commands"] as? [String] { events.append(.terminalOnlyCommands(names)) }
+            if (o["capabilities"] as? [String])?.contains("msg_lifecycle_v1") == true { events.append(.takesQueue) }
         case "commands_changed":
             if let list = o["commands"] as? [JSONObject] { events.append(.commands(commands(list))) }
         case "status":
@@ -420,15 +434,22 @@ enum ClaudeQuestion: Equatable {
     case stopTask(String)
     /// The last part of what a command in the background has written, as `output`.
     case taskOutput(String)
+    /// Takes back a message Claude has not read. Its end is reported by `ClaudeEvent.messageWithdrawn`.
+    case withdraw(String)
 }
 
 enum ClaudeCommand {
     case initialize
-    case message(String)
+    /// With an id it can be sent while Claude works, and `ClaudeEvent.messageTaken` tells when it is read.
+    case message(String, id: String? = nil)
     case setMode(String)
     /// Answered by `ClaudeEvent.answered` with the same id and the full name of the model, or by `controlFailed`.
     case setModel(String, id: String)
     case interrupt
+    /// Interrupts and forgets the messages not read yet, which would otherwise start a new answer.
+    case stop
+    /// Makes room for a message already sent. An older version just interrupts, which leads to the same.
+    case sendNow(String)
     /// Answered by `ClaudeEvent.answered` with the same id, or by `controlFailed`.
     case ask(ClaudeQuestion, id: String)
     /// `input` is what Claude sent, unchanged except for the answers to its questions.
@@ -448,12 +469,16 @@ enum ClaudeCommand {
         case .setMode(let mode): Self.control(["subtype": "set_permission_mode", "mode": mode])
         case .setModel(let model, let id): Self.control(["subtype": "set_model", "model": model], id: id)
         case .interrupt: Self.control(["subtype": "interrupt"])
+        case .stop: Self.control(["subtype": "interrupt", "cancel_queued": true])
+        case .sendNow(let id): Self.control(["subtype": "interrupt", "send_now": true, "message_uuid": id])
         case .ask(.limits, let id): Self.control(["subtype": "get_usage", "skip_behaviors": true], id: id)
         case .ask(.context, let id): Self.control(["subtype": "get_context_usage", "detail": "summary"], id: id)
         case .ask(.stopTask(let task), let id): Self.control(["subtype": "stop_task", "task_id": task], id: id)
         case .ask(.taskOutput(let task), let id): Self.control(["subtype": "get_task_output", "task_id": task], id: id)
-        case .message(let text):
-            ["type": "user", "message": ["role": "user", "content": text], "parent_tool_use_id": NSNull()]
+        case .ask(.withdraw(let message), let id): Self.control(["subtype": "cancel_async_message", "message_uuid": message], id: id)
+        case .message(let text, let id):
+            (["type": "user", "message": ["role": "user", "content": text], "parent_tool_use_id": NSNull()] as JSONObject)
+                .merging(id.map { ["uuid": $0] } ?? [:]) { $1 }
         case .allow(let id, let input, let permissions):
             Self.response(id, permissions.isEmpty
                 ? ["behavior": "allow", "updatedInput": input]

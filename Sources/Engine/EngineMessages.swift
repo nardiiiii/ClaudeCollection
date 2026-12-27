@@ -19,7 +19,7 @@ enum EngineMessages {
             "isInterrupting": chat.isInterrupting,
             "canSend": chat.canSend,
             "canQueue": chat.canQueue,
-            "queue": chat.queue.map { ["id": $0.id, "text": MessageAttachments.title(of: $0.text)] },
+            "queue": chat.queue.map { ["id": $0.id, "text": MessageAttachments.title(of: $0.text), "isRequested": $0.isRequested] as JSONObject },
             "canInterrupt": (chat.state == .working || chat.state == .waiting) && !chat.isInterrupting && chat.surface == .chat,
             "surface": chat.surface == .chat ? "chat" : "terminal",
             "mode": mode(chat.shownMode),

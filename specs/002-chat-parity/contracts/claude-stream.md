@@ -76,7 +76,20 @@ Le immagini sono blocchi `image` con `source.type: "base64"`, nei risultati e ne
 
 - `system` / `api_retry`: `attempt`, `max_retries`. Ricavato dall'app Claude, non ancora osservato dal vivo.
 - `system` / `informational`, `away_summary`, `local_command`: testo in `content`. L'ultimo si legge solo dalla cronologia.
-- Un messaggio scritto mentre Claude lavora è salvato solo come `attachment` / `queued_command`, con `commandMode: "prompt"` e `origin.kind: "human"`.
+- Un messaggio letto a metà di una risposta è salvato solo come `attachment` / `queued_command`, con `commandMode: "prompt"`. `origin.kind` è `"human"`, oppure manca per quelli inviati da questa app.
+
+### Messaggi in coda
+
+Osservato con la versione 2.1.358 e un servizio simulato. `system` / `init` contiene `msg_lifecycle_v1` in `capabilities` se la versione lo prevede; senza, l'app tiene i messaggi per sé fino alla fine del turno.
+
+Un messaggio `user` inviato durante un turno, con un `uuid`, viene letto dopo l'azione in corso, nello stesso turno. Se non ci sono altre azioni apre un turno nuovo, subito dopo `result`, insieme agli altri in coda.
+
+| Messaggio | Uso |
+|-----------|-----|
+| `command_lifecycle`: `command_uuid`, `state` | `queued`, `started` (letto), `completed`, `cancelled` |
+| `{"subtype":"interrupt","send_now":true,"message_uuid":"…"}` | lo fa leggere subito: di solito ferma il turno (`send_now: "stopped"`), annullando anche una richiesta di consenso aperta. Le versioni che non lo conoscono interrompono e basta, con lo stesso effetto |
+| `{"subtype":"cancel_async_message","message_uuid":"…"}` | lo toglie dalla coda; risponde `cancelled`, falso se è già stato letto |
+| `{"subtype":"interrupt","cancel_queued":true}` | interrompe e svuota la coda. Serve a "Interrompi" e alla chiusura: un `interrupt` semplice farebbe partire il messaggio successivo |
 
 ### Subagenti
 

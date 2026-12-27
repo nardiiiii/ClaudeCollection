@@ -25,6 +25,9 @@ import Testing
         case .compacted: "compacted"
         case .notice(let t): "notice:\(t)"
         case .limits: "limits"
+        case .takesQueue: "takesQueue"
+        case .messageTaken(let id): "taken:\(id)"
+        case .messageWithdrawn(let id): "withdrawn:\(id)"
         case .answered(let id, _): "answered:\(id)"
         case .account: "account"
         case .agent(let u): "agent:\(u.taskID):\(u.toolUseID ?? "-"):\(u.change)"
@@ -122,6 +125,11 @@ import Testing
     }
 
     // MARK: Limits, context, commands and phases
+
+    @Test func recognizesWhatHappensToAQueuedMessage() {
+        let found = ["queued", "started", "completed", "cancelled"].flatMap { decode(#"{"type":"command_lifecycle","command_uuid":"m","state":"\#($0)"}"#) }
+        #expect(found.map(describe) == ["taken:m", "withdrawn:m"])
+    }
 
     private func decode(_ json: String) -> [ClaudeEvent] { ClaudeProtocol.decode(line: Data(json.utf8)) }
 

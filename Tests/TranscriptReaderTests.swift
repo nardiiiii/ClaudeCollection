@@ -43,11 +43,12 @@ import Testing
             user("uno"),
             #"{"type":"assistant","uuid":"a","message":{"content":[{"type":"thinking","thinking":""},{"type":"thinking","thinking":"penso"},{"type":"text","text":"due"}]}}"#,
             queued(#""prompt":"aggiungi","origin":{"kind":"human"}"#),
+            queued(#""prompt":"da questa app""#),
             queued(#""prompt":"di un agente","isMeta":true,"origin":{"kind":"peer"}"#),
             #"{"type":"system","subtype":"local_command","content":"<local-command-stdout>Fatto</local-command-stdout>"}"#,
             #"{"type":"system","subtype":"local_command","content":"<local-command-stdout></local-command-stdout>"}"#,
         ])
-        #expect(all(url, minimum: 80, chunk: 100) == ["utente:uno", "ragionamento:penso", "claude:due", "utente:aggiungi", "avviso:info"])
+        #expect(all(url, minimum: 80, chunk: 100) == ["utente:uno", "ragionamento:penso", "claude:due", "utente:aggiungi", "utente:da questa app", "avviso:info"])
     }
 
     @Test func joinsActionsAndResultsAcrossPages() throws {

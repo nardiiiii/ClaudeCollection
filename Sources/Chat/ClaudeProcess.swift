@@ -38,7 +38,7 @@ final class ClaudeProcess: ClaudeTransport {
     func send(_ command: ClaudeCommand) { child.write(command.line) }
 
     func close() {
-        send(.interrupt)
+        send(.stop)
         child.closeInput()
         let child = child
         DispatchQueue.global().asyncAfter(deadline: .now() + 4) { child.kill() }
@@ -100,7 +100,7 @@ final class ClaudeProcess: ClaudeTransport {
 
     /// On its own, closing stdin lets Claude finish the current turn: the interrupt stops it first.
     func close() {
-        send(.interrupt)
+        send(.stop)
         let handle = input.fileHandleForWriting, p = process
         writer.async { try? handle.close() }
         DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { p.terminate() } }

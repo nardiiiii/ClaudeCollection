@@ -58,7 +58,7 @@ struct Composer: View {
                     ContextIndicator(context: context, canCompact: chat.canSend, onCompact: { chat.send("/compact") }, onNewChat: onNewChat)
                 }
                 if chat.hasDraft, chat.canQueue {
-                    Text("Partirà al termine della risposta.")
+                    Text("Claude lo leggerà al prossimo passo.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -292,7 +292,7 @@ struct Composer: View {
     }
 }
 
-/// The messages that wait for the end of the answer.
+/// The messages Claude has not read yet.
 private struct QueueList: View {
     @ObservedObject var chat: LiveChat
     private static let rowHeight: CGFloat = 24, mostRows = 4
@@ -316,12 +316,12 @@ private struct QueueList: View {
             Image(systemName: "clock").foregroundStyle(.secondary)
             Text(title.replacingOccurrences(of: "\n", with: " ")).lineLimit(1).help(title)
             Spacer(minLength: 8)
-            if chat.canSend {
-                Button { chat.sendQueued(message.id) } label: { Image(systemName: "arrow.up") }
-                    .help("Invia ora")
-                    .accessibilityLabel("Invia ora")
+            Button(message.isRequested ? "Invio…" : "Invia subito") { chat.sendQueued(message.id) }
+                .disabled(message.isRequested || chat.isInterrupting)
+                .help(chat.canSend ? "Invia il messaggio" : "Interrompe ciò che Claude sta facendo e gli fa leggere subito il messaggio")
+            Button { chat.removeQueued(message.id) } label: {
+                Image(systemName: "xmark").frame(width: 20, height: Self.rowHeight).contentShape(Rectangle())
             }
-            Button { chat.removeQueued(message.id) } label: { Image(systemName: "xmark") }
                 .help("Togli dalla coda")
                 .accessibilityLabel("Togli dalla coda")
         }

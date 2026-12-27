@@ -177,8 +177,8 @@ sealed partial class Composer : Grid
         send.IsEnabled = !isSending && (canSend || canQueue) && HasDraft;
         ToolTipService.SetToolTip(send, canQueue ? "Metti in coda (Invio), a capo (Maiusc+Invio)" : "Invia (Invio), a capo (Maiusc+Invio)");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(send, canQueue ? "Metti in coda (Invio)" : "Invia (Invio)");
-        hint.Text = HasDraft && canQueue ? "Partirà al termine della risposta." : "";
-        ShowQueue(f.List("queue").ToList(), canSend);
+        hint.Text = HasDraft && canQueue ? "Claude lo leggerà al prossimo passo." : "";
+        ShowQueue(f.List("queue").ToList(), canSend, f.Flag("isInterrupting"));
 
         var current = f["mode"] as JsonObject ?? [];
         warning.Visibility = current.Flag("skipsEveryRequest") ? Visibility.Visible : Visibility.Collapsed;
@@ -202,11 +202,11 @@ sealed partial class Composer : Grid
         else context.Visibility = Visibility.Collapsed;
     }
 
-    /// The messages that wait for the end of the answer. After an interruption or an error they stay until the user goes on.
-    void ShowQueue(List<JsonObject> messages, bool isPaused)
+    /// The messages Claude has not read yet. After an interruption or an error they stay until the user goes on.
+    void ShowQueue(List<JsonObject> messages, bool isPaused, bool isInterrupting)
     {
         // Built again only when needed: a row that is replaced would lose the click in progress.
-        var mark = $"{chat?.Id} {isPaused} {string.Join(' ', messages.Select(m => m.Text("id")))}";
+        var mark = $"{chat?.Id} {isPaused} {isInterrupting} {string.Join(' ', messages.Select(m => m.Text("id") + m.Flag("isRequested")))}";
         if (mark == shownQueue) return;
         shownQueue = mark;
         queueBox.Visibility = messages.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -224,7 +224,15 @@ sealed partial class Composer : Grid
             var title = Ui.Text(message.Text("text").ReplaceLineEndings(" "), 13);
             ToolTipService.SetToolTip(title, message.Text("text"));
             row.Children.Add(title.At(0, 1));
-            if (isPaused) row.Children.Add(Ui.IconButton(Icons.Up, "Invia ora", () => Ask("chat.sendQueued", () => Sent?.Invoke(shown)), 12).At(0, 2));
+            var isRequested = message.Flag("isRequested");
+            // While Claude works the message enters the conversation later.
+            var now = Ui.Subtle(Ui.Button(isRequested ? "Invio…" : "Invia subito", () => Ask("chat.sendQueued", isPaused ? () => Sent?.Invoke(shown) : null)));
+            now.IsEnabled = !isRequested && !isInterrupting;
+            now.FontSize = 13;
+            now.MinHeight = 0;
+            now.Padding = new Thickness(8, 2, 8, 3);
+            ToolTipService.SetToolTip(now, isPaused ? "Invia il messaggio" : "Interrompe ciò che Claude sta facendo e gli fa leggere subito il messaggio");
+            row.Children.Add(now.At(0, 2));
             row.Children.Add(Ui.IconButton(Icons.Close, "Togli dalla coda", () => Ask("chat.unqueue"), 12).At(0, 3));
             queued.Children.Add(row);
         }
