@@ -181,10 +181,13 @@ sealed partial class Sidebar : Grid
         var icon = Ui.Icon(row.IsContainer ? Icons.Container : row.Chats > 0 ? Icons.FolderFilled : Icons.Folder, 14);
         icon.VerticalAlignment = VerticalAlignment.Center;
         icon.Opacity = row.Selectable ? 1 : 0.65;
+        Ui.Themed(icon, "AccentTextFillColorPrimaryBrush", brush => icon.Foreground = brush);
         var names = Ui.Column(0, Ui.Text(row.Name, secondary: !row.Selectable));
         names.VerticalAlignment = VerticalAlignment.Center;
         if (Caption(row) is { } caption) names.Children.Add(Ui.Text(caption, 11, secondary: true));
         var line = Ui.Columns(Ui.Fit, Ui.Rest);
+        line.ColumnSpacing = 8;
+        line.Margin = new Thickness(0, 5, 0, 5);
         line.Children.Add(icon.At(0, 0));
         line.Children.Add(names.At(0, 1));
         cell.Children.Add(line.At(0, 1));

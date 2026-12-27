@@ -70,7 +70,7 @@ sealed partial class ProjectHeader : Grid
         newChat = BigButton(Icons.Add, "Nuova chat", "Nuova chat (Ctrl+N)", accent: true, () => { if (path is { } p) window.Dialogs.Run(() => window.Launch(p)); });
         continueLast = BigButton(Icons.Forward, "Continua ultima", "Nessuna chat da continuare", accent: false,
             () => { if (path is { } p) window.Dialogs.Run(() => window.ContinueLast(p)); });
-        var actions = Ui.Columns(Ui.Rest, Ui.Rest, Ui.Fit);
+        var actions = Ui.Columns(Ui.Fit, Ui.Fit, Ui.Fit);
         actions.ColumnSpacing = 10;
         actions.Margin = new Thickness(0, 16, 0, 0);
         actions.Children.Add(newChat.At(0, 0));
@@ -174,17 +174,13 @@ sealed partial class ProjectHeader : Grid
         AutomationProperties.SetName(button, name);
     }
 
-    /// A large button with an icon: its text shortens with an ellipsis when the window is narrow.
+    /// A large button with an icon, as wide as its text.
     static Button BigButton(string glyph, string text, string tip, bool accent, Action click)
     {
-        var content = Ui.Columns(Ui.Fit, Ui.Rest);
-        content.ColumnSpacing = 8;
-        content.Children.Add(Ui.Icon(glyph, 16).At(0, 0));
-        content.Children.Add(Ui.Text(text, 15).At(0, 1));
+        var content = Ui.Row(8, Ui.Icon(glyph, 16), Ui.Text(text, 15));
         var button = new Button
         {
-            Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = new Thickness(14, 8, 14, 8), MinHeight = 40,
+            Content = content, Padding = new Thickness(20, 8, 20, 8), MinHeight = 40,
         };
         if (accent) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         ToolTipService.SetToolTip(button, tip);

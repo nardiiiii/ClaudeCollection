@@ -275,6 +275,9 @@ sealed partial class LimitsCompactButton : Button
     readonly MainWindow window;
     readonly FrameworkElement logo = Ui.Claude(12);
     readonly TextBlock percent = LimitDraw.Mono("–", 12);
+    bool isWanted;
+    /// Only while the sidebar, which has the whole panel, is hidden.
+    public bool IsWanted { set { isWanted = value; Update(); } }
 
     public LimitsCompactButton(MainWindow window)
     {
@@ -293,7 +296,7 @@ sealed partial class LimitsCompactButton : Button
     void Update()
     {
         var limits = window.Store.Limits;
-        if (limits.Count == 0 || !limits.Flag("isAvailable"))
+        if (!isWanted || limits.Count == 0 || !limits.Flag("isAvailable"))
         {
             Visibility = Visibility.Collapsed;
             return;

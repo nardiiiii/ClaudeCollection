@@ -14,7 +14,7 @@ static class Icons
     public const string Add = "\uE710", Folder = "\uE8B7", Refresh = "\uE72C", Settings = "\uE713", Star = "\uE734", StarFilled = "\uE735";
     public const string Send = "\uE724", Attach = "\uE723", Right = "\uE76C", Down = "\uE70D", Back = "\uE72B", Close = "\uE8BB", Stop = "\uE71A";
     public const string More = "\uE712", Filter = "\uE71C", Chat = "\uE8BD", NewFolder = "\uE8F4", Copy = "\uE8C8";
-    public const string Edit = "\uE70F", Remove = "\uE738", Rename = "\uE8AC", History = "\uE81C", StatusDot = "\uEA81", Warning = "\uE7BA", Lock = "\uE72E", Package = "\uE7B8", Cloud = "\uE753", Tag = "\uE8EC", Terminal = "\uE756";
+    public const string Edit = "\uE70F", Remove = "\uE738", Rename = "\uE8AC", History = "\uE81C", Download = "\uE896", StatusDot = "\uEA81", Warning = "\uE7BA", Lock = "\uE72E", Package = "\uE7B8", Cloud = "\uE753", Tag = "\uE8EC", Terminal = "\uE756";
     public const string FolderFilled = "\uE8D5", Container = "\uF0E2", Check = "\uE73E", Info = "\uE946", Code = "\uE943", List = "\uE8FD", Forward = "\uE7A6", Panel = "\uE8A0", ClosePanel = "\uE89F";
     public const string Waiting = "\uF716", Search = "\uE721", Globe = "\uE774", People = "\uE716", Help = "\uE897", Puzzle = "\uEA86", Bolt = "\uE945", Checklist = "\uE9D5", Clipboard = "\uF0E3";
     public const string Permissions = "\uE8D7", Sparkle = "\uEAB7", Page = "\uE7C3", Up = "\uE74A", ErrorCircle = "\uEA39", CheckCircle = "\uE930", Empty = "\uEA3A", Blocked = "\uE733", ToBottom = "\uE74B";

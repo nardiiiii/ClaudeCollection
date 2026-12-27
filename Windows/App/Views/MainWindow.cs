@@ -37,6 +37,8 @@ sealed partial class MainWindow : Window
 
     static SelectorBarItem Tab(string name, FrameworkElement icon, int number)
     {
+        // The item leaves no room of its own around a child.
+        icon.Margin = new Thickness(10, 6, 10, 6);
         var tab = new SelectorBarItem { Child = icon };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tab, name);
         ToolTipService.SetToolTip(tab, $"{name} (Ctrl+{number})");
@@ -161,7 +163,7 @@ sealed partial class MainWindow : Window
         var isShown = Store.Preferences.ShowsSidebar;
         sidebar.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
         columns.ColumnDefinitions[0].Width = isShown ? new GridLength(280) : new GridLength(0);
-        compactLimits.Visibility = isShown || !Store.Roots.Any() ? Visibility.Collapsed : Visibility.Visible;
+        compactLimits.IsWanted = !isShown && Store.Roots.Any();
     }
 
     void ShowOpening()

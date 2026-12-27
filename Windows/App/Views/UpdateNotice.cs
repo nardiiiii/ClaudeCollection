@@ -9,7 +9,7 @@ namespace ClaudeCollection.Views;
 sealed partial class UpdateNotice : Grid
 {
     readonly Button offer = new() { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(0) };
-    readonly FontIcon icon = new() { Glyph = Icons.Import, FontSize = 20, VerticalAlignment = VerticalAlignment.Top };
+    readonly FontIcon icon = new() { Glyph = Icons.Download, FontSize = 20, VerticalAlignment = VerticalAlignment.Top };
     readonly TextBlock title = Ui.Text("", 14, bold: true), detail = Ui.Text("", 12, secondary: true);
     readonly ProgressBar progress = new() { Margin = new Thickness(0, 8, 0, 0) };
     readonly Button close;
@@ -27,6 +27,7 @@ sealed partial class UpdateNotice : Grid
         offer.Content = Ui.Row(12, icon, Ui.Column(2, title, detail));
         offer.VerticalAlignment = VerticalAlignment.Top;
         offer.Click += (_, _) => install();
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(offer, "Aggiorna e riavvia");
         close = Ui.IconButton(Icons.Close, "Chiudi avviso di aggiornamento", updater.Dismiss, size: 12);
         close.VerticalAlignment = VerticalAlignment.Top;
 
