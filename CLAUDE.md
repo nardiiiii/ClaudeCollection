@@ -91,6 +91,7 @@ Tests exist to catch regressions, not to drive the implementation. These rules o
 ## Conventions
 
 - UI text, README, script output and specs are in Italian. UI strings are hardcoded, with no localization files.
+- Define every new feature for Mac and Windows together: one spec, plan and task list covering both, with the rules in the shared Swift code and the interface built in each app. It is done only when both editions have it. If one system cannot support it, or the user wants it on one only, say so before starting and list the difference in `README.md`.
 - Never invent or draw icons. Use SF Symbols, or existing human-made icons found online.
 - Never create, switch, rename or delete a branch unless the user explicitly asks for it: work on the branch that is checked out. This also applies to subagents, to the `speckit-*` skills and to worktrees. If a task seems to need another branch, say so and wait.
 - Contributions go through a branch and a pull request, but the user decides when to open them.
