@@ -3,6 +3,8 @@ import SwiftUI
 /// The agents and the commands in the background, at work or just finished, above the text field. A click shows what each one is doing.
 struct AgentStrip: View {
     let calls: [ToolCall]
+    /// Left free at the end, for Clawd.
+    var reserved: CGFloat = 0
 
     var body: some View {
         if !calls.isEmpty {
@@ -15,7 +17,8 @@ struct AgentStrip: View {
                 .padding(.vertical, 4)
             }
             .scrollIndicators(.never)
-            .scrollClipDisabled()
+            .scrollClipDisabled(reserved == 0)
+            .padding(.trailing, reserved)
             .padding(.horizontal, 16)
             .frame(maxWidth: 892)
         }

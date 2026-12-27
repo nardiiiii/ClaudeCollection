@@ -25,14 +25,17 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
     private static let maxSide = 6_000.0
 
     /// Nil if the scripts did not copy it into the app: the source text is shown instead.
-    private static let page: URL? = {
+    private static let page = resource("render.html")
+
+    /// A file of Resources/web.
+    static func resource(_ name: String) -> URL? {
         var folders = [Bundle.main.resourceURL]
         #if DEBUG
         // "swift run" and the tests have no app bundle.
         folders.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Resources").standardizedFileURL)
         #endif
-        return folders.compactMap { $0?.appendingPathComponent("web/render.html") }.first { FileManager.default.fileExists(atPath: $0.path) }
-    }()
+        return folders.compactMap { $0?.appendingPathComponent("web/\(name)") }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
 
     private let cache: NSCache<NSString, Drawing> = {
         let cache = NSCache<NSString, Drawing>()

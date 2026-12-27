@@ -38,6 +38,7 @@ enum EngineMessages {
             "hasCommands": chat.commands != nil,
             "actionableNotice": chat.actionableNoticeID ?? NSNull(),
             "latestChecklist": chat.items.latestChecklistID ?? NSNull(),
+            "clawd": chat.clawdDoing.json,
         ]
     }
 

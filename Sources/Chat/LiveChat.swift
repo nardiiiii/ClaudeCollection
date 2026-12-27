@@ -397,6 +397,12 @@ final class LiveChat: ObservableObject, Identifiable {
         return .ready
     }
 
+    /// The action whose input Claude is writing.
+    var writingTool: String? { if case .writing(let tool) = phase { tool } else { nil } }
+
+    private let clawd = ClawdDirector()
+    var clawdDoing: ClawdDoing { clawd.doing(of: self) }
+
     /// Interrupting is over once the turn ends.
     var isInterrupting: Bool { wasInterrupted && state == .working }
 

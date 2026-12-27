@@ -77,7 +77,7 @@ Le linee del grafo (`incoming`, `outgoing`) sono numeri a gruppi di tre: colonna
 | Evento | Contenuto |
 |--------|-----------|
 | `chats.changed` | chat aperte, chat visibile e attività di ogni progetto |
-| `chat.changed` | solo i campi cambiati: stato, titolo, modalità, modello, contesto, richieste in attesa, attività |
+| `chat.changed` | solo i campi cambiati: stato, titolo, modalità, modello, contesto, richieste in attesa, attività, `clawd` (che cosa recita Clawd: `specs/005-clawd`) |
 | `chat.items` | elementi aggiunti o sostituiti per id, id rimossi, ordine se cambia |
 | `chat.text` | testo da aggiungere in coda a un elemento |
 | `chat.attention` | finita, attende l'utente, fallita: per notifiche e indicatori |

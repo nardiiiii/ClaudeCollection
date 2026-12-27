@@ -420,7 +420,7 @@ import Testing
         c.send("ciao")
         let start = c.activity?.startedAt
         #expect(c.activity?.phase == .thinking)
-        c.handle(.phase(.writing))
+        c.handle(.phase(.writing(tool: nil)))
         #expect(c.activity?.phase == .writing)
         c.handle(assistantTool("t1", "Bash"))
         c.handle(assistantTool("t2", "Read"))

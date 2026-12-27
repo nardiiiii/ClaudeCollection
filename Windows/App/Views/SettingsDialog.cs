@@ -77,6 +77,9 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
         notify.Toggled += (_, _) => ShowBlocked();
         var stays = new ToggleSwitch { Header = "Chiudendo la finestra, resta attiva vicino all'orologio", OnContent = "Sì", OffContent = "No", IsOn = p.StaysInTray };
 
+        // Clawd
+        var clawd = new ToggleSwitch { Header = "Mostra Clawd sopra il campo dei messaggi", OnContent = "Sì", OffContent = "No", IsOn = p.ShowsClawd };
+
         // Aggiornamenti
         var outcomeTitle = Ui.Text("", 14, bold: true, wrap: true);
         var outcomeDetail = Ui.Text("", 12, secondary: true, wrap: true);
@@ -130,6 +133,7 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
             Section("Limiti", new ActiveHours(window)),
             Section("Claude", Ui.Column(16, destination, flags, Ui.Column(4, Ui.Text("Eseguibile"), executable, version))),
             Section("Chat nell'app", Ui.Column(12, list, Ui.Column(4, notify, blocked), stays)),
+            Section("Clawd", Ui.Column(8, clawd, Ui.Text("Recita quello che Claude sta facendo. Con un clic destro su di lui si apre il guardaroba.", 12, secondary: true, wrap: true))),
             Section("Aggiornamenti", Ui.Column(12, Ui.Text($"Versione {updater.InstalledVersion}"), Ui.Row(8, check, install, later), outcome)));
 
         await window.Dialogs.Show(new ContentDialog
@@ -142,6 +146,7 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
         p.Flat = flat.IsOn;
         p.Notifications = notify.IsOn;
         p.StaysInTray = stays.IsOn;
+        p.ShowsClawd = clawd.IsOn;
         await window.Store.Changed();
         if (flags.Text.Trim() != p.ExtraFlags) await window.Store.SetExtraFlags(flags.Text.Trim());
         return installs;

@@ -879,6 +879,7 @@ struct SettingsView: View {
     @EnvironmentObject var updater: Updater
     @AppStorage(ChatListStyle.key) private var listStyle: ChatListStyle = .popover
     @AppStorage(Notifier.enabledKey) private var notifies = true
+    @AppStorage(ClawdSettings.isShownKey) private var showsClawd = true
     @State private var notificationsDenied = false
     @State private var binary: String?
     var body: some View {
@@ -929,6 +930,12 @@ struct SettingsView: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
+            }
+            Section("Clawd") {
+                Toggle("Mostra Clawd sopra il campo dei messaggi", isOn: $showsClawd)
+                Text("Recita quello che Claude sta facendo. Con un clic destro su di lui si apre il guardaroba.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
             Section("Aggiornamenti") {
                 LabeledContent("Versione \(Updater.installedVersion)") {

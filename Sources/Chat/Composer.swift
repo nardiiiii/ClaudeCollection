@@ -83,6 +83,8 @@ struct Composer: View {
         .padding(12)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.separator))
+        // Under the "/" list.
+        .overlay(alignment: .top) { ClawdPerch(chat: chat).padding(.horizontal, 14) }
         .overlay(alignment: .top) {
             if query != nil {
                 // Over the conversation, so that opening it does not move the messages.

@@ -150,6 +150,16 @@ a:hover { text-decoration: underline; }
   padding: 16px 20px 24px;
 }
 
+/* He stands on the edge of the message box, which is as wide as this. Clicks are taken by clawd.js. */
+#clawd {
+  position: fixed;
+  right: max(16px, calc(50% - 430px));
+  bottom: 0;
+  pointer-events: none;
+}
+.has-clawd #column { padding-bottom: 84px; }
+.has-clawd .to-bottom { right: 50%; transform: translateX(50%); }
+
 #older { display: flex; justify-content: center; padding: 2px 0 12px; }
 
 #items {

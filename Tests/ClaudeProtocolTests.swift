@@ -20,6 +20,7 @@ import Testing
         case .commands(let c): "commands:\(c.count)"
         case .terminalOnlyCommands(let n): "terminalOnly:\(n.joined(separator: ","))"
         case .models(let m): "models:\(m.count)"
+        case .phase(.writing(let tool)): "phase:writing" + (tool.map { ":\($0)" } ?? "")
         case .phase(let p): "phase:\(p)"
         case .compacted: "compacted"
         case .notice(let t): "notice:\(t)"
@@ -166,10 +167,11 @@ import Testing
 
     @Test func readsPhasesOfTheMainConversationOnly() {
         func start(_ type: String, parent: String) -> [String] {
-            decode(#"{"type":"stream_event","parent_tool_use_id":\#(parent),"event":{"type":"content_block_start","content_block":{"type":"\#(type)"}}}"#).map(describe)
+            decode(#"{"type":"stream_event","parent_tool_use_id":\#(parent),"event":{"type":"content_block_start","content_block":{"type":"\#(type)","name":"Edit"}}}"#).map(describe)
         }
         #expect(start("thinking", parent: "null") == ["phase:thinking"])
         #expect(start("text", parent: "null") == ["phase:writing"])
+        #expect(start("tool_use", parent: "null") == ["phase:writing:Edit"])
         #expect(start("text", parent: "\"t1\"") == [])
         #expect(decode(#"{"type":"system","subtype":"status","status":"compacting"}"#).map(describe) == ["phase:compacting"])
         #expect(decode(#"{"type":"system","subtype":"status","permissionMode":"plan"}"#).map(describe) == ["mode:plan"])

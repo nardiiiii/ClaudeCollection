@@ -8,6 +8,7 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - Nelle chat dentro l'app mostra le azioni di Claude, chiede i consensi con pulsanti e può passare al **terminale incorporato** sulla stessa conversazione
 - Mostra sopra il campo di testo i **subagenti** al lavoro: con un clic si apre la conversazione di ognuno, che si aggiorna mentre lavora
 - Mostra lì anche i **comandi aperti in background**, come un server di sviluppo: con un clic si legge l'output dal vivo e si possono interrompere
+- Sopra il campo di testo **Clawd** recita quello che Claude sta facendo, con un aiutante per ogni subagente e un guardaroba (clic destro); si nasconde dalle Impostazioni
 - Mostra il **diff** di ogni modifica ai file, prima del consenso e dopo, e il codice a colori
 - Mostra nella conversazione **immagini**, file condivisi da Claude, formule, diagrammi Mermaid, SVG, anteprime HTML, elenchi di attività, fonti web e il ragionamento, quando Claude lo rende disponibile
 - Mostra in alto a sinistra i **limiti dell'abbonamento**, con una previsione di quando finiranno, e per ogni chat quanto **contesto** è occupato
@@ -71,7 +72,7 @@ CLAUDE_LIVE_TESTS=1 swift test --filter LiveClaudeTests           # prove con il
 
 L'app per Windows si compila su un PC con Swift 6.4 e .NET 10: `scripts/build-windows.ps1` la compila, `scripts/pack-windows.ps1` crea l'installazione. Il workflow [Windows](.github/workflows/windows.yml) fa entrambe le cose e prova l'app con un finto Claude.
 
-Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (licenza MIT), usata per il terminale incorporato e scaricata alla prima compilazione. Formule e diagrammi usano [KaTeX](https://katex.org) 0.19.2 e [Mermaid](https://mermaid.js.org) 13.0.0 (licenza MIT), già inclusi in `Resources/web/`.
+Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (licenza MIT), usata per il terminale incorporato e scaricata alla prima compilazione. Formule e diagrammi usano [KaTeX](https://katex.org) 0.19.2 e [Mermaid](https://mermaid.js.org) 13.0.0 (licenza MIT), già inclusi in `Resources/web/`. Clawd è disegnato da [busy-clawd](https://github.com/samyin999/busy-clawd) di samyin999 (licenza MIT), anch'esso incluso: `scripts/make_clawd.sh` lo ricrea. Il personaggio Clawd appartiene ad Anthropic, che non ha realizzato né approvato quest'app.
 
 ## Struttura
 

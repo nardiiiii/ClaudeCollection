@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using ClaudeCollection.Engines;
 using ClaudeCollection.Model;
+using Microsoft.UI.Xaml.Controls;
 
 namespace ClaudeCollection.Views;
 
@@ -8,8 +9,26 @@ namespace ClaudeCollection.Views;
 sealed partial class ConversationView : MessagePage
 {
     ChatState? chat;
+    readonly Dictionary<string, TaskCompletionSource<JsonObject?>> wardrobes = [];
 
-    public ConversationView(MainWindow window) : base(window) => store.ChatEvent += Forward;
+    public ConversationView(MainWindow window) : base(window)
+    {
+        store.ChatEvent += Forward;
+        store.RowsChanged += SendClawd; // after every change of the preferences
+    }
+
+    void SendClawd() => Send("clawd", ("isShown", store.Preferences.ShowsClawd), ("outfit", store.Preferences.ClawdOutfit));
+
+    /// The page knows what there is to wear and draws it. Null if it does not answer.
+    async Task<JsonObject?> AskWardrobe(JsonObject view)
+    {
+        var key = Guid.NewGuid().ToString();
+        var answer = wardrobes[key] = new TaskCompletionSource<JsonObject?>();
+        Send("clawdWardrobe", ("key", key), ("view", view));
+        await Task.WhenAny(answer.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        wardrobes.Remove(key);
+        return answer.Task.IsCompleted ? answer.Task.Result : null;
+    }
 
     protected override string Folder => chat?.Path ?? "";
 
@@ -24,6 +43,7 @@ sealed partial class ConversationView : MessagePage
     /// The answer comes back as a "chat.snapshot" event, in order with the others.
     protected override void Started()
     {
+        SendClawd();
         if (IsReady && chat is { } shown) window.Dialogs.Run(() => store.Ask(shown.Id, "chat.snapshot"));
     }
 
@@ -34,7 +54,7 @@ sealed partial class ConversationView : MessagePage
         {
             case "chat.snapshot":
                 Remember(p.List("items"));
-                Send("snapshot", ("fields", p["fields"]), ("items", p["items"]));
+                Send("snapshot", ("chat", from.Id), ("fields", p["fields"]), ("items", p["items"]));
                 break;
             case "chat.items":
                 Remember(p.List("set"));
@@ -50,6 +70,15 @@ sealed partial class ConversationView : MessagePage
         if (chat is not { } shown) return;
         switch (m.Text("type"))
         {
+            case "clawdMenu":
+                var menu = new MenuFlyout();
+                menu.Items.Add(Ui.Item("Guardaroba…", () => window.Dialogs.Run(() => new ClawdWardrobe(window, AskWardrobe).Show())));
+                menu.Items.Add(Ui.Item("Nascondi Clawd", () => window.Dialogs.Run(() => { store.Preferences.ShowsClawd = false; return store.Changed(); })));
+                menu.ShowAt(this, new Windows.Foundation.Point(m.Number("x"), m.Number("y")));
+                break;
+            case "clawdWardrobe":
+                if (wardrobes.TryGetValue(m.Text("key"), out var waiting)) waiting.TrySetResult(m["shown"] as JsonObject);
+                break;
             case "loadOlder": window.Dialogs.Run(() => store.Ask(shown.Id, "chat.loadOlder")); break;
             case "action": window.Dialogs.Run(() => Perform(shown, m.Text("action"))); break;
             case "background": window.Dialogs.Run(() => window.ShowBackground(shown.Id, m.Text("id"), m.Text("kind") == "agent")); break;

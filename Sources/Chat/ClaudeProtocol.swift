@@ -43,7 +43,9 @@ enum TurnFailure: Equatable {
 
 /// What Claude is doing when no action is running.
 enum TurnPhase: Equatable {
-    case thinking, writing, compacting
+    case thinking, compacting
+    /// The input of an action is written too: `tool` is its name.
+    case writing(tool: String?)
     /// The service did not answer: Claude Code is about to try again.
     case retrying(attempt: Int, of: Int)
 }
@@ -98,9 +100,11 @@ enum ClaudeProtocol {
         case "stream_event":
             guard !isSubagent, let e = o["event"] as? JSONObject else { return [] }
             if e["type"] as? String == "content_block_start" {
-                switch (e["content_block"] as? JSONObject)?["type"] as? String {
+                let block = e["content_block"] as? JSONObject
+                switch block?["type"] as? String {
                 case "thinking", "redacted_thinking": return [.phase(.thinking)]
-                case "text", "tool_use": return [.phase(.writing)] // the input of an action is written too
+                case "text": return [.phase(.writing(tool: nil))]
+                case "tool_use": return [.phase(.writing(tool: block?["name"] as? String))]
                 default: return []
                 }
             }
