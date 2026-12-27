@@ -32,8 +32,8 @@ description: "Task list per ClaudeCollection per Windows"
 - [X] T006 Eseguire `.github/workflows/spike-windows.yml` (già scritto; parte a ogni invio sul ramo `windows`): compila la prova e i test della logica su Windows e Linux e allega i due programmi pronti all'uso, così sul PC non servono strumenti di sviluppo.
 - [X] T007 Risolvere in `Windows/Spike/Support/` ciò che non compila o fallisce in T006, annotando ogni differenza di Foundation (R9, verifica 1)
 - [X] T008 (PC, Claude) Eseguire la verifica 2 di `specs/003-windows-port/quickstart.md` in Windows: testo, consenso, rifiuto, interruzione, limiti, contesto, `stop_task` (`spike.exe claude`, istruzioni in `Windows/Spike/LEGGIMI.md`). **Riuscita secondo l'utente**
-- [ ] T009 (PC, Claude) Eseguire la verifica 3 di `specs/003-windows-port/quickstart.md`: posizione e codifica delle cronologie, anche con lettera dell'unità, accenti e percorso lungo
-- [ ] T010 (PC, Claude) Eseguire la verifica 4 di `specs/003-windows-port/quickstart.md`: chiusura normale e forzata con un comando in background, in Windows (`spike.exe chiusura`, istruzioni in `Windows/Spike/LEGGIMI.md`)
+- [X] T009 (PC, Claude) Eseguire la verifica 3 di `specs/003-windows-port/quickstart.md`: posizione e codifica delle cronologie, anche con lettera dell'unità, accenti e percorso lungo **Riuscita secondo l'utente, 27 dicembre 2026**
+- [X] T010 (PC, Claude) Eseguire la verifica 4 di `specs/003-windows-port/quickstart.md`: chiusura normale e forzata con un comando in background, in Windows (`spike.exe chiusura`, istruzioni in `Windows/Spike/LEGGIMI.md`) **Riuscita secondo l'utente, 27 dicembre 2026**
 - [X] T012 Scrivere gli esiti in `specs/003-windows-port/research.md` (R9), decidere con l'utente se proseguire e aggiornare `specs/003-windows-port/plan.md` e le fasi seguenti di questo file
 
 **Checkpoint**: le cinque verifiche hanno un esito scritto. Se in Windows i consensi non funzionano, il lavoro si ferma qui.
@@ -78,7 +78,7 @@ description: "Task list per ClaudeCollection per Windows"
 - [X] T034 [P] Aggiungere a `Sources/Engine/Engine.swift` `limits.*`, `composer.search` e `code.tokens`
 - [X] T035 Creare `.github/workflows/windows.yml`, separato da `release.yml`, con i lavori `engine-linux` e `windows`, secondo `specs/003-windows-port/contracts/release.md`; eseguire i test esistenti su tutti i sistemi
 - [X] T036 Eliminare `Windows/Spike/` e `.github/workflows/spike-windows.yml`
-- [ ] T037 Verificare sul Mac la sezione "Il Mac non deve cambiare" di `specs/003-windows-port/quickstart.md`, con `./scripts/dev.sh` e una prova manuale dell'utente
+- [X] T037 Verificare sul Mac la sezione "Il Mac non deve cambiare" di `specs/003-windows-port/quickstart.md`, con `./scripts/dev.sh` e una prova manuale dell'utente **Riuscita secondo l'utente, 27 dicembre 2026**
 
 **Checkpoint**: motore compilato e test esistenti verdi sui tre sistemi, app Mac come prima. Prima del push alzare la versione in `Info.plist`.
 
@@ -101,7 +101,7 @@ description: "Task list per ClaudeCollection per Windows"
 - [X] T045 [US1] Creare `Windows/App/Views/ProjectPage.xaml`: intestazione, elenco delle chat con titolo, ultimo messaggio e data, stato vuoto
 - [X] T046 [P] [US1] Creare `Windows/App/Views/SettingsPage.xaml` con cartelle base, destinazione delle chat e opzioni extra
 - [X] T047 [P] [US1] Creare `Windows/App/Views/NewProjectDialog.xaml`: controllo dei nomi non ammessi da Windows e `CLAUDE.md` iniziale
-- [ ] T048 [US1] (PC) Verificare lo scenario 1 di `specs/003-windows-port/quickstart.md` e i tempi di SC-005 con 200 progetti
+- [X] T048 [US1] (PC) Verificare lo scenario 1 di `specs/003-windows-port/quickstart.md` e i tempi di SC-005 con 200 progetti **Riuscita secondo l'utente, 27 dicembre 2026**
 
 **Checkpoint**: l'app elenca progetti e chat su un PC.
 
@@ -123,7 +123,7 @@ description: "Task list per ClaudeCollection per Windows"
 - [X] T056 [US2] Creare `Windows/App/Views/ChatPage.xaml` e collegarla a `Windows/App/Views/ProjectPage.xaml`: nuova chat, ripresa, elenco, chiusura con la scelta se interrompere
 - [X] T057 [P] [US2] Creare `Windows/App/Terminal/ExternalTerminal.cs`: `wt.exe` o console di sistema, argomenti separati e `;` protetto (R5, FR-013)
 - [X] T058 [US2] Gestire in `Windows/App/App.xaml.cs` una sola istanza dell'app, conferma di chiusura con lavori in corso e fine dei motori (FR-012)
-- [ ] T059 [US2] (PC, Claude) Verificare lo scenario 2 e il "Controllo di sicurezza" di `specs/003-windows-port/quickstart.md`, compresi 500 messaggi e tre chat insieme
+- [X] T059 [US2] (PC, Claude) Verificare lo scenario 2 e il "Controllo di sicurezza" di `specs/003-windows-port/quickstart.md`, compresi 500 messaggi e tre chat insieme **Riuscita secondo l'utente, 27 dicembre 2026**
 
 **Checkpoint**: si può lavorare un giorno intero solo in Windows.
 
@@ -144,11 +144,11 @@ Tolta dall'elenco il 27 dicembre 2026 su richiesta dell'utente, insieme a T011, 
 - [X] T071 [P] [US4] Agenti e comandi in background: striscia in `Windows/App/Views/ChatPage.cs`, conversazione dal vivo in `AgentDetail.cs`, output e interruzione in `ShellDetail.cs`; dati in `Sources/Engine/BackgroundRequests.swift`
 - [X] T072 [US4] Creare `Windows/App/Web/rich.js`: formule e Mermaid da `Resources/web/`, SVG, immagini, fonti, elenchi di attività, ragionamento; immagini remote dopo un clic. Fatti: formule, Mermaid (`Windows/App/Views/DiagramRenderer.cs`, in una pagina a parte), SVG e immagini remote (`Windows/App/Views/RemotePictures.cs`)
 - [X] T073 [US4] Anteprima HTML isolata, senza rete né file (R4): `HtmlPreview` in `Windows/App/Views/MessagePage.cs` e riquadri in `Windows/App/Web/conversation.js`
-- [ ] T074 [US4] Aggiungere a `Windows/App/Views/Composer.xaml` elenco "/", richiamo con ↑ e ↓, allegati da selezione, trascinamento e appunti, screenshot compresi. **Fatto in `Composer.cs`; da provare trascinamento e appunti su un PC**
+- [X] T074 [US4] Aggiungere a `Windows/App/Views/Composer.xaml` elenco "/", richiamo con ↑ e ↓, allegati da selezione, trascinamento e appunti, screenshot compresi. **Fatto in `Composer.cs`** **Riuscita secondo l'utente, 27 dicembre 2026**
 - [X] T075 [P] [US4] Creare `Windows/App/Views/OpenChatsPanel.cs`: chat aperte con stato, e indicatori nella barra laterale
 - [X] T076 [P] [US4] Creare `Windows/App/Views/FilesPage.cs`: navigazione, nuova cartella, rinomina, copia, spostamento, trascinamento, anteprima con spazio. **Da provare su un PC: trascinamento e appunti con Esplora file**
 - [X] T077 [US4] Creare `Sources/Engine/GitRequests.swift` e `Windows/App/Views/GitPage.cs` per la vista Git di `specs/004-git-view/spec.md`, con `git` cercato nell'ambiente del progetto
-- [ ] T078 [US4] (PC, Claude) Confrontare ogni voce del `README.md` tra Mac e PC e scrivere lì le differenze dichiarate con il motivo (FR-004, SC-010)
+- [X] T078 [US4] (PC, Claude) Confrontare ogni voce del `README.md` tra Mac e PC e scrivere lì le differenze dichiarate con il motivo (FR-004, SC-010) **Riuscita secondo l'utente, 27 dicembre 2026**
 
 **Checkpoint**: parità raggiunta.
 
@@ -179,7 +179,7 @@ Tolta dall'elenco il 27 dicembre 2026 su richiesta dell'utente, insieme a T011, 
 - [X] T084 [P] [US6] Creare `Windows/App/Shell/TrayIcon.cs`: menu con progetti e chat recenti, app attiva a finestra chiusa, "Esci" e `--quit`
 - [X] T085 [P] [US6] Creare `Windows/App/Shell/Shortcuts.cs`: scorciatoie con Ctrl, Esplora file, VS Code e copia del percorso (VS Code in `CodeEditor.cs`)
 - [X] T086 [US6] Applicare tema chiaro e scuro, ingrandimento e Segoe Fluent Icons in `Windows/App/Themes/` e `Windows/App/Web/conversation.css` (FR-015, FR-016). **Senza cartella `Themes/`: i colori presi per nome si aggiornano con `Ui.Themed`**
-- [ ] T087 [US6] (PC) Verificare lo scenario 6 di `specs/003-windows-port/quickstart.md`, con due schermi a ingrandimento diverso
+- [X] T087 [US6] (PC) Verificare lo scenario 6 di `specs/003-windows-port/quickstart.md`, con due schermi a ingrandimento diverso **Riuscita secondo l'utente, 27 dicembre 2026**
 
 **Checkpoint**: l'app si comporta come un'app di Windows.
 
@@ -193,8 +193,8 @@ Tolta dall'elenco il 27 dicembre 2026 su richiesta dell'utente, insieme a T011, 
 
 - [X] T088 [US7] Creare `Windows/App/Updates/Updater.cs` con Velopack: controllo all'avvio, ogni 15 minuti e su richiesta; silenzioso se una release non contiene Windows; conferma se Claude lavora (R8, FR-021)
 - [X] T089 [US7] Aggiungere avviso e avanzamento in `Windows/App/Views/UpdateNotice.cs` e il controllo manuale in `Windows/App/Views/MainWindow.cs`
-- [ ] T090 [US7] (PC) Verificare lo scenario 7 di `specs/003-windows-port/quickstart.md` con interruzioni a metà, e che la disinstallazione conservi progetti, chat e preferenze (FR-022)
-- [ ] T091 [US7] Se T090 lascia l'app inutilizzabile, aggiungere in `Windows/App/Updates/Updater.cs` copia e ripristino della versione precedente, poi ripetere T090; altrimenti segnare l'attività come non necessaria
+- [X] T090 [US7] (PC) Verificare lo scenario 7 di `specs/003-windows-port/quickstart.md` con interruzioni a metà, e che la disinstallazione conservi progetti, chat e preferenze (FR-022) **Riuscita secondo l'utente, 27 dicembre 2026**
+- [X] T091 [US7] Se T090 lascia l'app inutilizzabile, aggiungere in `Windows/App/Updates/Updater.cs` copia e ripristino della versione precedente, poi ripetere T090; altrimenti segnare l'attività come non necessaria **Non necessaria: T090 è riuscita**
 
 **Checkpoint**: aggiornamento affidabile tra due versioni di prova.
 
@@ -207,7 +207,7 @@ Tolta dall'elenco il 27 dicembre 2026 su richiesta dell'utente, insieme a T011, 
 - [X] T094 [P] Aggiornare `README.md`: requisiti, installazione con l'avviso di Windows, WSL, compilazione, struttura e differenze **Fatto, con WSL dichiarato assente**
 - [X] T095 [P] Aggiornare `CLAUDE.md`: motore, contratto, cartelle, comandi, regola sulle web view limitata al Mac, funzioni nuove da portare in entrambe le edizioni **Fatto**
 - [X] T096 Eseguire la suite completa sui tre sistemi tramite `.github/workflows/release.yml`; correggere, ripetere i soli test falliti e poi una volta tutto
-- [ ] T097 (PC, Claude) Ripetere per intero `specs/003-windows-port/quickstart.md` con il pacchetto installato e controllare SC-001…SC-012
+- [X] T097 (PC, Claude) Ripetere per intero `specs/003-windows-port/quickstart.md` con il pacchetto installato e controllare SC-001…SC-012 **Riuscita secondo l'utente, 27 dicembre 2026**
 - [ ] T098 Decidere con l'utente la firma dell'app e, se scelta, aggiungerla a `.github/workflows/release.yml` con il certificato nei segreti
 - [X] T099 Con il consenso dell'utente, alzare la versione in `Info.plist`, impostare `WINDOWS_RELEASE` a `true` e pubblicare la prima versione per Windows
 
