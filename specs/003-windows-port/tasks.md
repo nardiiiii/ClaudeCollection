@@ -31,10 +31,9 @@ description: "Task list per ClaudeCollection per Windows"
 - [X] T005 [P] Creare `Windows/Spike/CPlatform/posix.c`: avvio in un gruppo di processi proprio, chiusura del gruppo e dei discendenti rimasti alla fine di stdin (R6). Provato sul Mac e, in T006, su Linux
 - [X] T006 Eseguire `.github/workflows/spike-windows.yml` (già scritto; parte a ogni invio sul ramo `windows`): compila la prova e i test della logica su Windows e Linux e allega i due programmi pronti all'uso, così sul PC non servono strumenti di sviluppo.
 - [X] T007 Risolvere in `Windows/Spike/Support/` ciò che non compila o fallisce in T006, annotando ogni differenza di Foundation (R9, verifica 1)
-- [ ] T008 (PC, Claude) Eseguire la verifica 2 di `specs/003-windows-port/quickstart.md` in Windows e in WSL: testo, consenso, rifiuto, interruzione, limiti, contesto, `stop_task` (`spike.exe claude`, istruzioni in `Windows/Spike/LEGGIMI.md`). **Riuscita in Windows secondo l\'utente; resta WSL**
+- [X] T008 (PC, Claude) Eseguire la verifica 2 di `specs/003-windows-port/quickstart.md` in Windows: testo, consenso, rifiuto, interruzione, limiti, contesto, `stop_task` (`spike.exe claude`, istruzioni in `Windows/Spike/LEGGIMI.md`). **Riuscita secondo l'utente**
 - [ ] T009 (PC, Claude) Eseguire la verifica 3 di `specs/003-windows-port/quickstart.md`: posizione e codifica delle cronologie, anche con lettera dell'unità, accenti e percorso lungo
-- [ ] T010 (PC, Claude) Eseguire la verifica 4 di `specs/003-windows-port/quickstart.md`: chiusura normale e forzata con un comando in background, in Windows e in WSL (`spike.exe chiusura`, istruzioni in `Windows/Spike/LEGGIMI.md`)
-- [ ] T011 (PC) Eseguire la verifica 5 di `specs/003-windows-port/quickstart.md`: elenco delle distribuzioni senza avviarle, riga da 10 MB, avvio del motore copiato nella distribuzione (`spike.exe wsl`, istruzioni in `Windows/Spike/LEGGIMI.md`)
+- [ ] T010 (PC, Claude) Eseguire la verifica 4 di `specs/003-windows-port/quickstart.md`: chiusura normale e forzata con un comando in background, in Windows (`spike.exe chiusura`, istruzioni in `Windows/Spike/LEGGIMI.md`)
 - [X] T012 Scrivere gli esiti in `specs/003-windows-port/research.md` (R9), decidere con l'utente se proseguire e aggiornare `specs/003-windows-port/plan.md` e le fasi seguenti di questo file
 
 **Checkpoint**: le cinque verifiche hanno un esito scritto. Se in Windows i consensi non funzionano, il lavoro si ferma qui.
@@ -96,7 +95,6 @@ description: "Task list per ClaudeCollection per Windows"
 - [X] T038 [US1] Creare `Windows/ClaudeCollection.sln`, `Windows/App/ClaudeCollection.csproj` e `Windows/Directory.Packages.props` con le versioni fissate nel piano, versione letta da `Info.plist`, icona convertita dalla `AppIcon.icns` esistente. **Fatto senza soluzione né `Directory.Packages.props`, superflui con un solo progetto; versione letta da `Info.plist` in `scripts/build-windows.ps1`**
 - [X] T039 [US1] Creare `scripts/build-windows.ps1`: motore, interfaccia autonoma e, su richiesta, pacchetto installabile per utente (FR-001); usarlo nel lavoro `windows` di `.github/workflows/release.yml`. **Il pacchetto è in `scripts/pack-windows.ps1`; il lavoro sta in `windows.yml`**
 - [X] T040 [US1] Creare `Windows/App/Engines/EngineClient.cs`: avvio del motore in un job object, richieste con risposta, eventi in ordine sul thread dell'interfaccia, un solo riavvio automatico (`Ambiente.stato` in data-model.md)
-- [ ] T041 [P] [US1] Creare `Windows/App/Model/Place.cs` ed `Environment.cs` secondo `Luogo.ambiente`, `Luogo.percorso`, `Luogo.percorsoWindows`, `Ambiente.id`, `Ambiente.nome`, `Ambiente.inUso` e `Ambiente.claude` di data-model.md. **`Place` è in `Preferences.cs`; il resto serve solo con WSL (fase 5)**
 - [X] T042 [P] [US1] Creare `Windows/App/Model/Preferences.cs` secondo la sezione "Preferenze dell'interfaccia" di data-model.md (`roots`, `favorites`, `collapsed`, `chatEnvironment`, `terminal`, `extraFlags`), con scrittura atomica e file illeggibile messo da parte
 - [X] T043 [US1] Creare `Windows/App/Model/Store.cs`: motori, progetti, selezione, chat lette solo per il progetto aperto, aggiornamento quando l'app torna attiva
 - [X] T044 [US1] Creare `Windows/App/MainWindow.xaml` e `Windows/App/Views/Sidebar.xaml`: albero o elenco unico, preferiti, ricerca, ordinamento, cartelle base non disponibili segnalate e conservate
@@ -131,27 +129,9 @@ description: "Task list per ClaudeCollection per Windows"
 
 ---
 
-## Phase 5: User Story 3 - Lavorare con Claude Code dentro WSL (Priority: P2)
+## Phase 5: User Story 3 - Lavorare con Claude Code dentro WSL
 
-> **Sospesa** il 27 dicembre 2026 su richiesta dell'utente: per ora non si lavora a WSL. Restano sospese anche le parti su WSL di T008, T010, T011, T041, T070 e T094.
-
-**Goal**: progetti e chat di WSL come quelli di Windows, ognuno nel proprio ambiente
-
-**Independent Test**: scenario 3 di quickstart.md, anche su un PC senza WSL
-
-- [ ] T060 [US3] Creare `Windows/App/Engines/WslDistributions.cs`: elenco in UTF-8 senza avviare nulla, esclusione di WSL 1 e distribuzioni di servizio, `Ambiente.inUso` di data-model.md (R3, FR-028)
-- [ ] T061 [US3] Creare `Windows/App/Engines/WslEngine.cs`: copia del motore da stdin, controllo dell'impronta, avvio con `--exec`, attesa massima e stati di `Ambiente.stato` in data-model.md
-- [ ] T062 [US3] Creare `Sources/Engine/WslPaths.swift` con `paths.fromWindows` e `paths.toWindows` tramite `wslpath`, e copia in `Allegati` dei file non raggiungibili (R3, FR-029)
-- [ ] T063 [US3] Estendere `Windows/App/Model/Place.cs` ai percorsi `\\wsl.localhost\…`, `\\wsl$\…` e `/mnt/…`, con il confronto di `Luogo.percorso` in data-model.md, così che un progetto compaia una sola volta
-- [ ] T064 [US3] Estendere `Windows/App/Model/Store.cs` a più motori: chat unite per data, ripresa secondo `Chat.ambiente` e nuove chat secondo `Progetto.ambienteChat` di data-model.md (FR-024, FR-025)
-- [ ] T065 [US3] Mostrare l'ambiente e la scelta per progetto in `Windows/App/Views/Sidebar.xaml`, `ProjectPage.xaml` e `SettingsPage.xaml`, solo se WSL è installato (FR-023, FR-026)
-- [ ] T066 [P] [US3] Aprire il terminale nella distribuzione e cartella giuste in `Windows/App/Terminal/ExternalTerminal.cs`
-- [ ] T067 [US3] Includere il motore di `engine-linux` nel pacchetto, in `scripts/build-windows.ps1` e `.github/workflows/release.yml`
-- [ ] T068 [US3] (PC, Claude) Verificare lo scenario 3 di `specs/003-windows-port/quickstart.md`, compresi arresto della distribuzione e SC-012
-
-**Checkpoint**: Windows e WSL usati insieme senza confusione.
-
----
+Tolta dall'elenco il 27 dicembre 2026 su richiesta dell'utente, insieme a T011, T041 e T060–T068. I numeri delle altre attività non cambiano. La storia resta descritta come rimandata in `spec.md`; per riprenderla servono attività nuove.
 
 ## Phase 6: User Story 4 - Avere tutte le funzioni del Mac (Priority: P2)
 
@@ -160,7 +140,7 @@ description: "Task list per ClaudeCollection per Windows"
 **Independent Test**: scenario 4 di quickstart.md, con Mac e PC affiancati
 
 - [X] T069 [US4] Creare `Windows/App/Terminal/PseudoConsole.cs`, `Windows/App/Views/TerminalView.cs` e `Windows/App/Web/terminal.html`: ConPTY e xterm.js, passaggio dalla chat e ritorno tramite `chat.terminal` e `chat.terminalEnded`, senza scrivere l'ambiente su disco
-- [X] T070 [P] [US4] Creare `Windows/App/Views/LimitsPanel.cs`: limiti, previsione, grafico settimanale e un riquadro per account secondo la sezione "Limiti" di data-model.md; contesto in `Windows/App/Views/ChatPage.cs`. **Fatti riquadro, dettaglio (`LimitsDetail.cs`), grafico, ore attive e contesto; manca un riquadro per account, che serve solo con WSL (fase 5)** **Il riquadro per account è rimandato con WSL**
+- [X] T070 [P] [US4] Creare `Windows/App/Views/LimitsPanel.cs`: limiti, previsione, grafico settimanale e un riquadro per account secondo la sezione "Limiti" di data-model.md; contesto in `Windows/App/Views/ChatPage.cs`. **Fatti riquadro, dettaglio (`LimitsDetail.cs`), grafico, ore attive e contesto; il riquadro per account serviva solo con WSL**
 - [X] T071 [P] [US4] Agenti e comandi in background: striscia in `Windows/App/Views/ChatPage.cs`, conversazione dal vivo in `AgentDetail.cs`, output e interruzione in `ShellDetail.cs`; dati in `Sources/Engine/BackgroundRequests.swift`
 - [X] T072 [US4] Creare `Windows/App/Web/rich.js`: formule e Mermaid da `Resources/web/`, SVG, immagini, fonti, elenchi di attività, ragionamento; immagini remote dopo un clic. Fatti: formule, Mermaid (`Windows/App/Views/DiagramRenderer.cs`, in una pagina a parte), SVG e immagini remote (`Windows/App/Views/RemotePictures.cs`)
 - [X] T073 [US4] Anteprima HTML isolata, senza rete né file (R4): `HtmlPreview` in `Windows/App/Views/MessagePage.cs` e riquadri in `Windows/App/Web/conversation.js`
@@ -240,16 +220,16 @@ Fase 1 (prova) ─ T012: si prosegue? ─┐
 Vista Git in un commit ──────────────┴─► Fase 2 (logica e motore)
                                               │
                                               ▼
-                                         US1 ─► US2 ─┬─► US3 ─► US4 ─► US6
+                                         US1 ─► US2 ─┬─► US4 ─► US6
                                                      └─► US5 (T079–T080)
                                          US1, US5 ─► US7
                                          tutte ─► Fase 10
 ```
 
-- **Fase 1**: T001 → T002 → T003 → T006 → T007 → T008–T011 → T012. T004 e T005 servono prima di T006.
+- **Fase 1**: T001 → T002 → T003 → T006 → T007 → T008–T010 → T012. T004 e T005 servono prima di T006.
 - **Fase 2**: T013–T020 → T021–T026 → T027 → T028–T034 → T035–T037. T032 dopo T031.
-- **US2** dipende da US1 per finestra e motore. **US3** riusa entrambe.
-- **US4** può iniziare dopo US2 per le parti senza WSL, ma T078 richiede US3.
+- **US2** dipende da US1 per finestra e motore.
+- **US4** può iniziare dopo US2.
 - **US6**: T083–T085 possono iniziare dopo US2; T082 dopo T076.
 - **US7** richiede un pacchetto (T039) e i file di release (T079).
 - Nessuna versione va pubblicata prima di T099 (FR-002).
@@ -260,18 +240,17 @@ Due agenti non lavorano mai sullo stesso file.
 
 - **Fase 1**: T004 e T005.
 - **Fase 2**: T014–T019 insieme; poi T022, T023 e T025, T026; poi T033 e T034.
-- **US1**: T041 e T042; poi T046 e T047.
+- **US1**: T046 e T047.
 - **US2**: T052 e T057 mentre procede T050–T051.
-- **US3**: T066 mentre procede T062.
 - **US4**: T070, T071, T075 e T076, integrando `ChatPage.xaml` nella sessione principale.
 - **US6**: T082–T085 insieme.
 - **Fase 10**: T092–T095 insieme.
 
-Protocollo, processi, consensi e protezioni della pagina (T021, T024, T029–T031, T051, T054, T061) restano alla sessione principale.
+Protocollo, processi, consensi e protezioni della pagina (T021, T024, T029–T031, T051, T054) restano alla sessione principale.
 
 ## Implementation Strategy
 
 1. **Prima la prova**: fase 1, poi una decisione. Costa poco rispetto al resto e può fermare tutto.
 2. **MVP interno**: fase 2, US1 e US2. È la prima versione con cui lavorare, ma non si pubblica.
-3. **Incrementi**: US3, US4, US5, US6 e US7, ognuna chiusa da una prova su PC.
+3. **Incrementi**: US4, US5, US6 e US7, ognuna chiusa da una prova su PC.
 4. **Pubblicazione**: solo dopo la fase 10.
