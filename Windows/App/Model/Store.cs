@@ -51,7 +51,8 @@ sealed class Store
 
     /// Chat on screen in each project.
     readonly Dictionary<string, string> visible = new(StringComparer.OrdinalIgnoreCase);
-    bool hasRestarted;
+    DateTime? restarted;
+    int loads;
     bool isChatOnScreen = true;
     int rowsRequest;
     /// Project whose chat is about to open, while Claude Code is looked for.
@@ -101,9 +102,9 @@ sealed class Store
         OpenChats = [];
         SelectionChanged?.Invoke();
         OpenChatsChanged?.Invoke();
-        // Only once: an engine that keeps ending needs the user.
-        if (hasRestarted) { Failed?.Invoke("Il motore dell'app si è chiuso di nuovo. Riavvia ClaudeCollection."); return; }
-        hasRestarted = true;
+        // An engine that keeps ending needs the user; one that ends once in a while does not.
+        if (restarted is { } last && DateTime.UtcNow - last < TimeSpan.FromMinutes(5)) { Failed?.Invoke("Il motore dell'app si è chiuso di nuovo. Riavvia ClaudeCollection."); return; }
+        restarted = DateTime.UtcNow;
         try
         {
             Engine.Start();
@@ -118,17 +119,26 @@ sealed class Store
 
     public async Task Reload()
     {
+        loads++;
         IsLoading = true;
         try
         {
             var found = await Engine.Ask("projects.scan", new JsonObject { ["roots"] = Roots.Array() });
             MissingRoots = found.Texts("missingRoots").ToList();
+            // A project no longer in the list, because its folder or its root is gone, leaves its place; not while its chat is on screen.
+            if (Selected is { } current && VisibleChat == null && !await IsListed(current) && Same(current, Selected) && VisibleChat == null) Selected = null;
             Selected ??= found["latest"]?.GetValue<string>();
         }
         catch (EngineException e) when (e.Code == "cancelled") { return; } // a newer one is on its way
-        finally { IsLoading = false; }
+        finally { IsLoading = --loads > 0; } // the newer one may still be at work
         await RefreshRows();
         SelectionChanged?.Invoke();
+    }
+
+    async Task<bool> IsListed(string path)
+    {
+        try { await Info(path); return true; }
+        catch (EngineException e) when (e.Code == "unknownProject") { return false; }
     }
 
     public async Task RefreshRows()

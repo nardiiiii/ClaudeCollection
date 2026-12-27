@@ -245,8 +245,18 @@ sealed partial class MainWindow : Window
         gitPath = wanted;
         Dialogs.Run(async () =>
         {
-            if (wanted == null) { await Store.Engine.Ask("git.hide", new() { ["path"] = previous }); return; }
-            await Store.ShowGit(wanted);
+            try
+            {
+                if (wanted == null) { await Store.Engine.Ask("git.hide", new() { ["path"] = previous }); return; }
+                await Store.ShowGit(wanted);
+            }
+            catch (EngineException e)
+            {
+                // Otherwise the view would believe it is up to date until another project is chosen.
+                if (wanted != null && Store.Same(wanted, gitPath)) gitPath = null;
+                if (e.Code != "engineEnded") throw; // the notice at the top already says it
+                return;
+            }
             if (Store.Same(wanted, gitPath)) git.Show();
         });
     }
@@ -296,7 +306,11 @@ sealed partial class MainWindow : Window
     {
         void Open(Func<Task> action) { BringToFront(); Dialogs.Run(action); }
         var items = new List<TrayItem> { new("Progetti recenti", IsEnabled: false) };
-        foreach (var p in (await Store.Engine.Ask("projects.recent")).List("projects"))
+        IEnumerable<System.Text.Json.Nodes.JsonObject> recent = [];
+        // Without the engine the rest of the menu must work all the same, above all Esci.
+        try { recent = (await Store.Engine.Ask("projects.recent")).List("projects"); }
+        catch (EngineException e) { Log.Write(e.Code); }
+        foreach (var p in recent)
         {
             var path = p.Text("path");
             var chats = p.List("chats").ToList();
@@ -309,7 +323,7 @@ sealed partial class MainWindow : Window
             foreach (var saved in chats)
             {
                 var (id, title) = (saved.Text("id"), saved.Text("title"));
-                menu.Add(new(title != "" ? title : $"Chat del {Ui.Date(saved.Number("date"))}", () => Open(() => Launch(path, id, title != "" ? title : null))));
+                menu.Add(new(title != "" ? title : $"Chat del {DateTimeOffset.FromUnixTimeMilliseconds((long)saved.Number("date")).LocalDateTime:d MMM yyyy, HH:mm}", () => Open(() => Launch(path, id, title != "" ? title : null))));
             }
             items.Add(new(p.Text("name"), Children: menu));
         }
@@ -347,6 +361,8 @@ sealed partial class MainWindow : Window
 
     // Actions shared by the views
 
+    bool isLaunching;
+
     /// Every way to start or resume a chat ends here.
     public async Task Launch(string path, string? session = null, string? title = null)
     {
@@ -357,6 +373,15 @@ sealed partial class MainWindow : Window
             Store.Preferences.Save();
         }
         if (Store.Preferences.Terminal == "terminal") { await LaunchInTerminal(path, session); return; }
+        // A double click, or a key held down, must not open two chats.
+        if (isLaunching) return;
+        isLaunching = true;
+        try { await LaunchInApp(path, session, title); }
+        finally { isLaunching = false; }
+    }
+
+    async Task LaunchInApp(string path, string? session, string? title)
+    {
         var acceptsOutdated = false;
         while (true)
         {

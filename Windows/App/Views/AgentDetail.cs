@@ -10,6 +10,7 @@ sealed class AgentDetail(MainWindow window, string chat, string item)
 {
     public async Task Show()
     {
+        var room = window.Content.XamlRoot?.Size ?? new Windows.Foundation.Size(900, 740);
         var status = Ui.Text("", 12, secondary: true);
         var working = new ProgressRing { Width = 14, Height = 14, MinWidth = 14, MinHeight = 14, IsActive = false };
         var title = Ui.Text("Agente", 18, bold: true);
@@ -19,7 +20,7 @@ sealed class AgentDetail(MainWindow window, string chat, string item)
             title.Text = found.Text("title");
             status.Text = $"{found.Text("type")} · {found.Text("status")}";
             working.IsActive = found.Text("outcome") == "running";
-        }) { Width = 680, Height = 520 };
+        }) { Width = Math.Clamp(room.Width - 120, 320, 680), Height = Math.Clamp(room.Height - 220, 200, 520) };
         var dialog = new ContentDialog { Title = Ui.Column(2, title, Ui.Row(8, working, status)), CloseButtonText = "Chiudi", Content = page };
         dialog.Resources["ContentDialogMaxWidth"] = 760.0;
         var timer = window.DispatcherQueue.CreateTimer();

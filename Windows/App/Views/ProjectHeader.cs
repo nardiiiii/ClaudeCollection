@@ -89,14 +89,17 @@ sealed partial class ProjectHeader : Grid
 
     public void Show(string? project)
     {
+        var isSame = project != null && Store.Same(project, path);
         path = project;
         Visibility = project == null ? Visibility.Collapsed : Visibility.Visible;
         if (project == null) return;
+        pick.Visibility = store.Preferences.Terminal != "app" ? Visibility.Visible : Visibility.Collapsed;
+        // Every change of an open chat comes here: the same project is only refreshed, or its line would blink.
+        if (isSame) { Refresh(); return; }
         name.Text = Path.GetFileName(project.TrimEnd('\\'));
         meta.Text = "";
         tileIcon.Glyph = Icons.FolderFilled;
         pathText.Text = project;
-        pick.Visibility = store.Preferences.Terminal != "app" ? Visibility.Visible : Visibility.Collapsed;
         continueLast.IsEnabled = false;
         ShowFavorite();
         _ = Load();

@@ -197,6 +197,8 @@ sealed partial class FilesPage : Grid
                 catch (EngineException) { expanded.Remove(folder); } // it is gone
                 if (mine != generation) return;
             }
+            // A folder opened in the meantime was read by who opened it.
+            foreach (var folder in expanded) if (!fresh.ContainsKey(folder) && children.TryGetValue(folder, out var entries)) fresh[folder] = entries;
             children = fresh;
             if (query != "") await FetchHits(searchVersion);
         }
@@ -565,7 +567,8 @@ sealed partial class FilesPage : Grid
                 e.Handled = true;
                 Run(() => Trash(selected));
                 break;
-            case VirtualKey.C when control && selected.Count > 0:
+            // With Shift it copies the path, as in the rest of the window.
+            case VirtualKey.C when control && !InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down) && selected.Count > 0:
                 e.Handled = true;
                 Run(() => CopyFiles(selected));
                 break;

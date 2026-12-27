@@ -84,7 +84,7 @@ try {
   Press 'Mi fido'
   $box = Find 'Messaggio'
   $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Crea un file di prova')
-  Press 'Invia (Invio)'
+  Press 'Invia'
   Find 'Approva' Button | Out-Null
   Screenshot '3-consenso'
   if (Test-Path "$demo\prova.txt") { throw 'Il file esiste prima del consenso' }
@@ -156,7 +156,7 @@ try {
   Select-Tab 'Chat'
   $box = Find 'Messaggio'
   $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Crea il file con calma')
-  Press 'Invia (Invio)'
+  Press 'Invia'
   Start-Sleep 1
   $app.CloseMainWindow() | Out-Null
   Start-Sleep 7

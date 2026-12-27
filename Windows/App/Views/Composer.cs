@@ -404,13 +404,13 @@ sealed partial class Composer : Grid
             Update();
             try
             {
-                var message = Lines(text.Text);
+                var (draft, files) = (text.Text, to.Attachments.ToList());
                 var isQueued = to.Fields.Flag("canQueue");
-                await store.Ask(to.Id, "chat.send", new() { ["text"] = message, ["files"] = to.Attachments.Array() });
+                await store.Ask(to.Id, "chat.send", new() { ["text"] = Lines(draft), ["files"] = files.Array() });
                 if (!isQueued) Sent?.Invoke(to);
-                // Only now, so that a refused message is not lost.
-                to.Draft = "";
-                to.Attachments.Clear();
+                // Only now, so that a refused message is not lost; and not what was written or attached in the meantime.
+                if (to.Draft == draft) to.Draft = "";
+                to.Attachments.RemoveAll(files.Contains);
                 if (chat == to) Show(to);
             }
             catch (EngineException e) when (e.Code == "terminalOnly") { await OfferTerminal(e.Message); }

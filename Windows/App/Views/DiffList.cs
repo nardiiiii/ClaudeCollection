@@ -84,6 +84,7 @@ sealed partial class DiffList : Grid
         };
         linesArea.Children.Add(more.At(1));
         Children.Add(linesArea);
+        ActualThemeChanged += (_, _) => Repaint();
     }
 
     public void Show(JsonObject? diff)
@@ -186,10 +187,15 @@ sealed partial class DiffList : Grid
                     if (to > from) code[j].Tokens.Add((from, to - from, token[2]!.GetValue<string>()));
                 }
             }
-            // The rows on screen are already built.
-            foreach (var line in lines) if (list.ContainerFromItem(line) is ListViewItem { ContentTemplateRoot: Grid cell }) Fill(cell, line);
+            Repaint();
         }
         catch (EngineException) { } // the change stays without colours
+    }
+
+    /// The rows on screen are already built.
+    void Repaint()
+    {
+        foreach (var line in all) if (list.ContainerFromItem(line) is ListViewItem { ContentTemplateRoot: Grid cell }) Fill(cell, line);
     }
 
     void Fill(ListViewBase sender, ContainerContentChangingEventArgs e)
@@ -243,7 +249,8 @@ sealed partial class DiffList : Grid
             position = start + length;
         }
         if (position < line.Text.Length) text.Inlines.Add(new Run { Text = line.Text[position..] });
-        var changed = new TextHighlighter { Background = line.Sign == "+" ? Ui.Green(90) : Ui.Red(90) };
+        // Without a colour of its own the text under it is black, even on a dark background.
+        var changed = new TextHighlighter { Background = line.Sign == "+" ? Ui.Green(90) : Ui.Red(90), Foreground = new SolidColorBrush(ActualTheme == ElementTheme.Dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black) };
         foreach (var part in line.Changed) changed.Ranges.Add(part);
         if (changed.Ranges.Count > 0) text.TextHighlighters.Add(changed);
         cell.Children.Add(text.At(0, 3));

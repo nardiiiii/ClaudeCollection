@@ -202,6 +202,8 @@ sealed partial class GitPage : Grid
         var main = new Grid();
         main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(340), MinWidth = 250, MaxWidth = 620 });
         main.ColumnDefinitions.Add(new ColumnDefinition { Width = Ui.Rest });
+        // In a narrow window the graph gives way, or nothing would be left for the details.
+        main.SizeChanged += (_, e) => main.ColumnDefinitions[0].Width = new GridLength(Math.Clamp(e.NewSize.Width * 0.4, 250, 340));
         main.Children.Add(left);
         main.Children.Add(right.At(0, 1));
 

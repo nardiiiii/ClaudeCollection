@@ -66,8 +66,9 @@ sealed class ClawdWardrobe(MainWindow window, Func<JsonObject, Task<JsonObject?>
         };
 
         var grid = Ui.Rows(Ui.Fit, Ui.Fit, Ui.Fit, Ui.Fit, Ui.Fit, Ui.Rest);
-        grid.Width = 600;
-        grid.Height = 520;
+        var room = window.Content.XamlRoot?.Size ?? new Windows.Foundation.Size(900, 740);
+        grid.Width = Math.Clamp(room.Width - 120, 480, 600);
+        grid.Height = Math.Clamp(room.Height - 220, 240, 520);
         wearing.Margin = new Thickness(0, 8, 0, 0);
         selector.Margin = new Thickness(0, 12, 0, 0);
         choice.Margin = new Thickness(0, 8, 0, 0);

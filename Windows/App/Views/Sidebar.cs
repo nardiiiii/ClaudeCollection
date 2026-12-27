@@ -53,7 +53,7 @@ sealed partial class Sidebar : Grid
         };
         list.ContainerContentChanging += Fill;
         // A container of a favourite is not selectable itself: its click selects that favourite, as on the Mac.
-        list.SelectionChanged += (_, _) => { if (!isUpdating && list.SelectedItem is Row row) store.Select(row.Path); };
+        list.SelectionChanged += (_, _) => { if (!isUpdating && list.SelectedItem is Row row) { store.Select(row.Path); if (!row.Selectable) Select(); } };
         Children.Add(list.At(1));
         Children.Add(empty.At(1));
         Children.Add(new OpenChatsPanel(window).At(2));

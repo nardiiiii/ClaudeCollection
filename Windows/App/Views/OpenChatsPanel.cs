@@ -251,7 +251,7 @@ sealed partial class OpenChatsPanel : Grid
             VerticalAlignment = VerticalAlignment.Center;
             Children.Add(ring);
             Children.Add(icon);
-            Ui.Themed(icon, "TextFillColorTertiaryBrush", brush => quiet = brush);
+            Ui.Themed(icon, "TextFillColorTertiaryBrush", brush => { quiet = brush; Paint(); });
         }
 
         public void Show(string status)
@@ -263,9 +263,10 @@ sealed partial class OpenChatsPanel : Grid
             ring.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
             icon.Visibility = working ? Visibility.Collapsed : Visibility.Visible;
             icon.Glyph = status switch { "waiting" => Icons.Waiting, "failed" => Icons.Warning, "empty" => Icons.Empty, _ => Icons.CheckCircle };
-            Brush? colour = status switch { "waiting" => Ui.Orange(), "failed" => Ui.Red(), _ => quiet };
-            icon.Foreground = colour;
+            Paint();
         }
+
+        void Paint() => icon.Foreground = shown switch { "waiting" => Ui.Orange(), "failed" => Ui.Red(), _ => quiet };
     }
 
     /// The controls of one open chat, in the strip and in the list.

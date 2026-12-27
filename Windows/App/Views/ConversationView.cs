@@ -85,6 +85,10 @@ sealed partial class ConversationView : MessagePage
             case "clawdWardrobe":
                 if (wardrobes.TryGetValue(m.Text("key"), out var waiting)) waiting.TrySetResult(m["shown"] as JsonObject);
                 break;
+            // The page says "Esc per interrompere", and with the focus there the message box does not see the key.
+            case "escape" when shown.Fields.Text("state") == "working" && shown.Fields.Flag("canInterrupt"):
+                window.Dialogs.Run(() => store.Ask(shown.Id, "chat.interrupt"));
+                break;
             case "loadOlder": window.Dialogs.Run(() => store.Ask(shown.Id, "chat.loadOlder")); break;
             case "action": window.Dialogs.Run(() => Perform(shown, m.Text("action"))); break;
             case "background": window.Dialogs.Run(() => window.ShowBackground(shown.Id, m.Text("id"), m.Text("kind") == "agent")); break;
