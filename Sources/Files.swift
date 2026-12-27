@@ -59,6 +59,9 @@ struct FileBrowser: View {
     @State private var previewURL: URL?
     @State private var renaming: FileNode?
     @State private var newName = ""
+    /// For the menu of the empty folder, built before it is opened: updated by `reload`, so also when the app comes back.
+    @State private var canPaste = false
+    @FocusState private var emptyFocused: Bool
     @State private var sortOrder = [KeyPathComparator(\FileNode.name, comparator: .localizedStandard)]
 
     private var root: URL { URL(fileURLWithPath: rootPath) }
@@ -74,6 +77,7 @@ struct FileBrowser: View {
                 table
             }
         }
+        .focusedSceneValue(\.newFileItem, NewFileItem(folder: targetFolder, create: create))
         .onAppear(perform: reload)
         .onChange(of: showHidden) { reload() }
         .onChange(of: rootPath) { selection = []; search = ""; reload() }
@@ -111,17 +115,11 @@ struct FileBrowser: View {
 
             Spacer()
 
-            Group {
-                Button { create(folder: true) } label: { Label("Nuova cartella", systemImage: "folder.badge.plus") }
-                    .help("Nuova cartella")
-                Button { create(folder: false) } label: { Label("Nuovo file", systemImage: "doc.badge.plus") }
-                    .help("Nuovo file di testo")
-                Button(action: importFiles) { Label("Importa", systemImage: "square.and.arrow.down") }
-                    .help("Copia file dal Mac in questa cartella")
-                Toggle(isOn: $showHidden) { Label("File nascosti", systemImage: showHidden ? "eye" : "eye.slash") }
+            HStack(spacing: 4) {
+                Toggle(isOn: $showHidden) { barIcon("File nascosti", showHidden ? "eye" : "eye.slash") }
                     .toggleStyle(.button)
                     .help(showHidden ? "Nascondi file nascosti" : "Mostra file nascosti")
-                Button { Store.reveal(rootPath) } label: { Label("Apri nel Finder", systemImage: "macwindow") }
+                Button { Store.reveal(rootPath) } label: { barIcon("Apri nel Finder", "macwindow") }
                     .help("Apri la cartella nel Finder")
             }
             .labelStyle(.iconOnly)
@@ -130,6 +128,13 @@ struct FileBrowser: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
+    }
+
+    /// Same box for every icon.
+    private func barIcon(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
     }
 
     // MARK: Table
@@ -172,6 +177,7 @@ struct FileBrowser: View {
         .dropDestination(for: URL.self) { urls, _ in
             receive(urls, into: root)
         }
+        .overlay { EmptySpaceMenu { emptySpaceMenu(canPaste: !FileOps.pasteboardURLs().isEmpty) } }
     }
 
     private func sortedRows(_ list: [FileNode]) -> [FileNode] {
@@ -211,51 +217,56 @@ struct FileBrowser: View {
 
     @ViewBuilder private func contextMenu(for ids: Set<FileNode.ID>) -> some View {
         let targets = urls(for: ids)
-        if targets.isEmpty {
-            Button("Nuova cartella", systemImage: "folder.badge.plus") { create(folder: true, in: root) }
-            Button("Nuovo file", systemImage: "doc.badge.plus") { create(folder: false, in: root) }
-            Button("Incolla", systemImage: "doc.on.clipboard") { paste(into: root) }
-                .disabled(FileOps.pasteboardURLs().isEmpty)
-        } else {
-            Button("Apri", systemImage: "arrow.up.forward.app") { FileOps.open(targets) }
-            if targets.count == 1, let u = targets.first {
-                let apps = FileOps.apps(for: u)
-                if !apps.isEmpty {
-                    Menu("Apri con") {
-                        ForEach(apps, id: \.self) { app in
-                            Button { FileOps.open([u], with: app) } label: {
-                                Label {
-                                    Text(FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: ""))
-                                } icon: {
-                                    Image(nsImage: FileOps.icon(app))
-                                }
+        Button("Apri", systemImage: "arrow.up.forward.app") { FileOps.open(targets) }
+        if targets.count == 1, let u = targets.first {
+            let apps = FileOps.apps(for: u)
+            if !apps.isEmpty {
+                Menu("Apri con") {
+                    ForEach(apps, id: \.self) { app in
+                        Button { FileOps.open([u], with: app) } label: {
+                            Label {
+                                Text(FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: ""))
+                            } icon: {
+                                Image(nsImage: FileOps.icon(app))
                             }
                         }
                     }
                 }
             }
-            Button("Anteprima", systemImage: "eye") { previewURL = targets.first }
-            Divider()
-            if targets.count == 1, let node = node(for: targets[0]) {
-                Button("Rinomina…", systemImage: "pencil") { startRename(node) }
-            }
-            Button("Duplica", systemImage: "plus.square.on.square") {
-                do { for u in targets { try FileOps.copy([u], into: u.deletingLastPathComponent()) }; reload() }
-                catch { FileOps.fail(error) }
-            }
-            Button("Copia", systemImage: "doc.on.doc") { FileOps.writeToPasteboard(targets) }
-            Button("Incolla", systemImage: "doc.on.clipboard") { paste() }
-                .disabled(FileOps.pasteboardURLs().isEmpty)
-            Divider()
-            Button("Mostra nel Finder", systemImage: "folder") {
-                NSWorkspace.shared.activateFileViewerSelecting(targets)
-            }
-            Button("Copia percorso", systemImage: "link") {
-                Store.copy(targets.map(\.path).joined(separator: "\n"))
-            }
-            Divider()
-            Button("Sposta nel Cestino", systemImage: "trash", role: .destructive) { trash(targets) }
         }
+        Button("Anteprima", systemImage: "eye") { previewURL = targets.first }
+        Divider()
+        if targets.count == 1, let node = node(for: targets[0]) {
+            Button("Rinomina…", systemImage: "pencil") { startRename(node) }
+        }
+        Button("Duplica", systemImage: "plus.square.on.square") {
+            do { for u in targets { try FileOps.copy([u], into: u.deletingLastPathComponent()) }; reload() }
+            catch { FileOps.fail(error) }
+        }
+        Button("Copia", systemImage: "doc.on.doc") { FileOps.writeToPasteboard(targets) }
+        Button("Incolla", systemImage: "doc.on.clipboard") { paste(into: targetFolder(for: ids)) }
+            .disabled(FileOps.pasteboardURLs().isEmpty)
+        Divider()
+        if targets.count == 1 {
+            Button("Nuova cartella", systemImage: "folder.badge.plus") { create(folder: true, in: targetFolder(for: ids)) }
+            Button("Nuovo file", systemImage: "doc.badge.plus") { create(folder: false, in: targetFolder(for: ids)) }
+            Divider()
+        }
+        Button("Mostra nel Finder", systemImage: "folder") {
+            NSWorkspace.shared.activateFileViewerSelecting(targets)
+        }
+        Button("Copia percorso", systemImage: "link") {
+            Store.copy(targets.map(\.path).joined(separator: "\n"))
+        }
+        Divider()
+        Button("Sposta nel Cestino", systemImage: "trash", role: .destructive) { trash(targets) }
+    }
+
+    @ViewBuilder private func emptySpaceMenu(canPaste: Bool) -> some View {
+        Button("Nuova cartella", systemImage: "folder.badge.plus") { create(folder: true, in: root) }
+        Button("Nuovo file", systemImage: "doc.badge.plus") { create(folder: false, in: root) }
+        Button("Incolla", systemImage: "doc.on.clipboard") { paste(into: root) }
+            .disabled(!canPaste)
     }
 
     // MARK: Empty state
@@ -271,14 +282,20 @@ struct FileBrowser: View {
             ContentUnavailableView {
                 Label("Cartella vuota", systemImage: "folder")
             } description: {
-                Text("Trascina qui dei file oppure creane di nuovi.")
+                Text("Trascina o incolla qui dei file, oppure creane di nuovi con il tasto destro.")
             } actions: {
-                Button("Nuova cartella") { create(folder: true) }
-                Button("Importa file…", action: importFiles)
+                Button("Nuova cartella") { create(folder: true, in: root) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
             .dropDestination(for: URL.self) { urls, _ in receive(urls, into: root) }
+            .contextMenu { emptySpaceMenu(canPaste: canPaste) }
+            // ⌘V reaches only the view with the focus: a click here gives it, as in the table.
+            .focusable(interactions: .edit)
+            .focused($emptyFocused)
+            .focusEffectDisabled()
+            .onTapGesture { emptyFocused = true }
+            .onPasteCommand(of: [.fileURL]) { _ in paste(into: root) }
         }
     }
 
@@ -302,9 +319,12 @@ struct FileBrowser: View {
     private func urls(for ids: Set<FileNode.ID>) -> [URL] { ids.sorted().map { URL(fileURLWithPath: $0) } }
     private var selectedURLs: [URL] { urls(for: selection) }
 
-    /// Folder that new items / pasted items go into: the selected folder, the selected file's folder, or the root.
-    private var targetFolder: URL {
-        guard selection.count == 1, let id = selection.first else { return root }
+    /// Folder that pasted items and those created from the File menu go into: the selected folder, the selected file's folder, or the root.
+    private var targetFolder: URL { targetFolder(for: selection) }
+
+    /// The same for the rows of a context menu, which may not be the selected ones.
+    private func targetFolder(for ids: Set<FileNode.ID>) -> URL {
+        guard ids.count == 1, let id = ids.first else { return root }
         let u = URL(fileURLWithPath: id)
         return (node(for: u)?.isDirectory ?? false) ? u : u.deletingLastPathComponent()
     }
@@ -317,6 +337,7 @@ struct FileBrowser: View {
 
     private func reload() {
         nodes = FileNode.list(root, showHidden: showHidden)
+        canPaste = !FileOps.pasteboardURLs().isEmpty
         selection = selection.filter { FileManager.default.fileExists(atPath: $0) }
         if !search.isEmpty { runSearch() }
     }
@@ -337,9 +358,9 @@ struct FileBrowser: View {
         }
     }
 
-    private func create(folder: Bool, in dir: URL? = nil) {
+    private func create(folder: Bool, in dir: URL) {
         do {
-            let u = folder ? try FileOps.newFolder(in: dir ?? targetFolder) : try FileOps.newFile(in: dir ?? targetFolder)
+            let u = folder ? try FileOps.newFolder(in: dir) : try FileOps.newFile(in: dir)
             reload()
             selection = [u.path]
             startRename(FileNode(url: u, showHidden: showHidden))
@@ -393,19 +414,28 @@ struct FileBrowser: View {
             return false
         }
     }
+}
 
-    private func importFiles() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.prompt = "Importa"
-        panel.message = "I file selezionati verranno copiati nel progetto"
-        let dest = targetFolder
-        if panel.runModal() == .OK {
-            do { try FileOps.copy(panel.urls, into: dest); reload() }
-            catch { FileOps.fail(error) }
-        }
+/// What the File view offers to the File menu. Compared by folder, so the menu changes only with it.
+struct NewFileItem: Equatable {
+    let folder: URL
+    let create: (_ isFolder: Bool, _ folder: URL) -> Void
+
+    static func == (a: Self, b: Self) -> Bool { a.folder == b.folder }
+}
+
+extension FocusedValues {
+    /// Nil when the File view is not on screen.
+    @Entry var newFileItem: NewFileItem?
+}
+
+/// In the File menu, because a context menu is hidden until it is opened.
+struct NewFileCommands: View {
+    @FocusedValue(\.newFileItem) private var item
+
+    var body: some View {
+        Button("Nuova cartella") { item.map { $0.create(true, $0.folder) } }.disabled(item == nil)
+        Button("Nuovo file") { item.map { $0.create(false, $0.folder) } }.disabled(item == nil)
     }
 }
 

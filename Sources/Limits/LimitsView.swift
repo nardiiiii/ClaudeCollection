@@ -217,6 +217,7 @@ struct LimitsCompactButton: View {
 
 @MainActor
 struct LimitsDetail: View {
+    @Environment(\.openSettings) private var openSettings
     @ObservedObject var limits: LimitStore
     let working: Int
 
@@ -254,7 +255,10 @@ struct LimitsDetail: View {
             Text("Limiti di Claude").font(.system(size: 14, weight: .semibold))
             WorkingCount(count: working, words: true)
             Spacer()
-            SettingsLink { Label("Impostazioni", systemImage: "gearshape") }
+            Button("Impostazioni", systemImage: "gearshape") {
+                SettingsPage.limits.select()
+                openSettings()
+            }
                 .buttonStyle(.plain).foregroundStyle(.secondary)
             if let last = rows.compactMap({ $0.reading?.readAt }).max() {
                 Text("letti \(LimitsText.age(last, now: now))").foregroundStyle(.secondary)

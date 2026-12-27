@@ -29,3 +29,14 @@ function Find($name, $type, $seconds = 20) {
   throw "Non trovato: $name ($type)"
 }
 function Press($name) { (Find $name Button).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Select-Tab($name) { (Find $name ListItem).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
+# La barra delle viste ha una voce "Chat" come le Impostazioni: qui si cerca solo nella finestra di queste
+function Select-SettingsPage($name) {
+  $dialog = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent((Find 'Fine' Button))
+  $wanted = [System.Windows.Automation.AndCondition]::new(
+    [System.Windows.Automation.PropertyCondition]::new($uia::NameProperty, $name),
+    [System.Windows.Automation.PropertyCondition]::new($uia::IsSelectionItemPatternAvailableProperty, $true))
+  $item = $dialog.FindFirst('Descendants', $wanted)
+  if (-not $item) { throw "Pagina delle impostazioni non trovata: $name" }
+  $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+}

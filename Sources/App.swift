@@ -287,6 +287,7 @@ final class Store: ObservableObject {
     }
 
     private func showSettings() {
+        SettingsPage.claude.select() // only wrong extra options lead here
         openMainWindow()
         wantsSettings = true
     }
@@ -874,86 +875,6 @@ struct WelcomeView: View {
     }
 }
 
-struct SettingsView: View {
-    @EnvironmentObject var store: Store
-    @EnvironmentObject var updater: Updater
-    @AppStorage(ChatListStyle.key) private var listStyle: ChatListStyle = .popover
-    @AppStorage(Notifier.enabledKey) private var notifies = true
-    @AppStorage(ClawdSettings.isShownKey) private var showsClawd = true
-    @State private var notificationsDenied = false
-    @State private var binary: String?
-    var body: some View {
-        Form {
-            Section("Progetti") {
-                ForEach(store.roots, id: \.self) { root in
-                    LabeledContent {
-                        Button("Rimuovi") { store.removeRoot(root) }
-                            .help("Smette di mostrarla: i file non vengono toccati")
-                            .accessibilityLabel("Rimuovi \(root)")
-                    } label: {
-                        Label((root as NSString).abbreviatingWithTildeInPath, systemImage: "folder")
-                            .lineLimit(1).truncationMode(.middle)
-                            .help(root)
-                    }
-                }
-                Button("Aggiungi cartella…") { store.addRoots() }
-            }
-            Section("Barra laterale") {
-                Toggle("Mostra i progetti in un elenco unico", isOn: $store.flatSidebar)
-                Text("Senza livelli. Le cartelle che contengono progetti compaiono solo se hanno già delle chat o sono tra i preferiti.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Section("Limiti") {
-                ActiveHoursSettings(limits: store.limits)
-            }
-            Section("Claude") {
-                Picker("Apri in", selection: $store.terminalRaw) {
-                    if store.terminal == nil { Text("Chiedi alla prima chat").tag(store.terminalRaw) }
-                    ForEach(TerminalApp.allCases) { Text($0.label).tag($0.rawValue) }
-                }
-                TextField("Opzioni extra", text: $store.extraFlags, prompt: Text("es. --model opus"))
-                LabeledContent("Eseguibile") {
-                    Text(((binary ?? Launcher.claudeBinary) as NSString).abbreviatingWithTildeInPath)
-                        .font(.callout.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-            }
-            Section("Chat nell'app") {
-                Picker("L'elenco delle chat si apre in", selection: $listStyle) {
-                    ForEach(ChatListStyle.allCases) { Text($0.label).tag($0) }
-                }
-                Toggle("Avvisami quando Claude finisce o aspetta una risposta", isOn: $notifies)
-                    .onChange(of: notifies) { if notifies { store.notifier.requestPermission() } }
-                if notifies && notificationsDenied {
-                    Text("macOS blocca le notifiche di questa app. Riattivale in Impostazioni di Sistema → Notifiche.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Section("Clawd") {
-                Toggle("Mostra Clawd sopra il campo dei messaggi", isOn: $showsClawd)
-                Text("Recita quello che Claude sta facendo. Con un clic destro su di lui si apre il guardaroba.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Aggiornamenti") {
-                LabeledContent("Versione \(Updater.installedVersion)") {
-                    Button("Cerca aggiornamenti…") { updater.checkNow() }
-                        .disabled(updater.isChecking || updater.state == .installing)
-                }
-            }
-        }
-        .task {
-            binary = await store.chats.installation()?.binary
-            notificationsDenied = await store.notifier.isDenied()
-        }
-        .formStyle(.grouped)
-        .frame(width: 460)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
 // MARK: - App
 
 @MainActor
@@ -1005,6 +926,8 @@ struct ClaudeCollectionApp: App {
                 Button("Nuovo progetto…") { store.showNewProject = true }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(store.roots.isEmpty)
+                Divider()
+                NewFileCommands()
             }
             CommandGroup(after: .sidebar) {
                 Picker("Vista", selection: $store.detailTab) {

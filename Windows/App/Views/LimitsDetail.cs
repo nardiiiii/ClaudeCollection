@@ -51,7 +51,7 @@ sealed class LimitsDetail(MainWindow window)
         {
             // The detail closes first: the settings are a dialog of their own.
             window.Dialogs.Dismiss();
-            window.Dialogs.Run(window.ShowSettings);
+            window.Dialogs.Run(() => window.ShowSettings("limits"));
         };
         workingRow.Children.Add(dot.Shape);
         workingRow.Children.Add(working);

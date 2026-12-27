@@ -95,6 +95,7 @@ try {
   # 3. L'aggiornamento riesce, chiesto dalle impostazioni
   Find 'Aggiorna e riavvia' Button | Out-Null
   Press 'Impostazioni (Ctrl+,)'
+  Select-SettingsPage 'Aggiornamenti'
   Press 'Cerca aggiornamenti…'
   Find 'Hai la 0.0.1. L''app si chiuderà e si riaprirà aggiornata.' | Out-Null
   Screenshot '23-impostazioni-aggiornamento'
@@ -104,6 +105,7 @@ try {
   Wait-Reopened $old
   if ((Get-Installed) -ne '0.0.2') { throw "Dopo l'aggiornamento la versione è $(Get-Installed)" }
   Press 'Impostazioni (Ctrl+,)'
+  Select-SettingsPage 'Aggiornamenti'
   Press 'Cerca aggiornamenti…'
   Find 'La versione 0.0.2 è la più recente.' | Out-Null
   Screenshot '24-aggiornata'

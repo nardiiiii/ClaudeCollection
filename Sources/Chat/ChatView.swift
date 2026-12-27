@@ -139,7 +139,9 @@ struct ChatView: View {
     }
 
     private func perform(_ action: ChatNotice.Action) {
-        action == .openSettings ? openSettings() : chat.perform(action)
+        guard action == .openSettings else { return chat.perform(action) }
+        SettingsPage.claude.select()
+        openSettings()
     }
 }
 

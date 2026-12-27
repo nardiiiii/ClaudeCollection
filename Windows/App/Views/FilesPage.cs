@@ -12,7 +12,6 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Microsoft.Windows.Storage.Pickers;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 using Windows.UI.Core;
@@ -94,9 +93,6 @@ sealed partial class FilesPage : Grid
         hidden = Ui.IconButton(Icons.Show, "Mostra file nascosti", () => Run(ToggleHidden));
         SetHiddenLabel();
         var tools = Ui.Row(2,
-            Tool(Icons.NewFolder, "Nuova cartella", "Nuova cartella", () => Run(() => NewItem(true, Target()))),
-            Tool(Icons.File, "Nuovo file", "Nuovo file di testo", () => Run(() => NewItem(false, Target()))),
-            Tool(Icons.Import, "Importa file", "Copia file dal PC in questa cartella", () => Run(Import)),
             hidden,
             Tool(Icons.Folder, "Apri in Esplora file", "Apri la cartella in Esplora file", () => Ui.Reveal(root ?? "")));
         var bar = Ui.Columns(Ui.Rest, Ui.Fit);
@@ -129,6 +125,11 @@ sealed partial class FilesPage : Grid
         Children.Add(list.At(2));
 
         empty.ContextFlyout = EmptyMenu();
+        empty.PreviewKeyDown += Typed;
+        // A click in an empty folder gives the focus, as one on a row does.
+        TappedEventHandler focus = (_, _) => { if (rows.Count == 0) list.Focus(FocusState.Pointer); };
+        list.Tapped += focus;
+        empty.Tapped += focus;
         Children.Add(empty.At(2));
 
         Redraw();
@@ -359,10 +360,10 @@ sealed partial class FilesPage : Grid
             if (root == null) empty.Children.Add(Ui.Text("Scegli un progetto dalla barra laterale per vedere i suoi file.", secondary: true, wrap: true));
             else if (problem != "") empty.Children.Add(Ui.Text(problem, secondary: true, wrap: true));
             else if (query != "") empty.Children.Add(Ui.Nothing(Ui.Icon(Icons.Search, 48), $"Nessun risultato per “{query}”"));
-            else empty.Children.Add(Ui.Nothing(Ui.Icon(Icons.Folder, 48), "Cartella vuota", "Trascina qui dei file oppure creane di nuovi.",
-                Ui.Button("Nuova cartella", () => Run(() => NewItem(true, Target()))),
-                Ui.Button("Importa file…", () => Run(Import))));
+            else empty.Children.Add(Ui.Nothing(Ui.Icon(Icons.Folder, 48), "Cartella vuota", "Trascina o incolla qui dei file, oppure creane di nuovi con il tasto destro.",
+                Ui.Button("Nuova cartella", () => Run(() => NewItem(true, Target())))));
         }
+        list.IsTabStop = rows.Count == 0; // without rows only the list itself can have the focus that Ctrl+V needs
         empty.Visibility = waiting || rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -475,6 +476,12 @@ sealed partial class FilesPage : Grid
             menu.Items.Add(Ui.Item("Copia", () => Run(() => CopyFiles(items)), Icons.Copy));
             menu.Items.Add(Ui.Item("Incolla", () => Run(() => Paste(Target())), Icons.Paste, ClipboardHasFiles()));
             menu.Items.Add(new MenuFlyoutSeparator());
+            if (single != null)
+            {
+                menu.Items.Add(Ui.Item("Nuova cartella", () => Run(() => NewItem(true, Target())), Icons.NewFolder));
+                menu.Items.Add(Ui.Item("Nuovo file", () => Run(() => NewItem(false, Target())), Icons.File));
+                menu.Items.Add(new MenuFlyoutSeparator());
+            }
             // One window per item, as the Mac reveals them all; not more than ten at once.
             menu.Items.Add(Ui.Item("Mostra in Esplora file", () => { foreach (var item in items.Take(10)) Ui.Reveal(item.Path); }, Icons.Folder));
             menu.Items.Add(Ui.Item("Copia percorso", () => Ui.Copy(string.Join(Environment.NewLine, items.Select(i => i.Path))), Icons.Copy));
@@ -503,7 +510,7 @@ sealed partial class FilesPage : Grid
 
     List<FileItem> Selected() => list.SelectedItems.OfType<Row>().Select(r => r.Item).ToList();
 
-    /// Where new, pasted and imported items go: the selected folder, the folder of the selected file, or the project.
+    /// Where new and pasted items go: the selected folder, the folder of the selected file, or the project.
     string Target()
     {
         var selected = Selected();
@@ -537,9 +544,16 @@ sealed partial class FilesPage : Grid
 
     void Typed(object sender, KeyRoutedEventArgs e)
     {
-        // Not while the arrow of a folder has the focus.
-        if (root == null || e.OriginalSource is not ListViewItem) return;
+        if (root == null) return;
         var control = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
+        if (rows.Count == 0 && query == "" && control && e.Key == VirtualKey.V)
+        {
+            e.Handled = true;
+            Run(() => Paste(Target()));
+            return;
+        }
+        // Not while the arrow of a folder has the focus.
+        if (e.OriginalSource is not ListViewItem) return;
         var selected = Selected();
         switch (e.Key)
         {
@@ -693,17 +707,6 @@ sealed partial class FilesPage : Grid
         await Reload();
         Highlight(path);
         await Rename(new FileItem(path, Path.GetFileName(path), isFolder, null, null));
-    }
-
-    async Task Import()
-    {
-        if (root == null) return;
-        var folder = Target();
-        var picked = await new FileOpenPicker(window.AppWindow.Id) { FileTypeFilter = { "*" } }.PickMultipleFilesAsync();
-        var paths = picked.Select(f => f.Path).ToList();
-        if (paths.Count == 0) return;
-        await Send("files.copy", paths, folder);
-        await Reload();
     }
 
     async Task Paste(string folder)

@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace ClaudeCollection.Views;
 
-/// The settings, in the sections of the Mac. Changes are saved when the dialog closes.
+/// The settings, in the pages of the Mac: the list on the left opens them on the right. Changes are saved when the dialog closes.
 sealed class SettingsDialog(MainWindow window, Updater updater, Notifications notifications)
 {
     /// True if the user chose "Aggiorna e riavvia": the caller starts the update once the dialog is gone.
@@ -16,7 +16,7 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
         var p = window.Store.Preferences;
         var installs = false;
 
-        // Progetti
+        // Progetti: cartelle base
         var roots = new StackPanel { Spacing = 8 };
         void ListRoots()
         {
@@ -40,7 +40,7 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
         ListRoots();
         var add = Ui.Button("Aggiungi cartella…", () => window.Dialogs.Run(async () => { await window.AddRoot(); ListRoots(); }));
 
-        // Barra laterale
+        // Progetti: barra laterale
         var flat = new ToggleSwitch { Header = "Mostra i progetti in un elenco unico", OnContent = "Sì", OffContent = "No", IsOn = p.Flat };
 
         // Claude
@@ -64,7 +64,7 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
             version.Text = installed ? $"Claude Code {status.Text("version")}" : "";
         });
 
-        // Chat nell'app
+        // Chat
         var list = new ComboBox
         {
             Header = "L'elenco delle chat si apre in", MinWidth = 220, ItemsSource = new List<string> { "Popover", "Barra laterale a destra" },
@@ -77,7 +77,7 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
         notify.Toggled += (_, _) => ShowBlocked();
         var stays = new ToggleSwitch { Header = "Chiudendo la finestra, resta attiva vicino all'orologio", OnContent = "Sì", OffContent = "No", IsOn = p.StaysInTray };
 
-        // Clawd
+        // Chat: Clawd
         var clawd = new ToggleSwitch { Header = "Mostra Clawd sopra il campo dei messaggi", OnContent = "Sì", OffContent = "No", IsOn = p.ShowsClawd };
 
         // Aggiornamenti
@@ -127,20 +127,44 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
             check.IsEnabled = true;
         }));
 
-        var panel = Ui.Column(24,
-            Section("Progetti", Ui.Column(12, roots, add)),
-            Section("Barra laterale", Ui.Column(8, flat, Ui.Text("Senza livelli. Le cartelle che contengono progetti compaiono solo se hanno già delle chat o sono tra i preferiti.", 12, secondary: true, wrap: true))),
-            Section("Limiti", new ActiveHours(window)),
-            Section("Claude", Ui.Column(16, destination, flags, Ui.Column(4, Ui.Text("Eseguibile"), executable, version))),
-            Section("Chat nell'app", Ui.Column(12, list, Ui.Column(4, notify, blocked), stays)),
-            Section("Clawd", Ui.Column(8, clawd, Ui.Text("Recita quello che Claude sta facendo. Con un clic destro su di lui si apre il guardaroba.", 12, secondary: true, wrap: true))),
-            Section("Aggiornamenti", Ui.Column(12, Ui.Text($"Versione {updater.InstalledVersion}"), Ui.Row(8, check, install, later), outcome)));
+        (string Id, string Title, string Glyph, UIElement Content)[] pages =
+        [
+            ("projects", "Progetti", Icons.Folder, Ui.Column(24,
+                Section("Cartelle base", Ui.Column(12, roots, add)),
+                Section("Barra laterale", Ui.Column(8, flat, Ui.Text("Senza livelli. Le cartelle che contengono progetti compaiono solo se hanno già delle chat o sono tra i preferiti.", 12, secondary: true, wrap: true))))),
+            ("claude", "Claude", Icons.Terminal, Card(Ui.Column(16, destination, flags, Ui.Column(4, Ui.Text("Eseguibile"), executable, version)))),
+            ("chat", "Chat", Icons.Chat, Ui.Column(24,
+                Section("Chat nell'app", Ui.Column(12, list, Ui.Column(4, notify, blocked), stays)),
+                Section("Clawd", Ui.Column(8, clawd, Ui.Text("Recita quello che Claude sta facendo. Con un clic destro su di lui si apre il guardaroba.", 12, secondary: true, wrap: true))))),
+            ("limits", "Limiti", Icons.Gauge, Section("Ore attive", new ActiveHours(window))),
+            ("updates", "Aggiornamenti", Icons.Refresh, Card(Ui.Column(12, Ui.Text($"Versione {updater.InstalledVersion}"), Ui.Row(8, check, install, later), outcome))),
+        ];
 
-        await window.Dialogs.Show(new ContentDialog
+        // The same size for every page, less when the window is smaller.
+        var room = window.Content.XamlRoot?.Size ?? new Windows.Foundation.Size(900, 700);
+        var scroll = new ScrollViewer { Padding = new Thickness(24, 0, 16, 0) };
+        var view = new NavigationView
         {
-            Title = "Impostazioni", CloseButtonText = "Fine",
-            Content = new ScrollViewer { Content = panel, Padding = new Thickness(0, 0, 16, 0) },
-        });
+            PaneDisplayMode = NavigationViewPaneDisplayMode.Left, OpenPaneLength = 180, IsPaneToggleButtonVisible = false, IsSettingsVisible = false,
+            IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed, AlwaysShowHeader = false, Content = scroll,
+            Width = Math.Clamp(room.Width - 120, 480, 740), Height = Math.Clamp(room.Height - 220, 240, 460),
+        };
+        // Without the frame it draws around the content: the dialog is already one.
+        view.Resources["NavigationViewContentBackground"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        view.Resources["NavigationViewContentGridBorderThickness"] = new Thickness(0);
+        foreach (var page in pages) view.MenuItems.Add(new NavigationViewItem { Content = page.Title, Icon = Ui.Icon(page.Glyph, 16), Tag = page.Id });
+        view.SelectionChanged += (_, e) =>
+        {
+            if (e.SelectedItemContainer?.Tag is not string id) return;
+            p.SettingsPage = id;
+            scroll.Content = pages.First(page => page.Id == id).Content;
+            scroll.ChangeView(null, 0, null, true);
+        };
+        view.SelectedItem = view.MenuItems[Math.Max(0, Array.FindIndex(pages, page => page.Id == p.SettingsPage))];
+
+        var dialog = new ContentDialog { Title = "Impostazioni", CloseButtonText = "Fine", Content = view };
+        dialog.Resources["ContentDialogMaxWidth"] = 800.0;
+        await window.Dialogs.Show(dialog);
         if (destination.SelectedIndex >= 0) p.Terminal = destination.SelectedIndex == 1 ? "terminal" : "app";
         p.ChatList = list.SelectedIndex == 1 ? "sidebar" : "popover";
         p.Flat = flat.IsOn;

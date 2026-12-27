@@ -94,7 +94,7 @@ sealed partial class ConversationView : MessagePage
                 await store.Ask(shown.Id, "chat.perform", new() { ["action"] = action });
                 await window.Dialogs.Tell("Accedi nel terminale", "Si è aperto Claude Code: scrivi /login e completa l'accesso, poi premi \"Torna alla chat\" e invia di nuovo il messaggio.");
                 break;
-            case "openSettings": await window.ShowSettings(); break;
+            case "openSettings": await window.ShowSettings("claude"); break;
         }
     }
 }

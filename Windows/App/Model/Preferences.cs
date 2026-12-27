@@ -25,6 +25,8 @@ sealed class Preferences
     public bool ShowHiddenFiles { get; set; }
     /// Where the list of chats opens beside a chat: "popover" or "sidebar".
     public string ChatList { get; set; } = "popover";
+    /// The page of the settings opened last.
+    public string SettingsPage { get; set; } = "projects";
     public bool ShowsSidebar { get; set; } = true;
     public bool Notifications { get; set; } = true;
     /// Closing the window leaves the app in the notification area.

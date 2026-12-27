@@ -394,7 +394,7 @@ sealed partial class MainWindow : Window
                 await Dialogs.Tell("La cartella del progetto non è disponibile", $"{path}\n\nPotrebbe essere stata spostata, rinominata o eliminata. Aggiorna l'elenco dei progetti.");
                 break;
             default:
-                if (await Dialogs.TellOrSettings("Controlla le opzioni extra", e.Message)) await ShowSettings();
+                if (await Dialogs.TellOrSettings("Controlla le opzioni extra", e.Message)) await ShowSettings("claude");
                 break;
         }
     }
@@ -424,8 +424,12 @@ sealed partial class MainWindow : Window
 
     public Task NewProject() => Store.Roots.Any() ? new NewProjectDialog(this).Show() : AddRoot();
 
-    public async Task ShowSettings()
+    public Task ShowSettings() => ShowSettings(Store.Preferences.SettingsPage);
+
+    /// `page`: one of those in SettingsDialog.
+    public async Task ShowSettings(string page)
     {
+        Store.Preferences.SettingsPage = page;
         if (await new SettingsDialog(this, updater, notifications).Show()) await InstallUpdate();
         ShowSelection(); // the roots may have changed
     }

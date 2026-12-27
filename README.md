@@ -52,7 +52,7 @@ Una release può contenere solo la versione per Mac: in quel caso l'ultima per W
 Le funzioni sono le stesse, con l'aspetto e le abitudini di ciascun sistema. Su Windows:
 
 - chiudendo la finestra l'app resta attiva vicino all'orologio, così le chat continuano; si cambia nelle Impostazioni
-- le Impostazioni si aprono dalla barra laterale, perché non c'è la barra dei menu
+- le Impostazioni si aprono dalla barra laterale, perché non c'è la barra dei menu; per lo stesso motivo "Nuova cartella" e "Nuovo file" stanno solo nel menu del tasto destro
 - le immagini su internet nelle risposte si caricano dopo una conferma che mostra l'indirizzo completo
 - i file nominati nelle chat e nella vista Git si mostrano in Esplora file, senza aprirli
 - i progetti e le chat dentro WSL non compaiono

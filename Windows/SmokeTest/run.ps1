@@ -45,7 +45,6 @@ function Wait-Content($path, $text) {
   }
   throw "$path non contiene: $text"
 }
-function Select-Tab($name) { (Find $name ListItem).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
 # Un pulsante il cui nome non è noto in anticipo, per esempio una percentuale
 function Find-Text($pattern, $seconds = 20) {
   $until = (Get-Date).AddSeconds($seconds)
@@ -190,7 +189,10 @@ try {
   Screenshot '13-scuro-git'
   [System.Windows.Forms.SendKeys]::SendWait('^,')
   Find 'Fine' Button | Out-Null
-  Screenshot '14-impostazioni'
+  foreach ($page in 'Progetti', 'Claude', 'Chat', 'Limiti', 'Aggiornamenti') {
+    Select-SettingsPage $page
+    Screenshot "14-impostazioni-$($page.ToLower())"
+  }
   Press 'Fine'
   Press 'Dettaglio dei limiti'
   Find 'Chiudi' Button | Out-Null
