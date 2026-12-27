@@ -29,7 +29,12 @@ sealed partial class Composer : Grid
     readonly Button context = new() { Background = Clear(), BorderThickness = new Thickness(0), Padding = new Thickness(6, 4, 6, 4), FontSize = 13 };
     readonly DropDownButton mode = new() { Padding = new Thickness(8, 4, 8, 4), MinHeight = 30 }, model = new() { Padding = new Thickness(8, 4, 8, 4), MinHeight = 30, FontSize = 13 };
     readonly Func<Task> switchSurface;
-    readonly StackPanel attachments = Ui.Row(8), warning;
+    /// A message of the user has just entered the conversation; not those that leave the queue by themselves.
+    public event Action<ChatState>? Sent;
+    readonly StackPanel attachments = Ui.Row(8), queued = Ui.Column(0), warning;
+    readonly TextBlock queueTitle = Ui.Text("", 12, secondary: true);
+    readonly StackPanel queueBox;
+    string shownQueue = "";
     readonly ScrollViewer attachmentRow;
     readonly TextBlock hint = Ui.Text("", 12, secondary: true);
     readonly Canvas above = new() { Height = 0 };
@@ -85,11 +90,14 @@ sealed partial class Composer : Grid
         hint.TextWrapping = TextWrapping.Wrap;
         hint.TextTrimming = TextTrimming.None;
 
-        var tools = Ui.Columns(Ui.Fit, Ui.Fit, Ui.Rest, Ui.Fit, Ui.Fit, Ui.Fit);
-        tools.ColumnSpacing = 6;
-        foreach (var (control, column) in new (FrameworkElement, int)[] { (attach, 0), (context, 1), (hint, 2), (mode, 3), (model, 4), (send, 5), (stop, 5) }) tools.Children.Add(control.At(0, column));
+        queueBox = Ui.Column(4, queueTitle, new ScrollViewer { Content = queued, MaxHeight = 4 * RowHeight, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        queueBox.Visibility = Visibility.Collapsed;
 
-        var box = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(12, 10, 12, 10), Child = Ui.Column(8, warning, attachmentRow, text, tools) };
+        var tools = Ui.Columns(Ui.Fit, Ui.Fit, Ui.Rest, Ui.Fit, Ui.Fit, Ui.Fit, Ui.Fit);
+        tools.ColumnSpacing = 6;
+        foreach (var (control, column) in new (FrameworkElement, int)[] { (attach, 0), (context, 1), (hint, 2), (mode, 3), (model, 4), (stop, 5), (send, 6) }) tools.Children.Add(control.At(0, column));
+
+        var box = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(12, 10, 12, 10), Child = Ui.Column(8, warning, queueBox, attachmentRow, text, tools) };
         Ui.Themed(box, "CardStrokeColorDefaultBrush", b => box.BorderBrush = b);
         Ui.Themed(box, "SolidBackgroundFillColorQuarternaryBrush", b => box.Background = b);
         RowDefinitions.Add(new RowDefinition { Height = Ui.Fit });
@@ -153,13 +161,16 @@ sealed partial class Composer : Grid
     {
         var f = chat?.Fields ?? [];
         var state = f.Text("state");
-        bool isRunning = state is "working" or "waiting", canSend = f.Flag("canSend");
+        bool isRunning = state is "working" or "waiting", canSend = f.Flag("canSend"), canQueue = f.Flag("canQueue");
         stop.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
         stop.IsEnabled = f.Flag("canInterrupt");
         ToolTipService.SetToolTip(stop, state == "working" ? "Interrompi la risposta (Esc)" : "Interrompi la risposta");
-        send.Visibility = isRunning ? Visibility.Collapsed : Visibility.Visible;
-        send.IsEnabled = !isSending && canSend && HasDraft;
-        hint.Text = !HasDraft || canSend || chat == null ? "" : state == "waiting" ? "Rispondi prima alla richiesta di Claude." : "Potrai inviare al termine della risposta.";
+        send.Visibility = isRunning && !HasDraft ? Visibility.Collapsed : Visibility.Visible;
+        send.IsEnabled = !isSending && (canSend || canQueue) && HasDraft;
+        ToolTipService.SetToolTip(send, canQueue ? "Metti in coda (Invio), a capo (Maiusc+Invio)" : "Invia (Invio), a capo (Maiusc+Invio)");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(send, canQueue ? "Metti in coda (Invio)" : "Invia (Invio)");
+        hint.Text = HasDraft && canQueue ? "Partirà al termine della risposta." : "";
+        ShowQueue(f.List("queue").ToList(), canSend);
 
         var current = f["mode"] as JsonObject ?? [];
         warning.Visibility = current.Flag("skipsEveryRequest") ? Visibility.Visible : Visibility.Collapsed;
@@ -181,6 +192,34 @@ sealed partial class Composer : Grid
             context.Visibility = Visibility.Visible;
         }
         else context.Visibility = Visibility.Collapsed;
+    }
+
+    /// The messages that wait for the end of the answer. After an interruption or an error they stay until the user goes on.
+    void ShowQueue(List<JsonObject> messages, bool isPaused)
+    {
+        // Built again only when needed: a row that is replaced would lose the click in progress.
+        var mark = $"{chat?.Id} {isPaused} {string.Join(' ', messages.Select(m => m.Text("id")))}";
+        if (mark == shownQueue) return;
+        shownQueue = mark;
+        queueBox.Visibility = messages.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        queueTitle.Text = isPaused ? "In coda, in pausa" : "In coda";
+        queued.Children.Clear();
+        if (chat is not { } shown) return;
+        foreach (var message in messages)
+        {
+            var id = message.Text("id");
+            void Ask(string method, Action? then = null) => window.Dialogs.Run(async () => { await store.Ask(shown.Id, method, new() { ["message"] = id }); then?.Invoke(); });
+            var row = Ui.Columns(Ui.Fit, Ui.Rest, Ui.Fit, Ui.Fit);
+            row.ColumnSpacing = 6;
+            row.Height = RowHeight;
+            row.Children.Add(Ui.Icon(Icons.History, 12));
+            var title = Ui.Text(message.Text("text").ReplaceLineEndings(" "), 13);
+            ToolTipService.SetToolTip(title, message.Text("text"));
+            row.Children.Add(title.At(0, 1));
+            if (isPaused) row.Children.Add(Ui.IconButton(Icons.Up, "Invia ora", () => Ask("chat.sendQueued", () => Sent?.Invoke(shown)), 12).At(0, 2));
+            row.Children.Add(Ui.IconButton(Icons.Close, "Togli dalla coda", () => Ask("chat.unqueue"), 12).At(0, 3));
+            queued.Children.Add(row);
+        }
     }
 
     void TextChanged()
@@ -218,7 +257,7 @@ sealed partial class Composer : Grid
         if (isFull) panel.Children.Add(Ui.Text("Il contesto è quasi pieno. Puoi compattare la conversazione o iniziarne una nuova.", wrap: true));
         panel.Width = 320;
         var flyout = new Flyout { Content = panel };
-        var compact = Ui.Button("Compatta la conversazione", () => { flyout.Hide(); window.Dialogs.Run(() => store.Ask(shown.Id, "chat.send", new() { ["text"] = "/compact", ["files"] = new JsonArray() })); });
+        var compact = Ui.Button("Compatta la conversazione", () => { flyout.Hide(); window.Dialogs.Run(async () => { await store.Ask(shown.Id, "chat.send", new() { ["text"] = "/compact", ["files"] = new JsonArray() }); Sent?.Invoke(shown); }); });
         compact.IsEnabled = shown.Fields.Flag("canSend");
         panel.Children.Add(Ui.Row(8, compact, Ui.Button("Nuova chat", () => { flyout.Hide(); window.Dialogs.Run(() => window.Launch(shown.Path)); })));
         flyout.ShowAt(context);
@@ -366,7 +405,9 @@ sealed partial class Composer : Grid
             try
             {
                 var message = Lines(text.Text);
+                var isQueued = to.Fields.Flag("canQueue");
                 await store.Ask(to.Id, "chat.send", new() { ["text"] = message, ["files"] = to.Attachments.Array() });
+                if (!isQueued) Sent?.Invoke(to);
                 // Only now, so that a refused message is not lost.
                 to.Draft = "";
                 to.Attachments.Clear();

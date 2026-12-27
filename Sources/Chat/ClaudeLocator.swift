@@ -215,6 +215,7 @@ enum ExtraOptions {
 // MARK: - Permission mode
 
 /// The mode a new `claude -p` starts in, by the documented precedence. Only shown: Claude decides by itself and then reports the real one.
+/// Nil if nothing sets it: the app then asks for the automatic one.
 enum ConfiguredMode {
     #if os(Windows)
     static let managedSettings = URL(fileURLWithPath: "C:\\Program Files\\ClaudeCode\\managed-settings.json")
@@ -225,7 +226,7 @@ enum ConfiguredMode {
     #endif
 
     static func read(project: String, extra: [String],
-                     home: URL = FileManager.default.homeDirectoryForCurrentUser, managed: URL = managedSettings) -> PermissionMode {
+                     home: URL = FileManager.default.homeDirectoryForCurrentUser, managed: URL = managedSettings) -> PermissionMode? {
         if extra.contains("--dangerously-skip-permissions") { return PermissionMode(rawValue: "bypassPermissions") }
         if let mode = option(in: extra) { return PermissionMode(rawValue: mode) }
         let folder = URL(fileURLWithPath: project)
@@ -234,7 +235,7 @@ enum ConfiguredMode {
             .compactMap { defaultMode(folder.appendingPathComponent($0)) }
             .filter { !["auto", "bypassPermissions"].contains($0) }
         let mode = defaultMode(managed) ?? fromProject.first ?? defaultMode(home.appendingPathComponent(".claude/settings.json"))
-        return PermissionMode(rawValue: mode ?? "default")
+        return mode.map(PermissionMode.init(rawValue:))
     }
 
     private static func option(in args: [String]) -> String? {

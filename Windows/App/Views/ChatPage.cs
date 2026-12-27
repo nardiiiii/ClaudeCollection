@@ -53,6 +53,7 @@ sealed partial class ChatPage : Grid
         conversation = new ConversationView(window);
         terminal = new TerminalView(window);
         composer = new Composer(window, () => chat is { } shown ? SwitchSurface(shown) : Task.CompletedTask);
+        composer.Sent += conversation.GoToBottom;
         taskRow = new ScrollViewer { Content = tasks, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
         // Several requests can wait together: all of them are here, and the messages stay visible above.
         requestArea = new ScrollViewer { Content = requests, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };

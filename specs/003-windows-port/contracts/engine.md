@@ -40,7 +40,8 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 | `chat.open` | `path`, `session`, `title`, `acceptOutdated` → stato completo |
 | `chat.snapshot`, `chat.show`, `chat.leave`, `chat.prepare` | stato completo; mostra; torna all'elenco; avvia in anticipo |
 | `chat.close` | `confirmed`, se interrompe un lavoro |
-| `chat.send`, `chat.interrupt` | `text`, `files`; interruzione |
+| `chat.send`, `chat.interrupt` | `text`, `files`, in coda se `canQueue`; interruzione |
+| `chat.unqueue`, `chat.sendQueued` | `message`: toglie dalla coda; invia ora, se `canSend` |
 | `chat.answer` | `request`, `decision` (`allow`, `allowSimilar`, `answer`, `deny`), `answers` |
 | `chat.setMode`, `chat.setModel` | modalità di consenso e modello |
 | `chat.perform` | `action` di un avviso: `retry`, `reopen`, `login` |
@@ -86,7 +87,7 @@ Le linee del grafo (`incoming`, `outgoing`) sono numeri a gruppi di tre: colonna
 | `git.history` | `path`, `from`, `rows`: le righe da `from` in poi sostituiscono quelle precedenti |
 | `chat.terminal`, `chat.terminalStop` | programma, argomenti, cartella e ambiente del terminale incorporato; richiesta di chiuderlo |
 
-Tra i campi di una chat: `isInterrupting`; `mode` e `modes` con `symbol` (nome del simbolo) e `isConfigured` (modalità scelta nelle impostazioni di Claude Code, non selezionabile nell'app); `context.model`; `tasks`, agenti e comandi, con `status` ("al lavoro, 3 azioni").
+Tra i campi di una chat: `isInterrupting`; `canQueue` e `queue`, i messaggi in coda con `id` e `text`; `mode` e `modes` con `symbol` (nome del simbolo) e `isConfigured` (modalità scelta nelle impostazioni di Claude Code, non selezionabile nell'app); `context.model`; `tasks`, agenti e comandi, con `status` ("al lavoro, 3 azioni").
 
 Regole:
 

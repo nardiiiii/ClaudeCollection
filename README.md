@@ -14,6 +14,8 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - Mostra in alto a sinistra i **limiti dell'abbonamento**, con una previsione di quando finiranno, e per ogni chat quanto **contesto** è occupato
 - Scrivendo `/` elenca comandi e skill disponibili; con ↑ e ↓ richiama i messaggi già inviati
 - Permette di scegliere il **modello** di Claude per ogni chat, anche a conversazione iniziata
+- Permette di mettere **messaggi in coda** mentre Claude lavora: partono uno alla volta al termine di ogni risposta
+- Le chat dentro l'app partono con i permessi in modalità **Automatica**: Claude valuta da sé quali azioni sono sicure. Si cambia in ogni chat, o per tutte con `permissions.defaultMode` in `~/.claude/settings.json` (`"default"` per chiedere sempre)
 - **Allega file** ai messaggi con la graffetta, trascinandoli o incollandoli, screenshot compresi, con anteprima per le immagini
 - Tiene al lavoro **più chat insieme**, con indicatori nell'elenco dei progetti, notifiche e un riquadro in basso nella barra laterale con tutte le chat aperte e il loro stato
 - Elenca le **chat precedenti** di ogni progetto e le riprende, anche se iniziate nel terminale
@@ -55,6 +57,7 @@ Le funzioni sono le stesse, con l'aspetto e le abitudini di ciascun sistema. Su 
 - le Impostazioni si aprono dalla barra laterale, perché non c'è la barra dei menu; per lo stesso motivo "Nuova cartella" e "Nuovo file" stanno solo nel menu del tasto destro
 - le immagini su internet nelle risposte si caricano dopo una conferma che mostra l'indirizzo completo
 - i file nominati nelle chat e nella vista Git si mostrano in Esplora file, senza aprirli
+- tornando a una chat da File o Git si ritrova il punto che si stava leggendo; sul Mac la chat riparte dal fondo
 - i progetti e le chat dentro WSL non compaiono
 
 ## Compilare ed eseguire

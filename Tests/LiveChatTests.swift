@@ -20,6 +20,48 @@ import Testing
         #expect(c.state == .working && c.title == "ciao" && c.mode == .auto)
     }
 
+    private let turnEnd = ClaudeEvent.turnEnded(isError: false, message: nil)
+
+    @Test func messagesWrittenDuringAnAnswerLeaveOneAtATimeInOrder() {
+        let (c, t) = world.readyChat()
+        c.send("uno")
+        c.draft = "due"
+        c.sendDraft()
+        t.onEvents([request("a")]) // also while Claude waits for the user
+        c.sendOrQueue("tre")
+        #expect(t.messages == ["uno"] && c.items.count == 1 && c.draft.isEmpty)
+        t.onEvents([turnEnd])
+        #expect(t.messages == ["uno", "due"] && c.queue.map(\.text) == ["tre"] && c.state == .working)
+        t.onEvents([turnEnd])
+        #expect(t.messages == ["uno", "due", "tre"] && c.queue.isEmpty)
+    }
+
+    @Test func queueStopsAfterAnInterruptionOrAnErrorWithoutLosingMessages() {
+        let (c, t) = world.readyChat()
+        c.send("uno")
+        c.sendOrQueue("due")
+        c.sendOrQueue("tre")
+        c.interrupt()
+        t.onEvents([turnEnd])
+        #expect(t.messages == ["uno"] && c.queue.count == 2 && c.canSend)
+        c.sendQueued(c.queue[1].id)
+        t.onEvents([.turnEnded(isError: true, message: "rete assente")])
+        #expect(t.messages == ["uno", "tre"] && c.queue.map(\.text) == ["due"])
+        c.send("quattro")
+        t.exit(1)
+        #expect(c.state == .failed && c.queue.map(\.text) == ["due"])
+    }
+
+    @Test func messageWrittenAfterStoppingGoesBeforeTheQueue() {
+        let (c, t) = world.readyChat()
+        c.send("uno")
+        c.sendOrQueue("due")
+        c.interrupt()
+        c.sendOrQueue("invece")
+        t.onEvents([turnEnd])
+        #expect(t.messages == ["uno", "invece"] && c.queue.map(\.text) == ["due"])
+    }
+
     @Test func streamedTextIsReplacedNotRepeated() throws {
         let (c, t) = world.readyChat()
         c.send("ciao")
@@ -287,6 +329,20 @@ import Testing
         t.exit()
         c.prepare()
         #expect(world.starts.last?.mode == nil)
+    }
+
+    @Test func automaticModeIsTheDefaultUnlessClaudeStartsInAnother() {
+        func start(reporting mode: String) -> LiveChat {
+            let c = LiveChat(id: "c1", projectPath: "/tmp", configuredMode: nil, backend: world.backend)
+            c.prepare()
+            #expect(world.starts.last?.mode == .auto && c.shownMode == .auto)
+            world.transports.last!.becomeReady(mode: mode)
+            return c
+        }
+        #expect(start(reporting: "auto").mode == .auto)
+        let refused = start(reporting: "default")
+        #expect(refused.shownMode == .ask && refused.items.isEmpty)
+        #expect(!world.transports.last!.sent.contains { $0.requestSubtype == "set_permission_mode" })
     }
 
     private static let models = [

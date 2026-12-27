@@ -216,6 +216,14 @@ enum ChatState {
     case suspended
 }
 
+/// A message written while Claude works, sent when the answer ends.
+struct QueuedMessage: Identifiable, Equatable {
+    let id = UUID().uuidString
+    let text: String
+    /// Written after stopping the answer: it goes first, and it is sent even though the answer was stopped.
+    var isUrgent = false
+}
+
 enum ChatSurface { case chat, embeddedTerminal }
 
 @MainActor
@@ -258,7 +266,7 @@ final class LiveChat: ObservableObject, Identifiable {
     @Published private(set) var state: ChatState
     /// Nil until Claude reports it.
     @Published private(set) var mode: PermissionMode?
-    /// What the configuration says, to show until then.
+    /// What the configuration says, or the mode of the app without one, to show until then.
     private let configuredMode: PermissionMode
     var shownMode: PermissionMode { mode ?? configuredMode }
     /// The models on offer: the last known list until Claude sends its own.
@@ -293,13 +301,20 @@ final class LiveChat: ObservableObject, Identifiable {
     private var generation = 0
     private var onStopped: [() -> Void] = []
     private var isStopping = false
+    /// Already in the conversation, but Claude is not ready yet.
     private var queued: [String] = []
+    /// Written while Claude works. They stay here after an interruption or an error, until the user goes on.
+    @Published private(set) var queue: [QueuedMessage] = []
+    /// The message of the conversation that left the queue by itself, last.
+    private(set) var dequeuedItemID: String?
     private var lastPrompt: String?
     @Published private var wasInterrupted = false
     private var turnFailure: TurnFailure?
     private var reader: TranscriptReader?
     /// The mode to use again when the process restarts: only one that differs from the configured one.
     private var chosenMode: PermissionMode?
+    /// `chosenMode` comes from the app, not from the user: Claude may start in another one without a warning.
+    private var isModeByDefault: Bool
     /// The mode Claude is really in, to go back to when it refuses the chosen one.
     private var reportedMode: PermissionMode?
     /// Ids of the model changes Claude has not answered yet, oldest first.
@@ -317,8 +332,11 @@ final class LiveChat: ObservableObject, Identifiable {
 
     static let untitled = "Nuova chat"
 
-    init(id: String, projectPath: String, title: String? = nil, configuredMode: PermissionMode = .ask, backend: ChatBackend, defaults: UserDefaults = .standard) {
-        self.configuredMode = configuredMode
+    /// `configuredMode` is nil if the user configured none: the chat then starts in the automatic one.
+    init(id: String, projectPath: String, title: String? = nil, configuredMode: PermissionMode? = .ask, backend: ChatBackend, defaults: UserDefaults = .standard) {
+        self.configuredMode = configuredMode ?? .auto
+        chosenMode = configuredMode == nil ? .auto : nil
+        isModeByDefault = configuredMode == nil
         self.id = id
         self.projectPath = projectPath
         self.title = title ?? Self.untitled
@@ -358,7 +376,9 @@ final class LiveChat: ObservableObject, Identifiable {
     }
     var isWaiting: Bool { terminal?.isWaiting ?? (state == .waiting) }
     var canSend: Bool { surface == .chat && [.ready, .suspended, .starting, .failed].contains(state) && queued.isEmpty }
-    var canSendDraft: Bool { canSend && hasDraft }
+    /// Claude is busy with an answer: a message can wait for its end.
+    var canQueue: Bool { surface == .chat && (isAnswering || state == .starting && !queued.isEmpty) }
+    var canSendDraft: Bool { (canSend || canQueue) && hasDraft }
     var hasDraft: Bool { !attachments.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /// A process is running and can answer questions.
     var canAnswer: Bool { transport != nil && !isStopping && [.ready, .working, .waiting].contains(state) }
@@ -540,6 +560,7 @@ final class LiveChat: ObservableObject, Identifiable {
     /// Stops everything, for closing the chat or quitting.
     func shutDown(then: @escaping () -> Void = {}) {
         queued = []
+        queue = []
         set(.closed)
         if let terminal {
             onStopped.append(then)
@@ -569,7 +590,33 @@ final class LiveChat: ObservableObject, Identifiable {
         let text = MessageAttachments.compose(text: draft, files: attachments)
         draft = ""
         attachments = []
-        send(text)
+        sendOrQueue(text)
+    }
+
+    /// Sends the message now or, while Claude works, at the end of the answer.
+    func sendOrQueue(_ text: String) {
+        guard canQueue else { return send(text) }
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let message = QueuedMessage(text: text, isUrgent: wasInterrupted)
+        let place = message.isUrgent ? queue.firstIndex { !$0.isUrgent } : nil
+        queue.insert(message, at: place ?? queue.count)
+    }
+
+    func removeQueued(_ id: String) {
+        queue.removeAll { $0.id == id }
+    }
+
+    /// For the messages left waiting by an interruption or an error.
+    func sendQueued(_ id: String) {
+        guard canSend, let i = queue.firstIndex(where: { $0.id == id }) else { return }
+        send(queue.remove(at: i).text)
+    }
+
+    private func sendNextQueued() {
+        guard canSend, !queue.isEmpty else { return }
+        send(queue.removeFirst().text)
+        dequeuedItemID = items.last?.id
     }
 
     func attach(_ files: [URL]) {
@@ -612,6 +659,7 @@ final class LiveChat: ObservableObject, Identifiable {
     func setMode(_ new: PermissionMode) {
         guard surface == .chat, new != mode else { return }
         chosenMode = new
+        isModeByDefault = false
         if let transport, !isStopping, state != .starting {
             transport.send(.setMode(new.rawValue)) // `mode` follows when Claude confirms
         } else {
@@ -728,7 +776,9 @@ final class LiveChat: ObservableObject, Identifiable {
         case .ready(let reported, _):
             guard state == .starting else { return }
             reportedMode = reported.map(PermissionMode.init(rawValue:))
-            if let reportedMode, chosenMode == nil { mode = reportedMode }
+            // Some models and accounts do not have the automatic mode.
+            if isModeByDefault, let reportedMode, reportedMode != chosenMode { chosenMode = nil }
+            if let reportedMode, chosenMode == nil || chosenMode == reportedMode { mode = reportedMode }
             set(.ready)
             if let chosenMode, let reported, chosenMode.rawValue != reported { transport?.send(.setMode(chosenMode.rawValue)) }
             if let chosenModel, chosenModel != startedModel { sendModel(chosenModel) }
@@ -738,7 +788,7 @@ final class LiveChat: ObservableObject, Identifiable {
             let new = PermissionMode(rawValue: raw)
             reportedMode = new
             guard new != mode else { return }
-            if mode != nil { chosenMode = new }
+            if mode != nil || chosenMode != nil { chosenMode = new }
             mode = new
         case .assistant(let blocks, let failure):
             if let failure { turnFailure = failure; discardStreamingItem(); return }
@@ -829,6 +879,8 @@ final class LiveChat: ObservableObject, Identifiable {
         if !interrupted { onEvent(self, isError ? .failed : .finished) }
         refreshContext()
         flushQueue()
+        // Going on by itself after an error or a stop could do what the user no longer wants.
+        if !interrupted && !isError || queue.first?.isUrgent == true { sendNextQueued() }
     }
 
     private func notice(for message: String) -> ChatNotice {

@@ -939,9 +939,40 @@
     return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= SCROLL_SLACK;
   }
 
-  function scrollToBottom() {
-    scroller.scrollTop = scroller.scrollHeight;
+  // Whether the page follows the end of the conversation. Only the user stops it: a hidden page, a resize or
+  // heights that settle later can also leave the view away from the bottom, and must not count.
+  let sticks = true;
+  let userScrollsUntil = 0;
+  let seen = { top: 0, height: 0, view: 0 };
+
+  function lookAtScroll() {
+    const now = { top: scroller.scrollTop, height: scroller.scrollHeight, view: scroller.clientHeight };
+    if (now.view === 0) return; // not on screen
+    if (isAtBottom()) {
+      sticks = true;
+    } else if (now.top < seen.top) {
+      const isSameSize = now.height === seen.height && now.view === seen.view;
+      if (isSameSize || performance.now() < userScrollsUntil) sticks = false;
+    }
+    seen = now;
   }
+
+  function scrollToBottom() {
+    sticks = true;
+    scroller.scrollTop = scroller.scrollHeight;
+    seen = { top: scroller.scrollTop, height: scroller.scrollHeight, view: scroller.clientHeight };
+  }
+
+  function userScrolls(milliseconds) {
+    userScrollsUntil = Math.max(userScrollsUntil, performance.now() + milliseconds);
+  }
+  scroller.addEventListener('wheel', () => userScrolls(500), { passive: true });
+  scroller.addEventListener('touchmove', () => userScrolls(1500), { passive: true });
+  // The scroll bar belongs to the scroller itself, and does not always tell when it is released.
+  scroller.addEventListener('pointerdown', (event) => { if (event.target === scroller) userScrolls(3000); });
+  document.addEventListener('keydown', (event) => {
+    if (['ArrowUp', 'PageUp', 'Home', ' ', 'Tab'].includes(event.key)) userScrolls(500);
+  }, true);
 
   // First item whose bottom is inside the view; binary search over the list.
   function anchorItem() {
@@ -964,7 +995,8 @@
 
   // Follows the bottom only if the user was there; otherwise keeps the visible item in place.
   function withScroll(change) {
-    const wasAtBottom = isAtBottom();
+    lookAtScroll();
+    const wasAtBottom = sticks;
     const anchor = wasAtBottom ? null : anchorItem();
     const anchorTop = anchor ? anchor.getBoundingClientRect().top : 0;
     change();
@@ -995,6 +1027,7 @@
   scroller.addEventListener('scroll', () => {
     // Away from the top, a request that was never answered may be made again.
     if (scroller.scrollTop > OLDER_TRIGGER) olderAsked = false;
+    lookAtScroll();
     updateToBottom();
     maybeLoadOlder();
   }, { passive: true });
@@ -1014,9 +1047,15 @@
   for (const type of ['click', 'auxclick', 'dragstart']) document.addEventListener(type, openLink, true);
 
   // Heights settle after a change, because distant items are not laid out and pictures load later.
-  let sticks = true;
-  scroller.addEventListener('scroll', () => { sticks = isAtBottom(); }, { passive: true });
-  new ResizeObserver(() => { if (sticks) scrollToBottom(); }).observe(document.getElementById('column'));
+  // The view itself changes with the window and the message box, and when the page is shown again.
+  function followBottom() {
+    if (sticks) scrollToBottom();
+    updateToBottom();
+  }
+  const sizes = new ResizeObserver(followBottom);
+  sizes.observe(document.getElementById('column'));
+  sizes.observe(scroller);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) followBottom(); });
 
   // The page would take dragged files for itself: the app shows its own target over it.
   for (const type of ['dragenter', 'dragover', 'drop']) {
@@ -1726,6 +1765,8 @@
       case 'text': applyText(message); break;
       case 'fields': applyFields(message.fields); break;
       case 'theme': applyTheme(message); break;
+      // The message just sent may still be on its way: from here on the page follows.
+      case 'toBottom': scrollToBottom(); updateToBottom(); break;
       case 'tokens': applyTokenReply(message); break;
       case 'drawing': applyDrawing(message); break;
       case 'remotePicture': applyRemotePicture(message); break;

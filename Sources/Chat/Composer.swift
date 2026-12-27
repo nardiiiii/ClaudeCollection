@@ -30,6 +30,7 @@ struct Composer: View {
                     .font(.callout)
                     .foregroundStyle(.orange)
             }
+            if !chat.queue.isEmpty { QueueList(chat: chat) }
             if !chat.attachments.isEmpty {
                 AttachmentRow(files: chat.attachments) { chat.removeAttachment($0) }
             }
@@ -56,8 +57,8 @@ struct Composer: View {
                 if let context = chat.context {
                     ContextIndicator(context: context, canCompact: chat.canSend, onCompact: { chat.send("/compact") }, onNewChat: onNewChat)
                 }
-                if chat.hasDraft, !chat.canSend {
-                    Text(chat.isWaiting ? "Rispondi prima alla richiesta di Claude." : "Potrai inviare al termine della risposta.")
+                if chat.hasDraft, chat.canQueue {
+                    Text("Partirà al termine della risposta.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -72,11 +73,12 @@ struct Composer: View {
                         .keyboardShortcut(chat.state == .working && query == nil ? KeyboardShortcut(.escape, modifiers: []) : nil)
                         .disabled(chat.isInterrupting)
                         .help(chat.state == .working ? "Interrompi la risposta (Esc)" : "Interrompi la risposta")
-                } else {
-                    Button { send() } label: { Label("Invia", systemImage: "arrow.up") }
+                }
+                if !isRunning || chat.hasDraft {
+                    Button { send() } label: { Label(chat.canQueue ? "Metti in coda" : "Invia", systemImage: "arrow.up") }
                         .buttonStyle(SquircleButtonStyle(isProminent: true))
                         .disabled(!chat.canSendDraft)
-                        .help("Invia (↩), a capo (⇧↩)")
+                        .help(chat.canQueue ? "Metti in coda (↩), a capo (⇧↩)" : "Invia (↩), a capo (⇧↩)")
                 }
             }
         }
@@ -287,6 +289,45 @@ struct Composer: View {
     private var modeLabel: String {
         if case .configured = chat.shownMode { return chat.shownMode.label + " (dalla tua configurazione)" }
         return chat.shownMode.label
+    }
+}
+
+/// The messages that wait for the end of the answer.
+private struct QueueList: View {
+    @ObservedObject var chat: LiveChat
+    private static let rowHeight: CGFloat = 24, mostRows = 4
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(chat.canSend ? "In coda, in pausa" : "In coda").font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(chat.queue) { message in row(message) }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: CGFloat(min(chat.queue.count, Self.mostRows)) * Self.rowHeight)
+        }
+    }
+
+    private func row(_ message: QueuedMessage) -> some View {
+        let title = MessageAttachments.title(of: message.text)
+        return HStack(spacing: 6) {
+            Image(systemName: "clock").foregroundStyle(.secondary)
+            Text(title.replacingOccurrences(of: "\n", with: " ")).lineLimit(1).help(title)
+            Spacer(minLength: 8)
+            if chat.canSend {
+                Button { chat.sendQueued(message.id) } label: { Image(systemName: "arrow.up") }
+                    .help("Invia ora")
+                    .accessibilityLabel("Invia ora")
+            }
+            Button { chat.removeQueued(message.id) } label: { Image(systemName: "xmark") }
+                .help("Togli dalla coda")
+                .accessibilityLabel("Togli dalla coda")
+        }
+        .font(.callout)
+        .buttonStyle(.borderless)
+        .frame(height: Self.rowHeight)
     }
 }
 

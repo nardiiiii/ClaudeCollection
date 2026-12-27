@@ -137,6 +137,8 @@ Quando serve un comando disponibile solo nell'interfaccia testuale di Claude Cod
 - **FR-005**: L'app DEVE rendere leggibili titoli, elenchi, tabelle, collegamenti e blocchi di codice, e permettere di copiare il testo.
 - **FR-006**: L'app DEVE mostrare le azioni svolte da Claude e il loro esito, in forma compatta con dettagli apribili.
 - **FR-007**: Gli utenti DEVONO poter interrompere una risposta in corso senza chiudere la chat.
+- **FR-043**: Mentre Claude lavora o attende una risposta, gli utenti DEVONO poter mettere in coda altri messaggi, vederli sopra il campo di testo e toglierli. L'app li invia uno alla volta, in ordine, al termine di ogni risposta. Dopo un'interruzione o un errore la coda resta in pausa: riparte con il messaggio successivo o con "Invia ora". Un messaggio scritto subito dopo l'interruzione parte per primo.
+- **FR-044**: Se la conversazione era in fondo, DEVE restarci quando arriva altro testo, anche mentre la chat non è sullo schermo; solo lo scorrimento dell'utente la ferma.
 - **FR-008**: L'app DEVE rendere sempre riconoscibile lo stato della chat: pronta, al lavoro, in attesa dell'utente o in errore.
 
 **Posizione della chat ed elenco**
@@ -152,10 +154,10 @@ Quando serve un comando disponibile solo nell'interfaccia testuale di Claude Cod
 
 - **FR-009**: Quando un'azione richiede il consenso, l'app DEVE mostrare che cosa verrà eseguito e attendere la scelta dell'utente.
 - **FR-010**: Gli utenti DEVONO poter approvare una volta, rifiutare e, quando Claude Code lo propone, approvare azioni simili per il resto della chat.
-- **FR-011**: L'app NON DEVE approvare azioni di propria iniziativa né allentare le regole di consenso configurate in Claude Code, salvo quanto previsto dalla modalità scelta dall'utente per quella chat.
+- **FR-011**: L'app NON DEVE approvare azioni di propria iniziativa né allentare le regole di consenso configurate in Claude Code, salvo quanto previsto dalla modalità di quella chat: quella scelta dall'utente o quella iniziale (FR-029).
 - **FR-012**: Quando Claude pone una domanda con opzioni, l'utente DEVE poter rispondere dalla chat.
 - **FR-028**: Ogni chat DEVE offrire un selettore, sempre visibile, con quattro modalità di consenso: "Chiedi sempre", "Accetta le modifiche ai file", "Automatica" (Claude Code valuta da sé quali azioni sono sicure) e "Pianificazione". Il cambio vale solo per quella chat.
-- **FR-029**: Una nuova chat DEVE partire dalla modalità configurata dall'utente in Claude Code o nelle opzioni extra e, in assenza di questa, da "Chiedi sempre".
+- **FR-029**: Una nuova chat DEVE partire dalla modalità configurata dall'utente in Claude Code o nelle opzioni extra e, in assenza di questa, da "Automatica" (fino alla versione 1.5 era "Chiedi sempre"). Se Claude Code non la offre per quel modello o account, la chat DEVE mostrare la modalità effettiva, senza avvisi.
 - **FR-030**: Il selettore NON DEVE offrire una modalità priva di ogni richiesta di consenso. Se la configurazione dell'utente ne attiva una diversa dalle quattro previste, la chat DEVE mostrarla con il suo nome, indicando che viene dalla configurazione, finché l'utente non ne sceglie un'altra, con un avviso evidente se elimina ogni richiesta.
 - **FR-041**: Prima di avviare Claude in una cartella che l'utente non ha ancora dichiarato fidata, in Claude Code o nell'app, l'app DEVE chiedere conferma spiegando che i file della cartella possono eseguire codice. Se l'utente rifiuta, la chat non si avvia.
 

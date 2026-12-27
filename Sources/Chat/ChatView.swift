@@ -224,6 +224,8 @@ private struct Conversation: View {
     private struct Extent: Equatable {
         var isAtBottom: Bool
         var height: CGFloat
+        /// Grows with the composer.
+        var inset: CGFloat
     }
 
     var body: some View {
@@ -261,18 +263,20 @@ private struct Conversation: View {
         .defaultScrollAnchor(isAtBottom || chat.isLoadingHistory ? .bottom : .top, for: .sizeChanges)
         .onScrollGeometryChange(for: Extent.self) { g in
             // The visible part includes what is under the composer.
-            Extent(isAtBottom: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY < 40, height: g.contentSize.height)
+            Extent(isAtBottom: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY < 40, height: g.contentSize.height,
+                   inset: g.contentInsets.bottom)
         } action: { old, new in
             // The anchors stop working while the conversation ends just under the composer.
             // The first call, on opening, has equal values.
-            if isAtBottom, new == old || !new.isAtBottom && new.height > old.height {
+            if isAtBottom, new == old || !new.isAtBottom && (new.height > old.height || new.inset > old.inset) {
                 position.scrollTo(edge: .bottom)
             } else {
                 isAtBottom = new.isAtBottom
             }
         }
         .onChange(of: chat.items.last?.id) { _, _ in
-            if let last = chat.items.last, case .user = last.content { jump() }
+            // A message from the queue leaves by itself: who is reading above stays there.
+            if let last = chat.items.last, case .user = last.content, last.id != chat.dequeuedItemID { jump() }
         }
         .overlay {
             if chat.items.isEmpty, chat.pending.isEmpty {

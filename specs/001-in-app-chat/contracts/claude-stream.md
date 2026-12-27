@@ -10,7 +10,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose
        (--session-id <uuid> | --resume <uuid>) [opzioni extra]
 ```
 
-Cartella di lavoro: il progetto. Ambiente: quello della shell di login. `--permission-mode` si passa solo se l'utente ha scelto una modalità per quella chat; in tal caso sostituisce quella eventualmente presente nelle opzioni extra.
+Cartella di lavoro: il progetto. Ambiente: quello della shell di login. `--permission-mode` si passa solo se l'utente ha scelto una modalità per quella chat, o con `auto` se la sua configurazione non ne indica nessuna; in tal caso sostituisce quella eventualmente presente nelle opzioni extra.
 
 ## Dall'app a Claude
 

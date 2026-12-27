@@ -335,12 +335,14 @@ final class Engine {
             chats.close(c)
         case "chat.prepare": c.prepare()
         case "chat.send":
-            guard c.canSend else { throw EngineError(code: "busy", message: "Claude sta ancora rispondendo.") }
+            guard c.canSend || c.canQueue else { throw EngineError(code: "busy", message: "La chat non può ricevere messaggi in questo momento.") }
             let text = try p.string("text")
             if let command = SlashSearch.exactMatch(c.commands ?? [], in: text), command.isTerminalOnly {
                 throw EngineError(code: "terminalOnly", message: "Nel terminale incorporato prosegue questa stessa conversazione: lì potrai scrivere /\(command.name).")
             }
-            c.send(MessageAttachments.compose(text: text, files: (p.values["files"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }))
+            c.sendOrQueue(MessageAttachments.compose(text: text, files: (p.values["files"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }))
+        case "chat.unqueue": c.removeQueued(try p.string("message"))
+        case "chat.sendQueued": c.sendQueued(try p.string("message"))
         case "chat.interrupt": c.interrupt()
         case "chat.answer": try answerRequest(c, p)
         case "chat.setMode": c.setMode(PermissionMode(rawValue: try p.string("mode")))

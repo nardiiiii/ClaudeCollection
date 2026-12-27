@@ -19,6 +19,7 @@ La conversazione appartiene a Claude Code e risiede nel suo file `.jsonl`. L'app
 | `surface` | `chat` o `embeddedTerminal` | una sola attiva |
 | `pending` | richieste in attesa | in ordine di arrivo |
 | `queued` | messaggi scritti prima che Claude sia pronto | inviati in ordine |
+| `queue` | messaggi scritti mentre Claude lavora | solo in memoria; uno alla volta a fine risposta, in pausa dopo un'interruzione o un errore (FR-043) |
 | `hasTranscript` | esiste già una conversazione salvata | decide tra `--resume` e `--session-id` |
 
 ### Stati

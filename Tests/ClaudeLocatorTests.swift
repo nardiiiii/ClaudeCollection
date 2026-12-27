@@ -66,10 +66,10 @@ import Testing
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(#"{"permissions": {"defaultMode": "\#(mode)"}}"#.utf8).write(to: file)
         }
-        func mode(_ extra: [String] = []) -> String {
-            ConfiguredMode.read(project: project.path, extra: extra, home: home, managed: managed).rawValue
+        func mode(_ extra: [String] = []) -> String? {
+            ConfiguredMode.read(project: project.path, extra: extra, home: home, managed: managed)?.rawValue
         }
-        #expect(mode() == "default")
+        #expect(mode() == nil)
         try write("auto", home.appendingPathComponent(".claude/settings.json"))
         #expect(mode() == "auto")
         try write("bypassPermissions", project.appendingPathComponent(".claude/settings.local.json"))

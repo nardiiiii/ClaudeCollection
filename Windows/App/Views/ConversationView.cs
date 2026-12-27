@@ -40,6 +40,12 @@ sealed partial class ConversationView : MessagePage
         Started();
     }
 
+    /// As on the Mac, who sends a message sees it, wherever the view was.
+    public void GoToBottom(ChatState from)
+    {
+        if (from.Id == chat?.Id) Send("toBottom");
+    }
+
     /// The answer comes back as a "chat.snapshot" event, in order with the others.
     protected override void Started()
     {
