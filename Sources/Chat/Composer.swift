@@ -98,7 +98,7 @@ struct Composer: View {
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
         .padding(.top, 44) // where the messages start to blur, before they reach the box
-        .frame(maxWidth: 892)
+        .frame(maxWidth: 1232)
         .onAppear {
             isFocused = true
             watchPaste()

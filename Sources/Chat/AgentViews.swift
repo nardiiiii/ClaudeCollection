@@ -20,7 +20,7 @@ struct AgentStrip: View {
             .scrollClipDisabled(reserved == 0)
             .padding(.trailing, reserved)
             .padding(.horizontal, 16)
-            .frame(maxWidth: 892)
+            .frame(maxWidth: 1232)
         }
     }
 }

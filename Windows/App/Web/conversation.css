@@ -145,7 +145,7 @@ a:hover { text-decoration: underline; }
 }
 
 #column {
-  max-width: 820px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 16px 20px 24px;
 }
@@ -153,7 +153,7 @@ a:hover { text-decoration: underline; }
 /* He stands on the edge of the message box, which is as wide as this. Clicks are taken by clawd.js. */
 #clawd {
   position: fixed;
-  right: max(16px, calc(50% - 430px));
+  right: max(16px, calc(50% - 584px));
   bottom: 0;
   pointer-events: none;
 }

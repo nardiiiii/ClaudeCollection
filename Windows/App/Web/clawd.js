@@ -22,7 +22,7 @@
   // One of his pixels, in those of the page: whole on the screen, or the edges blur.
   const unit = () => Math.max(1, Math.round(1.4 * devicePixelRatio)) / devicePixelRatio;
   // As wide as the message box, less what the button at the centre may need.
-  const roomNow = () => Clawd.roomIn((Math.min(860, innerWidth - 32) - 220) / unit());
+  const roomNow = () => Clawd.roomIn((Math.min(1200, innerWidth - 32) - 220) / unit());
 
   function draw(next) {
     if (!next) return; // nothing has changed

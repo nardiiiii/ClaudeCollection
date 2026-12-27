@@ -39,7 +39,7 @@ struct ChatView: View {
                         .safeAreaInset(edge: .bottom, spacing: 0) {
                             // The agents sit in the space the composer leaves above its box for the blur.
                             VStack(spacing: -36) {
-                                AgentStrip(calls: chat.backgroundTasks, reserved: showsClawd ? ClawdPerch.reserved(for: chat, boxWidth: min(892, inputWidth) - 60, scale: displayScale) : 0)
+                                AgentStrip(calls: chat.backgroundTasks, reserved: showsClawd ? ClawdPerch.reserved(for: chat, boxWidth: min(1232, inputWidth) - 60, scale: displayScale) : 0)
                                     .padding(.top, 36)
                                 Composer(chat: chat) { store.newChat(project) }
                             }
@@ -254,7 +254,7 @@ private struct Conversation: View {
             .padding(.horizontal, 20)
             .padding(.top, 16)
             .padding(.bottom, showsClawd ? 30 : 0) // he is taller than the space the composer leaves for the blur
-            .frame(maxWidth: 860)
+            .frame(maxWidth: 1200)
             .frame(maxWidth: .infinity)
         }
         .scrollPosition($position)

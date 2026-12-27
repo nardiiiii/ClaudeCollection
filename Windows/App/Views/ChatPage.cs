@@ -59,7 +59,7 @@ sealed partial class ChatPage : Grid
         requestArea = new ScrollViewer { Content = requests, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         SizeChanged += (_, e) => requestArea.MaxHeight = Math.Max(180, e.NewSize.Height * 0.6);
         bottom = Ui.Column(8, taskRow, requestArea, composer);
-        bottom.MaxWidth = 892;
+        bottom.MaxWidth = 1200;
         bottom.Margin = new Thickness(16, 4, 16, 14);
         // The "/" list is drawn over the messages.
         Canvas.SetZIndex(bottom, 1);
