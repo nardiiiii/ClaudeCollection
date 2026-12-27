@@ -5,8 +5,8 @@
   --faint: #8a8a8a;
   --line: #d6d6d6;
   --bubble: #eeeeee;
-  --panel: #f3f3f3;
-  --code-bg: #f4f4f4;
+  --panel: #fbfbfb;
+  --code-bg: #fbfbfb;
   --quote: #c4c4c4;
   --danger: #c42b1c;
   --warn: #9d5d00;
@@ -58,8 +58,8 @@
   --ansi-cyan: #61d6df;
 }
 
-/* Inside an action the code would have the same grey as its card. */
-:root:not([data-theme="dark"]) .tool { --code-bg: #fcfcfc; }
+/* The window is light grey and the cards almost white; inside a card the code takes the grey back. */
+:root:not([data-theme="dark"]) .tool { --code-bg: #f3f3f3; }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }

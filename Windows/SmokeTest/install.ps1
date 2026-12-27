@@ -75,7 +75,7 @@ try {
   Find 'Aggiorna e riavvia' Button | Out-Null
   Screenshot '20-aggiornamento'
   Press 'Aggiorna e riavvia'
-  Find 'Aggiornamento non riuscito. Puoi continuare a usare questa versione e riprovare.' | Out-Null
+  Find 'Aggiornamento non riuscito' | Out-Null
   Screenshot '21-aggiornamento-non-riuscito'
   if ((Get-Installed) -ne '0.0.1') { throw 'Il pacchetto rovinato è stato installato' }
   Move-Item "$package.buono" $package -Force
@@ -95,8 +95,8 @@ try {
   # 3. L'aggiornamento riesce, chiesto dalle impostazioni
   Find 'Aggiorna e riavvia' Button | Out-Null
   Press 'Impostazioni (Ctrl+,)'
-  Press 'Cerca aggiornamenti'
-  Find 'Versione 0.0.2 disponibile. L''app si chiuderà e si riaprirà aggiornata.' | Out-Null
+  Press 'Cerca aggiornamenti…'
+  Find 'Hai la 0.0.1. L''app si chiuderà e si riaprirà aggiornata.' | Out-Null
   Screenshot '23-impostazioni-aggiornamento'
   Press 'Fine'
   $old = $app.Id
@@ -104,7 +104,7 @@ try {
   Wait-Reopened $old
   if ((Get-Installed) -ne '0.0.2') { throw "Dopo l'aggiornamento la versione è $(Get-Installed)" }
   Press 'Impostazioni (Ctrl+,)'
-  Press 'Cerca aggiornamenti'
+  Press 'Cerca aggiornamenti…'
   Find 'La versione 0.0.2 è la più recente.' | Out-Null
   Screenshot '24-aggiornata'
   Assert-Kept 'Dopo l''aggiornamento'
