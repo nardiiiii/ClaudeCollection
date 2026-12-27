@@ -8,24 +8,22 @@ extension LimitWindow {
 @MainActor
 enum LimitsText {
     private static let italian = Locale(identifier: "it_IT")
-    private static func format(_ pattern: String) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = italian
-        f.dateFormat = pattern
-        return f
-    }
-    private static let clock = format("HH:mm")
-    private static let weekday = format("EEE")
+    /// In the order of `Calendar`, which starts from Sunday.
+    private static let weekdays = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"]
 
-    static func time(_ date: Date) -> String { clock.string(from: date) }
+    // Not with `DateFormatter`: on Windows it has a time zone of its own, see `LocalTime`.
+    static func time(_ date: Date, calendar: Calendar = .local) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return clockText((parts.hour ?? 0) * 60 + (parts.minute ?? 0))
+    }
     static func clockText(_ minutes: Int) -> String { String(format: "%02d:%02d", minutes / 60, minutes % 60) }
-    static func dayName(_ date: Date) -> String { weekday.string(from: date) }
+    static func dayName(_ date: Date, calendar: Calendar = .local) -> String { weekdays[calendar.component(.weekday, from: date) - 1] }
 
     /// "oggi", "domani" or "ven".
-    static func day(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+    static func day(_ date: Date, now: Date, calendar: Calendar = .local) -> String {
         if calendar.isDate(date, inSameDayAs: now) { return "oggi" }
         if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: next) { return "domani" }
-        return dayName(date)
+        return dayName(date, calendar: calendar)
     }
 
     static func moment(_ date: Date, now: Date) -> String { "\(day(date, now: now)) \(time(date))" }

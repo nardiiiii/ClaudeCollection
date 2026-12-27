@@ -140,6 +140,7 @@ final class Engine {
     }
 
     private func configure(_ p: Params) {
+        if let zone = p.optional("timeZone").flatMap({ TimeZone(identifier: $0) }) { LocalTime.zone = zone }
         if let flags = p.optional("extraFlags") { defaults.set(flags, forKey: "extraFlags") }
         if p.values.keys.contains("displayedChat") { displayedChat = p.optional("displayedChat") }
         if let foreground = p.bool("foreground") {

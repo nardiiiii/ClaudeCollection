@@ -203,6 +203,15 @@ import Testing
         }
     }
 
+    /// Foundation takes Greenwich for the time zone of a Windows that is not in English.
+    @MainActor @Test func timesFollowTheZoneOfTheInterface() async throws {
+        defer { LocalTime.zone = nil }
+        let engine = engine(FakeWorld()) { _ in }
+        _ = try await engine.answer("configure", Params(["timeZone": "Asia/Tokyo"]))
+        let date = Date(timeIntervalSince1970: 1_798_729_200) // Thursday 31 December 2026, 15:00 in Greenwich
+        #expect(LimitsText.moment(date, now: date - 3 * 86400) == "ven 00:00")
+    }
+
     /// Swift counts characters, the interface UTF-16 units: after an emoji the wrong letters would be marked.
     @Test func changedPartsUseThePositionsOfTheInterface() {
         #expect(EngineMessages.utf16([0..<1, 3..<5], in: "👍🏽 e\u{301}àb") == [[0, 4], [7, 2]])

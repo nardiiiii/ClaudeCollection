@@ -56,7 +56,7 @@ struct WeekLines {
     }
 
     /// The ticks of the ruler: days for the week, hours for the five hours. The days are as wide as their active hours, so that they match the tick of the even pace.
-    static func ticks(window: LimitWindow, resetsAt: Date, hours: ActiveHours, now: Date, calendar: Calendar = .current) -> [Tick] {
+    static func ticks(window: LimitWindow, resetsAt: Date, hours: ActiveHours, now: Date, calendar: Calendar = .local) -> [Tick] {
         let end = resetsAt, start = end.addingTimeInterval(-window.length)
         let isWeek = window == .week
         let total = isWeek ? hours.activeTime(from: start, to: end, calendar: calendar) : window.length
@@ -68,7 +68,7 @@ struct WeekLines {
         var from = calendar.dateInterval(of: isWeek ? .day : .hour, for: start)?.start ?? start
         while from < end {
             guard let next = calendar.date(byAdding: isWeek ? .day : .hour, value: 1, to: from) else { break }
-            out.append(Tick(from: fraction(max(from, start)), to: fraction(min(next, end)), label: isWeek ? LimitsText.dayName(from) : LimitsText.time(from), isNow: from <= now && now < next))
+            out.append(Tick(from: fraction(max(from, start)), to: fraction(min(next, end)), label: isWeek ? LimitsText.dayName(from, calendar: calendar) : LimitsText.time(from, calendar: calendar), isNow: from <= now && now < next))
             from = next
         }
         return out
@@ -95,8 +95,8 @@ struct WeekLines {
 
     /// Each day of the week, cut at its ends.
     private static func days(from start: Date, to end: Date) -> [Day] {
-        var out: [Day] = [], day = Calendar.current.startOfDay(for: start)
-        while day < end, let next = Calendar.current.date(byAdding: .day, value: 1, to: day) {
+        var out: [Day] = [], day = Calendar.local.startOfDay(for: start)
+        while day < end, let next = Calendar.local.date(byAdding: .day, value: 1, to: day) {
             out.append(Day(from: max(day, start), to: min(next, end), label: LimitsText.dayName(day)))
             day = next
         }

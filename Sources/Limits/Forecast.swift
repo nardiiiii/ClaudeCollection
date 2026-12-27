@@ -31,7 +31,7 @@ struct ActiveHours: Codable, Equatable, Sendable {
     }
 
     /// The active stretches between two moments, in order.
-    func spans(from: Date, to: Date, calendar: Calendar = .current) -> [(start: Date, end: Date)] {
+    func spans(from: Date, to: Date, calendar: Calendar = .local) -> [(start: Date, end: Date)] {
         guard to > from else { return [] }
         var out: [(start: Date, end: Date)] = []
         var day = calendar.startOfDay(for: from)
@@ -97,7 +97,7 @@ struct Forecast: Equatable, Sendable {
     /// Less than one average active day has passed, so the use so far counts as a whole day's.
     var isFirstDay = false
 
-    static func make(current: LimitReading, readings: [LimitReading], hours: ActiveHours, now: Date, calendar: Calendar = .current) -> Forecast {
+    static func make(current: LimitReading, readings: [LimitReading], hours: ActiveHours, now: Date, calendar: Calendar = .local) -> Forecast {
         let window = current.window
         let used = current.used
         let start = current.resetsAt.addingTimeInterval(-window.length)

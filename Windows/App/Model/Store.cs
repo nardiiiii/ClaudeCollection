@@ -87,10 +87,20 @@ sealed class Store
         await Reload();
     }
 
+    /// The engine cannot find it by itself on a Windows that is not in English. Read again each time, because the user may travel.
+    static string? TimeZone
+    {
+        get
+        {
+            TimeZoneInfo.ClearCachedData();
+            return TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id, out var name) ? name : null;
+        }
+    }
+
     async Task Configure()
     {
         await Engine.Ask("hello");
-        await Engine.Ask("configure", new JsonObject { ["extraFlags"] = Preferences.ExtraFlags, ["foreground"] = true, ["limits"] = true });
+        await Engine.Ask("configure", new JsonObject { ["extraFlags"] = Preferences.ExtraFlags, ["foreground"] = true, ["limits"] = true, ["timeZone"] = TimeZone });
         Limits = await Engine.Ask("limits.state");
         LimitsChanged?.Invoke();
     }
@@ -274,7 +284,7 @@ sealed class Store
     {
         try
         {
-            await Engine.Ask("configure", new JsonObject { ["foreground"] = isInFront });
+            await Engine.Ask("configure", new JsonObject { ["foreground"] = isInFront, ["timeZone"] = TimeZone });
             if (isInFront) await Reload();
         }
         catch (EngineException) { }

@@ -27,7 +27,7 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 | Metodo | Parametri → risultato |
 |--------|-----------------------|
 | `hello` | → `version`, `system`, `home`, `separator` |
-| `configure` | `extraFlags`, `displayedChat` (o `null`), `foreground`, `limits: true` per avviare le letture dei limiti; solo i campi da cambiare |
+| `configure` | `extraFlags`, `displayedChat` (o `null`), `foreground`, `limits: true` per avviare le letture dei limiti, `timeZone` (nome IANA, "Europe/Rome"), perché Foundation non riconosce il fuso di un Windows non in inglese; solo i campi da cambiare |
 | `claude.status` | → `installed`, `path`, `version`, `outdated`, `minimum` |
 | `projects.scan` | `roots` → `count`, `latest`, `missingRoots`; una nuova richiesta annulla la precedente (`cancelled`) |
 | `projects.rows` | `search`, `sort`, `favorites`, `collapsed`, `flat` → righe della barra laterale già in ordine, con livello e attività |
