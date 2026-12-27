@@ -161,6 +161,25 @@ static class Ui
         element.ActualThemeChanged += (_, _) => Apply();
     }
 
+    /// Under everything beside the sidebar. Solid, because a web page cannot let the backdrop of the window through: over a transparent one it is a grey rectangle.
+    public const string Surface = "SolidBackgroundFillColorBaseBrush";
+
+    /// A page that ends where the surface goes on, without a visible edge.
+    public static void OnSurface(WebView2 page) => Themed(page, Surface, brush => { if (brush is SolidColorBrush solid) page.DefaultBackgroundColor = solid.Color; });
+
+    /// No frame and no fill until the pointer is over it.
+    public static T Subtle<T>(T button) where T : Button
+    {
+        foreach (var state in new[] { "", "PointerOver", "Pressed", "Disabled" })
+        {
+            button.Resources["ButtonBackground" + state] = state switch { "PointerOver" => Tint(40), "Pressed" => Tint(24), _ => Tint(0) };
+            button.Resources["ButtonBorderBrush" + state] = Tint(0);
+        }
+        button.Background = Tint(0);
+        button.BorderThickness = new Thickness(0);
+        return button;
+    }
+
     public static T At<T>(this T element, int row = 0, int column = 0) where T : FrameworkElement
     {
         Grid.SetRow(element, row);

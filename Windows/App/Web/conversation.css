@@ -36,7 +36,7 @@
   --line: #3d3d3d;
   --bubble: #2c2c2c;
   --panel: #262626;
-  --code-bg: #1e1e1e;
+  --code-bg: #2a2a2a;
   --quote: #555555;
   --danger: #ff8a80;
   --warn: #f0c060;
@@ -58,8 +58,9 @@
   --ansi-cyan: #61d6df;
 }
 
-/* The window is light grey and the cards almost white; inside a card the code takes the grey back. */
+/* Code stands out from the window as the cards do; inside a card it goes back to the colour of the window, or darker. */
 :root:not([data-theme="dark"]) .tool { --code-bg: #f3f3f3; }
+[data-theme="dark"] .tool { --code-bg: #1e1e1e; }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -69,6 +70,10 @@ html, body {
   margin: 0;
   background: transparent;
 }
+
+/* Ui.Surface, the colour around the page. Left out, Chromium paints its own dark grey over the one set by the app. */
+html[data-theme="light"] { background: #f3f3f3; }
+html[data-theme="dark"] { background: #202020; }
 
 body {
   overflow: hidden;

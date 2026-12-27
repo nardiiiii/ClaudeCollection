@@ -17,17 +17,17 @@ namespace ClaudeCollection.Views;
 /// Where the user writes: attachments, text, and one row with context, consent mode and model.
 sealed partial class Composer : Grid
 {
-    const double RowHeight = 30;
+    const double RowHeight = 30, ToolSize = 32, Inset = 8;
     readonly MainWindow window;
     readonly Store store;
     readonly TextBox text = new()
     {
         AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 180, PlaceholderText = "Messaggio per Claude",
-        BorderThickness = new Thickness(0), Padding = new Thickness(2, 4, 2, 4), MinHeight = 0,
+        BorderThickness = new Thickness(0), Padding = new Thickness(Inset, 6, Inset, 6), MinHeight = 34,
     };
     readonly Button send, stop;
-    readonly Button context = new() { Background = Clear(), BorderThickness = new Thickness(0), Padding = new Thickness(6, 4, 6, 4), FontSize = 13 };
-    readonly DropDownButton mode = new() { Padding = new Thickness(8, 4, 8, 4), MinHeight = 30 }, model = new() { Padding = new Thickness(8, 4, 8, 4), MinHeight = 30, FontSize = 13 };
+    readonly Button context = Ui.Subtle(new Button { Padding = new Thickness(8, 0, 8, 0), Height = ToolSize, FontSize = 13 });
+    readonly DropDownButton mode = Ui.Subtle(new DropDownButton { Padding = new Thickness(8, 0, 8, 0), Height = ToolSize }), model = Ui.Subtle(new DropDownButton { Padding = new Thickness(8, 0, 8, 0), Height = ToolSize, FontSize = 13 });
     readonly Func<Task> switchSurface;
     /// A message of the user has just entered the conversation; not those that leave the queue by themselves.
     public event Action<ChatState>? Sent;
@@ -69,7 +69,7 @@ sealed partial class Composer : Grid
         warning = Ui.Row(6, alarm, alarmText);
         attachmentRow = new ScrollViewer { Content = attachments, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
 
-        var attach = Tool(Ui.IconButton(Icons.Attach, "Allega file"));
+        var attach = Ui.Subtle(Tool(Ui.IconButton(Icons.Attach, "Allega file", size: 16)));
         ToolTipService.SetToolTip(attach, "Allega file (puoi anche trascinarli o incollarli)");
         // Windows has no window that picks files and folders together.
         var kinds = new MenuFlyout();
@@ -94,11 +94,19 @@ sealed partial class Composer : Grid
         queueBox.Visibility = Visibility.Collapsed;
 
         var tools = Ui.Columns(Ui.Fit, Ui.Fit, Ui.Rest, Ui.Fit, Ui.Fit, Ui.Fit, Ui.Fit);
-        tools.ColumnSpacing = 6;
+        tools.ColumnSpacing = 4;
         foreach (var (control, column) in new (FrameworkElement, int)[] { (attach, 0), (context, 1), (hint, 2), (mode, 3), (model, 4), (stop, 5), (send, 6) }) tools.Children.Add(control.At(0, column));
 
-        var box = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(12, 10, 12, 10), Child = Ui.Column(8, warning, queueBox, attachmentRow, text, tools) };
-        Ui.Themed(box, "CardStrokeColorDefaultBrush", b => box.BorderBrush = b);
+        // In line with the text, which has the same room inside.
+        foreach (var part in new FrameworkElement[] { warning, queueBox, attachmentRow }) part.Margin = new Thickness(Inset, 4, Inset, 0);
+        var box = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(8, 6, 8, 8), Child = Ui.Column(4, warning, queueBox, attachmentRow, text, tools) };
+        // The text box has no frame of its own to tell that it has the focus.
+        var isFocused = false;
+        void Outline() => box.BorderBrush = isFocused ? Ui.Tint(120) : (Brush)Application.Current.Resources["ControlStrokeColorDefaultBrush"];
+        Outline();
+        box.ActualThemeChanged += (_, _) => Outline();
+        text.GotFocus += (_, _) => { isFocused = true; Outline(); };
+        text.LostFocus += (_, _) => { isFocused = false; Outline(); };
         Ui.Themed(box, "SolidBackgroundFillColorQuarternaryBrush", b => box.Background = b);
         RowDefinitions.Add(new RowDefinition { Height = Ui.Fit });
         RowDefinitions.Add(new RowDefinition { Height = Ui.Fit });
@@ -131,10 +139,10 @@ sealed partial class Composer : Grid
 
     static Button Tool(Button button)
     {
-        button.Width = button.Height = 30;
+        button.Width = button.Height = ToolSize;
         button.MinWidth = button.MinHeight = 0;
         button.Padding = new Thickness(0);
-        button.CornerRadius = new CornerRadius(7);
+        button.CornerRadius = new CornerRadius(8);
         button.Background = Ui.Tint(32);
         return button;
     }

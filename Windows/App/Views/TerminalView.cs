@@ -67,7 +67,8 @@ sealed partial class TerminalView : Grid
     {
         try
         {
-            web = new WebView2 { DefaultBackgroundColor = Microsoft.UI.Colors.Transparent };
+            web = new WebView2();
+            Ui.OnSurface(web);
             Children.Add(web);
             await web.EnsureCoreWebView2Async(await WebPages.Environment());
             if (isClosing) return;

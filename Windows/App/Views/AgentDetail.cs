@@ -23,6 +23,7 @@ sealed class AgentDetail(MainWindow window, string chat, string item)
         }) { Width = Math.Clamp(room.Width - 120, 320, 680), Height = Math.Clamp(room.Height - 220, 200, 520) };
         var dialog = new ContentDialog { Title = Ui.Column(2, title, Ui.Row(8, working, status)), CloseButtonText = "Chiudi", Content = page };
         dialog.Resources["ContentDialogMaxWidth"] = 760.0;
+        dialog.Resources["ContentDialogTopOverlay"] = Ui.Tint(0); // the page has the colour under it
         var timer = window.DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromSeconds(1);
         timer.Tick += (_, _) => page.Refresh();

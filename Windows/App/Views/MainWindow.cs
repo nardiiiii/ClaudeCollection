@@ -96,7 +96,8 @@ sealed partial class MainWindow : Window
         SetTitleBar(handle);
 
         var right = Ui.Rows(Ui.Fit, Ui.Fit, Ui.Fit, Ui.Rest).At(0, 1);
-        right.Background = Ui.Tint(12);
+        Ui.Themed(right, Ui.Surface, b => right.Background = b);
+        right.CornerRadius = new CornerRadius(8, 0, 0, 0);
         Ui.Themed(headerLine, "DividerStrokeColorDefaultBrush", b => headerLine.Background = b);
         right.Children.Add(notice.At(0));
         right.Children.Add(header.At(1));
@@ -108,7 +109,7 @@ sealed partial class MainWindow : Window
         progress.HorizontalAlignment = HorizontalAlignment.Center;
         progress.VerticalAlignment = VerticalAlignment.Center;
         opening.Children.Add(progress);
-        Ui.Themed(opening, "SolidBackgroundFillColorBaseBrush", b => opening.Background = b);
+        Ui.Themed(opening, Ui.Surface, b => opening.Background = b);
         Grid.SetRowSpan(opening, 4);
         right.Children.Add(opening);
         columns.Children.Add(sidebar);

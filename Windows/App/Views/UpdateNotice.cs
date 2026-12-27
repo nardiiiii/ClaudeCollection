@@ -20,7 +20,7 @@ sealed partial class UpdateNotice : Grid
         Margin = new Thickness(12);
         HorizontalAlignment = HorizontalAlignment.Right;
         VerticalAlignment = VerticalAlignment.Top;
-        Ui.Themed(card, "CardBackgroundFillColorDefaultBrush", brush => card.Background = brush);
+        Ui.Themed(card, "SolidBackgroundFillColorQuarternaryBrush", brush => card.Background = brush);
         Ui.Themed(card, "CardStrokeColorDefaultBrush", brush => card.BorderBrush = brush);
         Ui.Themed(icon, "AccentTextFillColorPrimaryBrush", brush => icon.Foreground = brush);
 

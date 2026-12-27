@@ -22,7 +22,7 @@
   const tipUrl = document.getElementById('tip-url');
 
   const LIGHT_THEME = {
-    background: '#fbfbfb', foreground: '#1a1a1a', cursor: '#005fb8', cursorAccent: '#fbfbfb',
+    background: '#f3f3f3', foreground: '#1a1a1a', cursor: '#005fb8', cursorAccent: '#f3f3f3',
     selectionBackground: 'rgba(0, 95, 184, 0.25)',
     black: '#1a1a1a', red: '#c42b1c', green: '#2e7d32', yellow: '#8a6100',
     blue: '#005fb8', magenta: '#7a3e9d', cyan: '#00717a', white: '#d6d6d6',
@@ -30,7 +30,7 @@
     brightBlue: '#0f6cbd', brightMagenta: '#8e4ec6', brightCyan: '#09685a', brightWhite: '#fbfbfb',
   };
   const DARK_THEME = {
-    background: '#1c1c1c', foreground: '#f2f2f2', cursor: '#60cdff', cursorAccent: '#1c1c1c',
+    background: '#202020', foreground: '#f2f2f2', cursor: '#60cdff', cursorAccent: '#202020',
     selectionBackground: 'rgba(96, 205, 255, 0.3)',
     black: '#1c1c1c', red: '#ff8a80', green: '#6ccb5f', yellow: '#f0c060',
     blue: '#60cdff', magenta: '#c586c0', cyan: '#4ec9b0', white: '#cccccc',

@@ -22,7 +22,7 @@ abstract partial class MessagePage : Grid
 
     protected readonly MainWindow window;
     protected readonly Store store;
-    readonly WebView2 web = new() { DefaultBackgroundColor = Microsoft.UI.Colors.Transparent };
+    readonly WebView2 web = new();
     readonly UISettings system = new();
     /// Pictures named by the messages: the page gets no other file.
     readonly HashSet<string> pictures = new(StringComparer.OrdinalIgnoreCase);
@@ -38,6 +38,7 @@ abstract partial class MessagePage : Grid
         this.window = window;
         store = window.Store;
         diagrams = new DiagramRenderer(window);
+        Ui.OnSurface(web);
         Children.Add(web);
         ActualThemeChanged += (_, _) => SendTheme();
         Loaded += (_, _) => { if (!hasStarted) window.Dialogs.Run(Prepare); };
