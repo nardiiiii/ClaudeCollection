@@ -264,6 +264,8 @@ a:hover { text-decoration: underline; }
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+.remote { display: inline-block; max-width: 100%; vertical-align: top; }
+.remote .drawing-img { max-height: 240px; }
 .drawing-view { display: flex; justify-content: center; min-width: 0; }
 .drawing-view > pre { width: 100%; margin: 0; }
 .drawing-img {
@@ -530,6 +532,8 @@ a:hover { text-decoration: underline; }
 }
 .dl.add { background: var(--add-bg); }
 .dl.del { background: var(--del-bg); }
+.dl.add .chg { background: rgb(46 160 67 / 0.4); border-radius: 2px; }
+.dl.del .chg { background: rgb(248 81 73 / 0.35); border-radius: 2px; }
 
 .diff-sep {
   padding: 0 10px;

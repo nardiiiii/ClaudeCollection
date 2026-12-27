@@ -13,7 +13,7 @@ namespace ClaudeCollection.Views;
 /// The lines of a change. Only those on screen are built, so a very long one opens at once. Ctrl+C copies the selected lines.
 sealed partial class DiffList : Grid
 {
-    sealed class Line(string sign, string old, string now, string text, int start)
+    sealed class Line(string sign, string old, string now, string text, int start, JsonArray? changed = null)
     {
         public string Sign => sign;
         public string Old => old;
@@ -21,6 +21,8 @@ sealed partial class DiffList : Grid
         public string Text => text;
         /// Position in the text sent to be coloured.
         public int Start => start;
+        /// Parts that changed inside the line.
+        public IEnumerable<TextRange> Changed => (changed ?? []).OfType<JsonArray>().Select(p => new TextRange { StartIndex = p[0]!.GetValue<int>(), Length = p[1]!.GetValue<int>() });
         public List<(int Start, int Length, string Kind)> Tokens { get; } = [];
         public override string ToString() => $"{Sign} {Text}";
     }
@@ -79,7 +81,7 @@ sealed partial class DiffList : Grid
             foreach (var line in hunk.OfType<JsonArray>())
             {
                 var text = line[3]!.GetValue<string>();
-                lines.Add(new Line(line[0]!.GetValue<string>(), line[1]?.ToString() ?? "", line[2]?.ToString() ?? "", text, start));
+                lines.Add(new Line(line[0]!.GetValue<string>(), line[1]?.ToString() ?? "", line[2]?.ToString() ?? "", text, start, line.Count > 4 ? line[4] as JsonArray : null));
                 start += text.Length + 1;
             }
         }
@@ -149,6 +151,9 @@ sealed partial class DiffList : Grid
             position = start + length;
         }
         if (position < line.Text.Length) text.Inlines.Add(new Run { Text = line.Text[position..] });
+        var changed = new TextHighlighter { Background = line.Sign == "+" ? Ui.Green(90) : Ui.Red(90) };
+        foreach (var part in line.Changed) changed.Ranges.Add(part);
+        if (changed.Ranges.Count > 0) text.TextHighlighters.Add(changed);
         cell.Children.Add(text.At(0, 3));
     }
 

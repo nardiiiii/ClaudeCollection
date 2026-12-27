@@ -94,7 +94,7 @@ description: "Task list per ClaudeCollection per Windows"
 **Independent Test**: scenario 1 di quickstart.md, confrontando l'elenco con il disco
 
 - [X] T038 [US1] Creare `Windows/ClaudeCollection.sln`, `Windows/App/ClaudeCollection.csproj` e `Windows/Directory.Packages.props` con le versioni fissate nel piano, versione letta da `Info.plist`, icona convertita dalla `AppIcon.icns` esistente. **Fatto senza soluzione né `Directory.Packages.props`, superflui con un solo progetto; versione letta da `Info.plist` in `scripts/build-windows.ps1`**
-- [ ] T039 [US1] Creare `scripts/build-windows.ps1`: motore, interfaccia autonoma e, su richiesta, pacchetto installabile per utente (FR-001); usarlo nel lavoro `windows` di `.github/workflows/release.yml`. **Manca il pacchetto installabile, che arriva con la fase 9; il lavoro sta in `windows.yml`**
+- [X] T039 [US1] Creare `scripts/build-windows.ps1`: motore, interfaccia autonoma e, su richiesta, pacchetto installabile per utente (FR-001); usarlo nel lavoro `windows` di `.github/workflows/release.yml`. **Il pacchetto è in `scripts/pack-windows.ps1`; il lavoro sta in `windows.yml`**
 - [X] T040 [US1] Creare `Windows/App/Engines/EngineClient.cs`: avvio del motore in un job object, richieste con risposta, eventi in ordine sul thread dell'interfaccia, un solo riavvio automatico (`Ambiente.stato` in data-model.md)
 - [ ] T041 [P] [US1] Creare `Windows/App/Model/Place.cs` ed `Environment.cs` secondo `Luogo.ambiente`, `Luogo.percorso`, `Luogo.percorsoWindows`, `Ambiente.id`, `Ambiente.nome`, `Ambiente.inUso` e `Ambiente.claude` di data-model.md. **`Place` è in `Preferences.cs`; il resto serve solo con WSL (fase 5)**
 - [X] T042 [P] [US1] Creare `Windows/App/Model/Preferences.cs` secondo la sezione "Preferenze dell'interfaccia" di data-model.md (`roots`, `favorites`, `collapsed`, `chatEnvironment`, `terminal`, `extraFlags`), con scrittura atomica e file illeggibile messo da parte
@@ -118,7 +118,7 @@ description: "Task list per ClaudeCollection per Windows"
 - [X] T049 [US2] Creare `Windows/App/Model/ChatState.cs`: applica gli eventi di una chat e chiede `chat.snapshot` se manca un `rev`
 - [X] T050 [US2] Creare `Windows/App/Web/conversation.html`, `conversation.js` e `conversation.css`: messaggi, testo progressivo, azioni apribili, avvisi, indicatore di attesa, scorrimento con 500 messaggi; librerie incluse in `Windows/App/Web/lib/` con le licenze
 - [X] T051 [US2] Creare `Windows/App/Views/ConversationView.cs`: WebView2 con le protezioni di R4 (nessuna rete, navigazione bloccata, HTML ripulito, soli messaggi previsti)
-- [ ] T052 [P] [US2] Creare `Windows/App/Web/diff.js`: righe aggiunte e tolte, conteggi, parti cambiate, codice colorato, prime 20 righe e resto su richiesta. **Fatto dentro `conversation.js`; mancano le parti cambiate dentro la riga**
+- [X] T052 [P] [US2] Creare `Windows/App/Web/diff.js`: righe aggiunte e tolte, conteggi, parti cambiate, codice colorato, prime 20 righe e resto su richiesta. **Fatto dentro `conversation.js`**
 - [X] T053 [US2] Creare `Windows/App/Views/Composer.xaml`: testo su più righe, invio, interruzione, modalità di consenso e modello
 - [X] T054 [US2] Creare `Windows/App/Views/RequestPanel.xaml` con controlli nativi: comando o diff completo, approva, approva simili, rifiuta, domande e piani (FR-011, R4)
 - [X] T055 [US2] Creare `Windows/App/Views/LaunchDialogs.cs`: prima scelta della destinazione, fiducia nella cartella, Claude Code assente o vecchio, opzioni non valide
@@ -132,6 +132,8 @@ description: "Task list per ClaudeCollection per Windows"
 ---
 
 ## Phase 5: User Story 3 - Lavorare con Claude Code dentro WSL (Priority: P2)
+
+> **Sospesa** il 27 dicembre 2026 su richiesta dell'utente: per ora non si lavora a WSL. Restano sospese anche le parti su WSL di T008, T010, T011, T041, T070 e T094.
 
 **Goal**: progetti e chat di WSL come quelli di Windows, ognuno nel proprio ambiente
 
@@ -160,7 +162,7 @@ description: "Task list per ClaudeCollection per Windows"
 - [X] T069 [US4] Creare `Windows/App/Terminal/PseudoConsole.cs`, `Windows/App/Views/TerminalView.cs` e `Windows/App/Web/terminal.html`: ConPTY e xterm.js, passaggio dalla chat e ritorno tramite `chat.terminal` e `chat.terminalEnded`, senza scrivere l'ambiente su disco
 - [ ] T070 [P] [US4] Creare `Windows/App/Views/LimitsPanel.cs`: limiti, previsione, grafico settimanale e un riquadro per account secondo la sezione "Limiti" di data-model.md; contesto in `Windows/App/Views/ChatPage.cs`. **Fatti riquadro, dettaglio (`LimitsDetail.cs`), grafico, ore attive e contesto; manca un riquadro per account, che serve solo con WSL (fase 5)**
 - [X] T071 [P] [US4] Agenti e comandi in background: striscia in `Windows/App/Views/ChatPage.cs`, conversazione dal vivo in `AgentDetail.cs`, output e interruzione in `ShellDetail.cs`; dati in `Sources/Engine/BackgroundRequests.swift`
-- [ ] T072 [US4] Creare `Windows/App/Web/rich.js`: formule e Mermaid da `Resources/web/`, SVG, immagini, fonti, elenchi di attività, ragionamento; immagini remote dopo un clic. Fatti: formule, Mermaid (`Windows/App/Views/DiagramRenderer.cs`, in una pagina a parte) e SVG; mancano le immagini remote
+- [X] T072 [US4] Creare `Windows/App/Web/rich.js`: formule e Mermaid da `Resources/web/`, SVG, immagini, fonti, elenchi di attività, ragionamento; immagini remote dopo un clic. Fatti: formule, Mermaid (`Windows/App/Views/DiagramRenderer.cs`, in una pagina a parte), SVG e immagini remote (`Windows/App/Views/RemotePictures.cs`)
 - [X] T073 [US4] Anteprima HTML isolata, senza rete né file (R4): `HtmlPreview` in `Windows/App/Views/MessagePage.cs` e riquadri in `Windows/App/Web/conversation.js`
 - [ ] T074 [US4] Aggiungere a `Windows/App/Views/Composer.xaml` elenco "/", richiamo con ↑ e ↓, allegati da selezione, trascinamento e appunti, screenshot compresi. **Fatto in `Composer.cs`; da provare trascinamento e appunti su un PC**
 - [X] T075 [P] [US4] Creare `Windows/App/Views/OpenChatsPanel.cs`: chat aperte con stato, e indicatori nella barra laterale

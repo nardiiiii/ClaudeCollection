@@ -203,6 +203,12 @@ import Testing
         }
     }
 
+    /// Swift counts characters, the interface UTF-16 units: after an emoji the wrong letters would be marked.
+    @Test func changedPartsUseThePositionsOfTheInterface() {
+        #expect(EngineMessages.utf16([0..<1, 3..<5], in: "👍🏽 e\u{301}àb") == [[0, 4], [7, 2]])
+        #expect(EngineMessages.utf16([2..<9], in: "ab") == [])
+    }
+
     @Test func deletesForGoodOnlyWhenConfirmed() async throws {
         let file = temporaryFolder().appendingPathComponent("a.txt")
         #expect(FileManager.default.createFile(atPath: file.path, contents: nil))

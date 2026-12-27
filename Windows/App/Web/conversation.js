@@ -50,19 +50,21 @@
   // ---- Markdown ----
 
   const md = window.markdownit({ html: false, linkify: true, breaks: false });
-  // Remote images are not loaded: they become a text link.
+  // Remote images are not loaded: they become a link, then a button that asks the app for the picture.
   md.renderer.rules.image = (tokens, index) => {
     const token = tokens[index];
     const src = token.attrGet('src') || '';
     const label = md.utils.escapeHtml(token.content || src);
-    return src ? '<a href="' + md.utils.escapeHtml(src) + '">' + label + '</a>' : label;
+    return src ? '<a' + (/^https?:/i.test(src) ? ' class="remote-picture"' : '') + ' href="' + md.utils.escapeHtml(src) + '">' + label + '</a>' : label;
   };
 
   const purify = window.DOMPurify;
   // Only the language class of code blocks survives: it drives colouring.
   purify.addHook('uponSanitizeAttribute', (node, data) => {
     if (data.attrName !== 'class') return;
-    const keep = node.nodeName === 'CODE' && /^language-[\w+-]+$/.test(data.attrValue);
+    // "html: false" leaves no way to write the second one in an answer.
+    const keep = (node.nodeName === 'CODE' && /^language-[\w+-]+$/.test(data.attrValue))
+      || (node.nodeName === 'A' && data.attrValue === 'remote-picture');
     if (!keep) data.keepAttr = false;
   });
   const PURIFY_CONFIG = {
@@ -73,7 +75,61 @@
   };
 
   function markdownFragment(text) {
-    return Rich.markdownFragment(text, (source) => purify.sanitize(md.render(source), PURIFY_CONFIG));
+    const fragment = Rich.markdownFragment(text, (source) => purify.sanitize(md.render(source), PURIFY_CONFIG));
+    fragment.querySelectorAll('a.remote-picture').forEach((link) => link.replaceWith(remotePicture(link.href, link.textContent)));
+    return fragment;
+  }
+
+  // ---- Remote pictures: only the app can download them, after its own question ----
+
+  // address -> { state: 'waiting' | 'failed' | 'ready', picture }. Kept here because an answer still being written is redrawn often.
+  const remotePictures = new Map();
+
+  function remotePicture(url, label) {
+    const holder = el('span', 'remote');
+    holder.dataset.url = url;
+    holder.dataset.label = label;
+    fillRemote(holder);
+    return holder;
+  }
+
+  function fillRemote(holder) {
+    const url = holder.dataset.url;
+    const found = remotePictures.get(url) || {};
+    const host = new URL(url).host;
+    const label = /^https?:/i.test(holder.dataset.label) ? '' : holder.dataset.label;
+    if (found.state === 'ready') {
+      const picture = el('img', 'drawing-img');
+      picture.alt = label || 'Immagine';
+      picture.src = found.picture;
+      picture.addEventListener('click', () => openZoom(picture));
+      picture.addEventListener('error', () => setRemote(url, {})); // the app no longer keeps it
+      holder.replaceChildren(picture);
+      return;
+    }
+    if (found.state === 'failed') {
+      const link = el('a', '', 'Immagine non disponibile: ' + host);
+      link.href = url;
+      holder.replaceChildren(link);
+      return;
+    }
+    const load = button("Carica l'immagine da " + host, 'chip', () => {
+      setRemote(url, { state: 'waiting' });
+      post({ type: 'remotePicture', url });
+    });
+    load.title = (label ? label + '\n' : '') + url;
+    load.disabled = found.state === 'waiting';
+    holder.replaceChildren(load);
+  }
+
+  function setRemote(url, value) {
+    remotePictures.set(url, value);
+    document.querySelectorAll('.remote').forEach((holder) => { if (holder.dataset.url === url) fillRemote(holder); });
+  }
+
+  function applyRemotePicture(message) {
+    if (message.address) setRemote(message.url, { state: 'ready', picture: message.address });
+    else setRemote(message.url, message.refused ? {} : { state: 'failed' });
   }
 
   // ---- Small helpers ----
@@ -158,9 +214,25 @@
     });
   }
 
-  function applySpans(node, text, tokens) {
+  // marks: parts that changed inside the line of a diff, as [start, length].
+  function applySpans(node, text, tokens, marks) {
     const fragment = document.createDocumentFragment();
     let pos = 0;
+    if (marks) {
+      const edges = [0, text.length];
+      for (const [start, length] of tokens.concat(marks)) edges.push(Math.min(start, text.length), Math.min(start + length, text.length));
+      edges.sort((a, b) => a - b);
+      const at = (list, place) => list.find(([start, length]) => start <= place && place < start + length);
+      for (let k = 0; k + 1 < edges.length; k++) {
+        if (edges[k] === edges[k + 1]) continue;
+        const token = at(tokens, edges[k]);
+        const cls = [token && 'tk-' + token[2], at(marks, edges[k]) && 'chg'].filter(Boolean).join(' ');
+        const part = text.slice(edges[k], edges[k + 1]);
+        fragment.append(cls ? el('span', cls, part) : part);
+      }
+      node.replaceChildren(fragment);
+      return;
+    }
     for (const [start, length, kind] of tokens) {
       const from = Math.max(start, pos);
       const to = Math.min(start + length, text.length);
@@ -190,7 +262,7 @@
         const to = Math.min(sorted[k][0] + sorted[k][1], end);
         if (to > from) local.push([from - start, to - from, sorted[k][2]]);
       }
-      applySpans(target.el, target.text, local);
+      applySpans(target.el, target.text, local, target.marks);
     }
   }
 
@@ -750,9 +822,10 @@
         separator.hidden = !expanded && count >= DIFF_LINES;
         rows.push(separator);
       }
-      for (const [sign, oldNo, newNo, text] of hunk) {
+      for (const [sign, oldNo, newNo, text, marks] of hunk) {
         const line = String(text === undefined || text === null ? '' : text);
         const body = el('span', 'txt', line);
+        if (marks) applySpans(body, line, [], marks);
         const kind = sign === '+' ? 'add' : sign === '-' ? 'del' : 'ctx';
         const row = el('div', 'dl ' + kind);
         row.append(
@@ -763,7 +836,7 @@
         );
         row.hidden = !expanded && count >= DIFF_LINES;
         rows.push(row);
-        targets.push({ el: body, start: offset, text: line });
+        targets.push({ el: body, start: offset, text: line, marks });
         lines.push(line);
         offset += line.length + 1;
         count += 1;
@@ -1035,6 +1108,7 @@
       case 'theme': applyTheme(message); break;
       case 'tokens': applyTokenReply(message); break;
       case 'drawing': applyDrawing(message); break;
+      case 'remotePicture': applyRemotePicture(message); break;
       case 'previewReady': applyPreviewReady(message); break;
       default: break;
     }

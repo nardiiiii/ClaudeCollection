@@ -92,6 +92,10 @@ Regole:
 - Gli eventi della stessa chat si raggruppano, al massimo 30 al secondo. Richieste di consenso e fine turno partono subito.
 - Le immagini viaggiano come percorso di file, mai dentro il messaggio.
 
+## Modifiche ai file
+
+Ogni riga di `hunks` è `[segno, numero vecchio, numero nuovo, testo]`, più un quinto elemento `[[inizio, lunghezza]]` solo se una parte della riga è cambiata. Le posizioni contano unità UTF-16, come C# e JavaScript.
+
 ## Limiti
 
 Tutte le date sono millisecondi dal 1970. Testi e calcoli arrivano pronti: l'interfaccia disegna soltanto.

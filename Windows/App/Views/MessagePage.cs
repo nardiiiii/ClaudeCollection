@@ -13,7 +13,7 @@ namespace ClaudeCollection.Views;
 /// it can only ask for the few things listed in `FromPage` and `Asked`.
 abstract partial class MessagePage : Grid
 {
-    const string Files = "https://files.local/", Previews = "https://preview.local/";
+    const string Files = "https://files.local/", Remote = Files + "remote/", Previews = "https://preview.local/";
     const int LongestPreview = 2_000_000;
     static readonly Dictionary<string, string> imageTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -62,6 +62,11 @@ abstract partial class MessagePage : Grid
         {
             if (!previews.TryGetValue(address[Previews.Length..], out var html)) return null;
             return environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(HtmlPreview.Page(html))).AsRandomAccessStream(), 200, "OK", HtmlPreview.Headers);
+        }
+        if (address.StartsWith(Remote, StringComparison.Ordinal))
+        {
+            return RemotePictures.Find(address[Remote.Length..]) is not { } picture ? null
+                : environment.CreateWebResourceResponse(new MemoryStream(picture.Data).AsRandomAccessStream(), 200, "OK", $"Content-Type: {picture.Type}\nX-Content-Type-Options: nosniff");
         }
         if (!address.StartsWith(Files, StringComparison.Ordinal)) return null;
         var path = Uri.UnescapeDataString(address[Files.Length..]);
@@ -119,6 +124,7 @@ abstract partial class MessagePage : Grid
             case "copy": Ui.Copy(m.Text("text")); break;
             case "tokens": Colour(m); break;
             case "draw": Draw(m); break;
+            case "remotePicture": window.Dialogs.Run(() => LoadRemote(m.Text("url"))); break;
             case "preview":
                 var isAccepted = m.Text("html").Length <= LongestPreview;
                 if (isAccepted) previews[m.Text("key")] = m.Text("html");
@@ -126,6 +132,16 @@ abstract partial class MessagePage : Grid
                 break;
             default: Asked(m); break;
         }
+    }
+
+    /// The question is native, with the whole address: the page alone can never reach the network.
+    async Task LoadRemote(string url)
+    {
+        string? name = null;
+        var isAllowed = Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme is "https" or "http"
+            && await window.Dialogs.Confirm($"Caricare l'immagine da {address!.Host}?", $"{url}\n\nIl sito saprà che l'hai aperta. Se l'indirizzo contiene testo o dati che non riconosci, annulla.", "Carica");
+        if (isAllowed) name = await RemotePictures.Download(address!);
+        Send("remotePicture", ("url", url), ("refused", !isAllowed), ("address", name == null ? null : Remote + name));
     }
 
     async void Draw(JsonObject m)

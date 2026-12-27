@@ -86,10 +86,17 @@ enum EngineMessages {
             "unavailable": d.unavailable.map { $0 == .binary ? "binary" : "tooLarge" } ?? NSNull(),
             "hunks": d.hunks.map { hunk in
                 hunk.lines.map { line in
-                    [line.kind == .added ? "+" : line.kind == .removed ? "-" : " ", line.oldNumber ?? NSNull(), line.newNumber ?? NSNull(), line.text] as [Any]
+                    let parts: [Any] = [line.kind == .added ? "+" : line.kind == .removed ? "-" : " ", line.oldNumber ?? NSNull(), line.newNumber ?? NSNull(), line.text]
+                    return line.changed.isEmpty ? parts : parts + [utf16(line.changed, in: line.text)]
                 }
             },
         ]
+    }
+
+    /// Start and length of each part, counted as the interface does: a character such as an emoji takes more than one place.
+    nonisolated static func utf16(_ parts: [Range<Int>], in text: String) -> [[Int]] {
+        let offsets = text.indices.map { $0.utf16Offset(in: text) } + [text.utf16.count]
+        return parts.filter { $0.upperBound < offsets.count }.map { [offsets[$0.lowerBound], offsets[$0.upperBound] - offsets[$0.lowerBound]] }
     }
 
     static func request(_ r: PendingRequest, project: String) -> JSONObject {

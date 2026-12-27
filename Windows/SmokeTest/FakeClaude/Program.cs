@@ -38,6 +38,8 @@ if (!args.Contains("-p"))
 }
 
 const string Done = """
+    ![Grafico di prova](https://example.com/prova.png)
+
     Fatto: il file è pronto. In linea $e^{i\pi} + 1 = 0$, e a sé:
 
     $$\int_0^1 x^2 \, dx = \frac{1}{3}$$
