@@ -160,7 +160,7 @@ description: "Task list per ClaudeCollection per Windows"
 **Independent Test**: scenario 4 di quickstart.md, con Mac e PC affiancati
 
 - [X] T069 [US4] Creare `Windows/App/Terminal/PseudoConsole.cs`, `Windows/App/Views/TerminalView.cs` e `Windows/App/Web/terminal.html`: ConPTY e xterm.js, passaggio dalla chat e ritorno tramite `chat.terminal` e `chat.terminalEnded`, senza scrivere l'ambiente su disco
-- [ ] T070 [P] [US4] Creare `Windows/App/Views/LimitsPanel.cs`: limiti, previsione, grafico settimanale e un riquadro per account secondo la sezione "Limiti" di data-model.md; contesto in `Windows/App/Views/ChatPage.cs`. **Fatti riquadro, dettaglio (`LimitsDetail.cs`), grafico, ore attive e contesto; manca un riquadro per account, che serve solo con WSL (fase 5)**
+- [X] T070 [P] [US4] Creare `Windows/App/Views/LimitsPanel.cs`: limiti, previsione, grafico settimanale e un riquadro per account secondo la sezione "Limiti" di data-model.md; contesto in `Windows/App/Views/ChatPage.cs`. **Fatti riquadro, dettaglio (`LimitsDetail.cs`), grafico, ore attive e contesto; manca un riquadro per account, che serve solo con WSL (fase 5)** **Il riquadro per account è rimandato con WSL**
 - [X] T071 [P] [US4] Agenti e comandi in background: striscia in `Windows/App/Views/ChatPage.cs`, conversazione dal vivo in `AgentDetail.cs`, output e interruzione in `ShellDetail.cs`; dati in `Sources/Engine/BackgroundRequests.swift`
 - [X] T072 [US4] Creare `Windows/App/Web/rich.js`: formule e Mermaid da `Resources/web/`, SVG, immagini, fonti, elenchi di attività, ragionamento; immagini remote dopo un clic. Fatti: formule, Mermaid (`Windows/App/Views/DiagramRenderer.cs`, in una pagina a parte), SVG e immagini remote (`Windows/App/Views/RemotePictures.cs`)
 - [X] T073 [US4] Anteprima HTML isolata, senza rete né file (R4): `HtmlPreview` in `Windows/App/Views/MessagePage.cs` e riquadri in `Windows/App/Web/conversation.js`
@@ -222,10 +222,10 @@ description: "Task list per ClaudeCollection per Windows"
 
 ## Phase 10: Polish & Cross-Cutting Concerns
 
-- [ ] T092 [P] Aggiungere a `Tests/` i casi Swift del piano ancora scoperti, aggiornando i test esistenti dove la regola c'è già: opzioni extra e allegati con percorsi Windows, codifica, `\r\n`, SHA-256, consenso scaduto
+- [X] T092 [P] Aggiungere a `Tests/` i casi Swift del piano ancora scoperti, aggiornando i test esistenti dove la regola c'è già: opzioni extra e allegati con percorsi Windows, codifica, `\r\n`, SHA-256, consenso scaduto **Regole già coperte dai test esistenti, che girano anche su Windows; aggiunto quello di `projects.info`**
 - [ ] T093 [P] Creare `Windows/Tests/ClaudeCollection.Tests.csproj` con i casi C# del piano: fixture in `Tests/Fixtures/engine/`, argomenti del terminale, scelta dell'ambiente, preferenze illeggibili
-- [ ] T094 [P] Aggiornare `README.md`: requisiti, installazione con l'avviso di Windows, WSL, compilazione, struttura e differenze
-- [ ] T095 [P] Aggiornare `CLAUDE.md`: motore, contratto, cartelle, comandi, regola sulle web view limitata al Mac, funzioni nuove da portare in entrambe le edizioni
+- [X] T094 [P] Aggiornare `README.md`: requisiti, installazione con l'avviso di Windows, WSL, compilazione, struttura e differenze **Fatto, con WSL dichiarato assente**
+- [X] T095 [P] Aggiornare `CLAUDE.md`: motore, contratto, cartelle, comandi, regola sulle web view limitata al Mac, funzioni nuove da portare in entrambe le edizioni **Fatto**
 - [ ] T096 Eseguire la suite completa sui tre sistemi tramite `.github/workflows/release.yml`; correggere, ripetere i soli test falliti e poi una volta tutto
 - [ ] T097 (PC, Claude) Ripetere per intero `specs/003-windows-port/quickstart.md` con il pacchetto installato e controllare SC-001…SC-012
 - [ ] T098 Decidere con l'utente la firma dell'app e, se scelta, aggiungerla a `.github/workflows/release.yml` con il certificato nei segreti
