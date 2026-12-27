@@ -203,12 +203,11 @@ Tolta dall'elenco il 27 dicembre 2026 su richiesta dell'utente, insieme a T011, 
 ## Phase 10: Polish & Cross-Cutting Concerns
 
 - [X] T092 [P] Aggiungere a `Tests/` i casi Swift del piano ancora scoperti, aggiornando i test esistenti dove la regola c'è già: opzioni extra e allegati con percorsi Windows, codifica, `\r\n`, SHA-256, consenso scaduto **Regole già coperte dai test esistenti, che girano anche su Windows; aggiunto quello di `projects.info`**
-- [ ] T093 [P] Creare `Windows/Tests/ClaudeCollection.Tests.csproj` con i casi C# del piano: fixture in `Tests/Fixtures/engine/`, argomenti del terminale, scelta dell'ambiente, preferenze illeggibili
 - [X] T094 [P] Aggiornare `README.md`: requisiti, installazione con l'avviso di Windows, WSL, compilazione, struttura e differenze **Fatto, con WSL dichiarato assente**
 - [X] T095 [P] Aggiornare `CLAUDE.md`: motore, contratto, cartelle, comandi, regola sulle web view limitata al Mac, funzioni nuove da portare in entrambe le edizioni **Fatto**
 - [X] T096 Eseguire la suite completa sui tre sistemi tramite `.github/workflows/release.yml`; correggere, ripetere i soli test falliti e poi una volta tutto
 - [X] T097 (PC, Claude) Ripetere per intero `specs/003-windows-port/quickstart.md` con il pacchetto installato e controllare SC-001…SC-012 **Riuscita secondo l'utente, 27 dicembre 2026**
-- [ ] T098 Decidere con l'utente la firma dell'app e, se scelta, aggiungerla a `.github/workflows/release.yml` con il certificato nei segreti
+- [X] T098 Decidere con l'utente la firma dell'app e, se scelta, aggiungerla a `.github/workflows/release.yml` con il certificato nei segreti **Deciso il 27 dicembre 2026: per ora l'app resta senza firma**
 - [X] T099 Con il consenso dell'utente, alzare la versione in `Info.plist`, impostare `WINDOWS_RELEASE` a `true` e pubblicare la prima versione per Windows
 
 ---
@@ -244,7 +243,7 @@ Due agenti non lavorano mai sullo stesso file.
 - **US2**: T052 e T057 mentre procede T050–T051.
 - **US4**: T070, T071, T075 e T076, integrando `ChatPage.xaml` nella sessione principale.
 - **US6**: T082–T085 insieme.
-- **Fase 10**: T092–T095 insieme.
+- **Fase 10**: T092, T094 e T095 insieme.
 
 Protocollo, processi, consensi e protezioni della pagina (T021, T024, T029–T031, T051, T054) restano alla sessione principale.
 
