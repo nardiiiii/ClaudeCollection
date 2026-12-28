@@ -119,6 +119,10 @@ private struct AttentionDot: View {
     }
 }
 
+private extension LiveChat {
+    var projectName: String { URL(fileURLWithPath: projectPath).lastPathComponent }
+}
+
 private struct OpenChatIcon: View {
     @ObservedObject var chat: LiveChat
     let isCurrent: Bool
@@ -132,8 +136,8 @@ private struct OpenChatIcon: View {
                 .modifier(Highlight(isOn: isCurrent))
         }
         .buttonStyle(.plain)
-        .help(chat.title)
-        .accessibilityLabel(chat.title)
+        .help("\(chat.projectName)\n\(chat.title)")
+        .accessibilityLabel("\(chat.title) - \(chat.projectName)")
     }
 }
 
@@ -142,14 +146,12 @@ private struct OpenChatRow: View {
     let isCurrent: Bool
     let onOpen: () -> Void
 
-    private var project: String { URL(fileURLWithPath: chat.projectPath).lastPathComponent }
-
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: 4) {
                 ChatAvatar(id: chat.id).frame(width: OpenChatsPanel.slot)
                 // Cut in the middle, so that a long title does not hide the project.
-                Text("\(Text(chat.title))\(Text(" - \(project)").foregroundStyle(.secondary))")
+                Text("\(Text(chat.title))\(Text(" - \(chat.projectName)").foregroundStyle(.secondary))")
                     .font(.callout)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -161,7 +163,7 @@ private struct OpenChatRow: View {
             .modifier(Highlight(isOn: isCurrent))
         }
         .buttonStyle(.plain)
-        .help("\(chat.title) - \(project)")
+        .help("\(chat.title) - \(chat.projectName)")
     }
 }
 
