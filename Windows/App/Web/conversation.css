@@ -158,12 +158,15 @@ a:hover { text-decoration: underline; }
 /* He stands on the edge of the message box, which is as wide as this. Clicks are taken by clawd.js. */
 #clawd {
   position: fixed;
-  right: max(16px, calc(50% - 584px));
+  right: max(32px, calc(50% - 584px)); /* 16 from the end of the box, at any width */
   bottom: 0;
   pointer-events: none;
 }
 .has-clawd #column { padding-bottom: 84px; }
 .has-clawd .to-bottom { right: 50%; transform: translateX(50%); }
+/* The agents and the commands in the background are native, over the end of the page. */
+.has-tasks:not(.has-clawd) #column { padding-bottom: 62px; }
+.has-tasks .to-bottom { bottom: 50px; }
 
 #older { display: flex; justify-content: center; padding: 2px 0 12px; }
 

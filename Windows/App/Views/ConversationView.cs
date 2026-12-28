@@ -11,6 +11,11 @@ sealed partial class ConversationView : MessagePage
     ChatState? chat;
     readonly Dictionary<string, TaskCompletionSource<JsonObject?>> wardrobes = [];
 
+    /// How much Clawd and his minis take of the right end of the row above the message box; 0 without him.
+    public event Action<double>? ClawdResized;
+    /// A picture or a preview fills the page, and nothing may stay over it.
+    public event Action<bool>? Covered;
+
     public ConversationView(MainWindow window) : base(window)
     {
         store.ChatEvent += Forward;
@@ -76,6 +81,8 @@ sealed partial class ConversationView : MessagePage
         if (chat is not { } shown) return;
         switch (m.Text("type"))
         {
+            case "clawdSpace": ClawdResized?.Invoke(Math.Max(0, m.Number("width"))); break;
+            case "covered": Covered?.Invoke(m.Flag("isCovered")); break;
             case "clawdMenu":
                 var menu = new MenuFlyout();
                 menu.Items.Add(Ui.Item("Guardaroba…", () => window.Dialogs.Run(() => new ClawdWardrobe(window, AskWardrobe).Show())));

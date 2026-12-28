@@ -1091,6 +1091,7 @@
   }
 
   function applyChrome() {
+    document.body.classList.toggle('has-tasks', (fields.tasks || []).length > 0);
     olderBox.hidden = !fields.hasOlder;
     activityBox.hidden = !fields.activity;
     if (fields.activity) {
@@ -1781,6 +1782,12 @@
   } else {
     window.__receive = handle;
   }
+
+  // What is native over the page would stay over these too.
+  const tellCovered = () => post({ type: 'covered', isCovered: zoom.open || previewDialog.open });
+  const dialogs = new MutationObserver(tellCovered);
+  for (const dialog of [zoom, previewDialog]) dialogs.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  tellCovered();
 
   post({ type: 'ready' });
 })();

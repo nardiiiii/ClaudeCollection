@@ -16,6 +16,7 @@ sealed partial class ChatPage : Grid
     readonly ContentControl mark = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel tasks = Ui.Row(6), requests = Ui.Column(10);
     readonly ScrollViewer taskRow, requestArea;
+    readonly Grid taskArea = new() { MaxWidth = 1200, Margin = new Thickness(16, 0, 16, 8), VerticalAlignment = VerticalAlignment.Bottom };
     readonly Dictionary<string, RequestPanel> shownRequests = [];
     readonly ConversationView conversation;
     readonly Composer composer;
@@ -54,13 +55,19 @@ sealed partial class ChatPage : Grid
         terminal = new TerminalView(window);
         composer = new Composer(window, () => chat is { } shown ? SwitchSurface(shown) : Task.CompletedTask);
         composer.Sent += conversation.GoToBottom;
-        taskRow = new ScrollViewer { Content = tasks, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        taskRow = new ScrollViewer { Content = tasks, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalAlignment = HorizontalAlignment.Left };
+        // Over the messages and beside Clawd, who is drawn by their page: he must stand on what is below, not on this row.
+        taskArea.Children.Add(taskRow);
+        Canvas.SetZIndex(taskArea, 1);
+        main.Children.Add(taskArea.At(1));
+        conversation.ClawdResized += width => taskRow.Margin = new Thickness(0, 0, width, 0);
+        conversation.Covered += isCovered => taskRow.Visibility = isCovered ? Visibility.Collapsed : Visibility.Visible;
         // Several requests can wait together: all of them are here, and the messages stay visible above.
         requestArea = new ScrollViewer { Content = requests, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         SizeChanged += (_, e) => requestArea.MaxHeight = Math.Max(180, e.NewSize.Height * 0.6);
-        bottom = Ui.Column(8, taskRow, requestArea, composer);
+        bottom = Ui.Column(8, requestArea, composer);
         bottom.MaxWidth = 1200;
-        bottom.Margin = new Thickness(16, 4, 16, 14);
+        bottom.Margin = new Thickness(16, 0, 16, 14);
         // The "/" list is drawn over the messages.
         Canvas.SetZIndex(bottom, 1);
         main.Children.Add(bottom.At(2));
@@ -241,6 +248,7 @@ sealed partial class ChatPage : Grid
 
         ShowRequests(shown.Id, f.List("pending").ToList());
         UpdateTasks(shown, f);
+        taskArea.Visibility = tasks.Children.Count == 0 ? Visibility.Collapsed : bottom.Visibility;
         composer.Update();
     }
 
@@ -283,9 +291,11 @@ sealed partial class ChatPage : Grid
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
             ToolTipService.SetToolTip(button, $"{name}: {task.Text("status")}");
             button.Click += (_, _) => window.Dialogs.Run(() => window.ShowBackground(shown.Id, id, isAgent));
-            tasks.Children.Add(button);
+            // The fill of a button lets the messages under it through.
+            var chip = new Border { Child = button, CornerRadius = button.CornerRadius };
+            Ui.Themed(chip, "SolidBackgroundFillColorQuarternaryBrush", b => chip.Background = b);
+            tasks.Children.Add(chip);
         }
-        taskRow.Visibility = tasks.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     static FrameworkElement Outcome(string outcome)

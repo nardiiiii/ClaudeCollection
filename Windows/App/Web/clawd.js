@@ -16,6 +16,7 @@
   let doing = null;
   let stage = null;
   let room = 0;
+  let space = -1; // what the row of the agents was last told to leave him
   let pieces = []; // x, y, width, height and colour of each rectangle, all in a row
   const visited = new Set(); // the chats he has already turned up in
 
@@ -40,7 +41,19 @@
     }
   }
 
+  // The row of the agents is native and shares the space above the message box: it stops before him and his minis.
+  function reserve() {
+    const helpers = stage ? Math.min((doing.helpers || []).length, room) : 0;
+    const width = stage ? Math.ceil((size.width + helpers * size.helper) * unit()) + 28 : 0; // 16 from the edge, 12 of air
+    if (width !== space) post({ type: 'clawdSpace', width: space = width });
+  }
+
   function update() {
+    place();
+    reserve();
+  }
+
+  function place() {
     const wanted = isShown && doing !== null;
     document.body.classList.toggle('has-clawd', wanted);
     canvas.hidden = !wanted;
@@ -55,6 +68,7 @@
     if (!stage) return;
     room = roomNow();
     draw(stage.resize(room, reduceMotion.matches));
+    reserve();
   }
 
   // The page is hidden with the window: the browser itself slows these ticks down then.
