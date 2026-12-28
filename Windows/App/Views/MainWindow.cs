@@ -149,6 +149,7 @@ sealed partial class MainWindow : Window
         root.Loaded += (_, _) => { Dialogs.Run(Store.Start); updater.Start(); };
         ShowSidebar();
         ShowSelection();
+        ShowTools(); // or the empty files and Git pages would cover each other until the projects are found
     }
 
     void ToggleSidebar()

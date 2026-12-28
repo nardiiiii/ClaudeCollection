@@ -214,6 +214,9 @@ sealed partial class GitPage : Grid
         body.Children.Add(bar);
         body.Children.Add(main.At(1));
 
+        // Until the first state arrives the panels are empty: only the ring is shown.
+        body.Visibility = Visibility.Collapsed;
+        state.Children.Add(new ProgressRing { IsActive = true, Width = 28, Height = 28 });
         Children.Add(state);
         Children.Add(body);
 
