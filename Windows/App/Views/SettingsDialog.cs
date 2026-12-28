@@ -43,6 +43,9 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
         // Progetti: barra laterale
         var flat = new ToggleSwitch { Header = "Mostra i progetti in un elenco unico", OnContent = "Sì", OffContent = "No", IsOn = p.Flat };
 
+        // Progetti: file
+        var hidden = new ToggleSwitch { Header = "Mostra i file nascosti", OnContent = "Sì", OffContent = "No", IsOn = p.ShowHiddenFiles };
+
         // Claude
         var destination = new ComboBox
         {
@@ -131,7 +134,8 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
         [
             ("projects", "Progetti", Icons.Folder, Ui.Column(24,
                 Section("Cartelle base", Ui.Column(12, roots, add)),
-                Section("Barra laterale", Ui.Column(8, flat, Ui.Text("Senza livelli. Le cartelle che contengono progetti compaiono solo se hanno già delle chat o sono tra i preferiti.", 12, secondary: true, wrap: true))))),
+                Section("Barra laterale", Ui.Column(8, flat, Ui.Text("Senza livelli. Le cartelle che contengono progetti compaiono solo se hanno già delle chat o sono tra i preferiti.", 12, secondary: true, wrap: true))),
+                Section("File", hidden))),
             ("claude", "Claude", Icons.Terminal, Card(Ui.Column(16, destination, flags, Ui.Column(4, Ui.Text("Eseguibile"), executable, version)))),
             ("chat", "Chat", Icons.Chat, Ui.Column(24,
                 Section("Chat nell'app", Ui.Column(12, list, Ui.Column(4, notify, blocked), stays)),
@@ -168,6 +172,7 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
         if (destination.SelectedIndex >= 0) p.Terminal = destination.SelectedIndex == 1 ? "terminal" : "app";
         p.ChatList = list.SelectedIndex == 1 ? "sidebar" : "popover";
         p.Flat = flat.IsOn;
+        p.ShowHiddenFiles = hidden.IsOn;
         p.Notifications = notify.IsOn;
         p.StaysInTray = stays.IsOn;
         p.ShowsClawd = clawd.IsOn;

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using ClaudeCollection.Engines;
 using ClaudeCollection.Model;
+using ClaudeCollection.Terminal;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -19,7 +20,7 @@ sealed partial class ProjectHeader : Grid
     readonly FontIcon tileIcon = new() { Glyph = Icons.FolderFilled, FontSize = 21 };
     readonly TextBlock name = Ui.Text("", 28, bold: true);
     readonly TextBlock meta = Ui.Text("", 14, secondary: true);
-    readonly Button openFolder, openCode, copy, favorite, info, pick;
+    readonly Button openFolder, openTerminal, openCode, copy, favorite, info, pick;
     readonly TextBlock pathText = new() { FontFamily = new FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
     readonly Button newChat, continueLast;
     readonly DispatcherQueueTimer copied;
@@ -40,6 +41,7 @@ sealed partial class ProjectHeader : Grid
         tileIcon.VerticalAlignment = VerticalAlignment.Center;
 
         openFolder = Ui.IconButton(Icons.Folder, "Mostra in Esplora file", () => { if (path is { } p) Ui.Reveal(p); }, 13);
+        openTerminal = Ui.IconButton(Icons.Terminal, "Apri nel terminale", () => { if (path is { } p) ExternalTerminal.OpenFolder(p); }, 13);
         openCode = Ui.IconButton(Icons.Code, "Apri in VS Code", () => { if (path is { } p) Shell.CodeEditor.Open(p); }, 13);
         copy = Ui.IconButton(Icons.Copy, "Copia percorso", CopyPath, 13);
         favorite = Ui.IconButton(Icons.Star, "Aggiungi ai preferiti", ToggleFavorite, 14);
@@ -58,8 +60,8 @@ sealed partial class ProjectHeader : Grid
         };
         pick = Ui.IconButton(Icons.List, "Scegli dal selettore di Claude", () => { if (path is { } p) window.Dialogs.Run(() => window.LaunchInTerminal(p, pick: true)); }, 16);
 
-        var folderButtons = Ui.Row(2, openFolder, copy);
-        if (Shell.CodeEditor.IsInstalled) folderButtons.Children.Insert(1, openCode);
+        var folderButtons = Ui.Row(2, openFolder, openTerminal, copy);
+        if (Shell.CodeEditor.IsInstalled) folderButtons.Children.Insert(2, openCode);
         var top = Ui.Columns(Ui.Fit, Ui.Rest, Ui.Fit);
         top.ColumnSpacing = 14;
         top.Children.Add(tile.At(0));

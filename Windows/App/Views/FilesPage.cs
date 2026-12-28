@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json.Nodes;
 using ClaudeCollection.Engines;
 using ClaudeCollection.Model;
-using ClaudeCollection.Terminal;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -44,7 +43,6 @@ sealed partial class FilesPage : Grid
     readonly MainWindow window;
     readonly Store store;
     readonly AutoSuggestBox searchBox = new() { PlaceholderText = "Cerca file nel progetto", QueryIcon = new SymbolIcon(Symbol.Find) };
-    readonly Button hidden;
     readonly Grid header = Ui.Columns(Ui.Rest, new GridLength(160), new GridLength(100));
     readonly ListView list;
     readonly StackPanel empty = new() { Spacing = 12, Margin = new Thickness(20), VerticalAlignment = VerticalAlignment.Center };
@@ -91,20 +89,10 @@ sealed partial class FilesPage : Grid
         };
 
         searchBox.TextChanged += (_, _) => Searched(searchBox.Text);
-        hidden = Ui.IconButton(Icons.Show, "Mostra file nascosti", () => Run(ToggleHidden));
-        SetHiddenLabel();
-        var tools = Ui.Row(2,
-            hidden,
-            Tool(Icons.Folder, "Apri in Esplora file", "Apri la cartella in Esplora file", () => Ui.Reveal(root ?? "")),
-            Tool(Icons.Terminal, "Apri nel terminale", "Apri la cartella nel terminale", () => { if (root is { } path) ExternalTerminal.OpenFolder(path); }));
-        var bar = Ui.Columns(Ui.Rest, Ui.Fit);
-        bar.ColumnSpacing = 8;
-        bar.Margin = new Thickness(12, 4, 12, 4);
         searchBox.MaxWidth = 300;
         searchBox.HorizontalAlignment = HorizontalAlignment.Left;
-        bar.Children.Add(searchBox.At(0, 0));
-        bar.Children.Add(tools.At(0, 1));
-        Children.Add(bar.At(0));
+        searchBox.Margin = new Thickness(12, 4, 12, 4);
+        Children.Add(searchBox.At(0));
 
         header.Margin = new Thickness(12, 0, 12, 0);
         BuildHeader();
@@ -163,14 +151,6 @@ sealed partial class FilesPage : Grid
     }
 
     void Run(Func<Task> work) => window.Dialogs.Run(work);
-
-    /// A toolbar button: the name is the label of the Mac, the tip its longer help.
-    static Button Tool(string glyph, string name, string tip, Action click)
-    {
-        var button = Ui.IconButton(glyph, name, click);
-        ToolTipService.SetToolTip(button, tip);
-        return button;
-    }
 
     // Tree and search
 
@@ -274,24 +254,6 @@ sealed partial class FilesPage : Grid
         }
         expanded.Add(folder.Path);
         Redraw();
-    }
-
-    async Task ToggleHidden()
-    {
-        var preferences = store.Preferences;
-        preferences.ShowHiddenFiles = !preferences.ShowHiddenFiles;
-        preferences.Save();
-        SetHiddenLabel();
-        await Reload();
-    }
-
-    void SetHiddenLabel()
-    {
-        var shown = store.Preferences.ShowHiddenFiles;
-        var name = shown ? "Nascondi file nascosti" : "Mostra file nascosti";
-        ((FontIcon)hidden.Content).Glyph = shown ? Icons.Hide : Icons.Show;
-        ToolTipService.SetToolTip(hidden, name);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(hidden, name);
     }
 
     void SortBy(SortKey key)

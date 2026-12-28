@@ -49,8 +49,10 @@ extension FileOps {
 // MARK: - Browser view
 
 struct FileBrowser: View {
+    static let showHiddenKey = "showHiddenFiles"
     let rootPath: String
-    @AppStorage("showHiddenFiles") private var showHidden = false
+    /// Chosen in the settings.
+    @AppStorage(FileBrowser.showHiddenKey) private var showHidden = false
     @State private var nodes: [FileNode] = []
     @State private var selection = Set<FileNode.ID>()
     @State private var search = ""
@@ -114,29 +116,9 @@ struct FileBrowser: View {
             .frame(maxWidth: 300)
 
             Spacer()
-
-            HStack(spacing: 4) {
-                Toggle(isOn: $showHidden) { barIcon("File nascosti", showHidden ? "eye" : "eye.slash") }
-                    .toggleStyle(.button)
-                    .help(showHidden ? "Nascondi file nascosti" : "Mostra file nascosti")
-                Button { Store.reveal(rootPath) } label: { barIcon("Apri nel Finder", "finder") }
-                    .help("Apri la cartella nel Finder")
-                Button { Store.openInTerminal(rootPath) } label: { barIcon("Apri nel terminale", "apple.terminal") }
-                    .help("Apri la cartella nel terminale")
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .font(.system(size: 14))
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
-    }
-
-    /// Same box for every icon.
-    private func barIcon(_ title: String, _ symbol: String) -> some View {
-        Label(title, systemImage: symbol)
-            .frame(width: 24, height: 24)
-            .contentShape(Rectangle())
     }
 
     // MARK: Table

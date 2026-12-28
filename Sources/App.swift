@@ -691,7 +691,8 @@ struct ProjectDetail: View {
             // Two groups: what acts on the folder, and what concerns the project in the app.
             HStack(spacing: 12) {
                 HStack(spacing: 2) {
-                    headerButton("Mostra nel Finder", shortcut: "⇧⌘R", icon: "folder") { Store.reveal(project.path) }
+                    headerButton("Mostra nel Finder", shortcut: "⇧⌘R", icon: "finder", size: 15) { Store.reveal(project.path) }
+                    headerButton("Apri nel terminale", icon: "apple.terminal", size: 14) { Store.openInTerminal(project.path) }
                     if Store.vscodeURL != nil {
                         headerButton("Apri in VS Code", icon: "chevron.left.forwardslash.chevron.right", size: 11) {
                             Store.openInVSCode(project.path)

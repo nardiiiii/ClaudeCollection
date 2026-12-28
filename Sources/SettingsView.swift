@@ -38,6 +38,7 @@ struct SettingsView: View {
     @AppStorage(ChatListStyle.key) private var listStyle: ChatListStyle = .popover
     @AppStorage(Notifier.enabledKey) private var notifies = true
     @AppStorage(ClawdSettings.isShownKey) private var showsClawd = true
+    @AppStorage(FileBrowser.showHiddenKey) private var showsHidden = false
     @State private var notificationsDenied = false
     @State private var binary: String?
 
@@ -88,6 +89,9 @@ struct SettingsView: View {
         Section("Barra laterale") {
             Toggle("Mostra i progetti in un elenco unico", isOn: $store.flatSidebar)
             note("Senza livelli. Le cartelle che contengono progetti compaiono solo se hanno già delle chat o sono tra i preferiti.")
+        }
+        Section("File") {
+            Toggle("Mostra i file nascosti", isOn: $showsHidden)
         }
     }
 

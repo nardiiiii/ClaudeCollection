@@ -27,7 +27,7 @@ static class Icons
         "puzzlepiece.extension" => Puzzle, "hand.raised" => Permissions, "hand.raised.slash" => Blocked, "bolt" => Bolt, "list.bullet.clipboard" => Clipboard, "exclamationmark.triangle" => Warning,
         _ => Settings,
     };
-    public const string File = "\uE8A5", Delete = "\uE74D", Show = "\uE890", Hide = "\uED1A", Paste = "\uE77F", Open = "\uE8A7";
+    public const string File = "\uE8A5", Delete = "\uE74D", Show = "\uE890", Paste = "\uE77F", Open = "\uE8A7";
 }
 
 /// Short ways to build controls: there are no XAML files.
