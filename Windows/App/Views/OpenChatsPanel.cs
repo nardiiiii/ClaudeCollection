@@ -346,7 +346,7 @@ sealed partial class OpenChatsPanel : Grid
             if (tip != shownTip)
             {
                 shownTip = tip;
-                ToolTipService.SetToolTip(Icon, tip);
+                ToolTipService.SetToolTip(Icon, project);
                 ToolTipService.SetToolTip(Row, tip);
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Icon, tip);
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Row, tip);

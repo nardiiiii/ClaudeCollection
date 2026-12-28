@@ -136,7 +136,7 @@ private struct OpenChatIcon: View {
                 .modifier(Highlight(isOn: isCurrent))
         }
         .buttonStyle(.plain)
-        .help("\(chat.projectName)\n\(chat.title)")
+        .help(chat.projectName)
         .accessibilityLabel("\(chat.title) - \(chat.projectName)")
     }
 }
