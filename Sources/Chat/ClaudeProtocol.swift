@@ -86,6 +86,8 @@ enum ClaudeEvent {
     case messageTaken(String)
     /// It will never be read.
     case messageWithdrawn(String)
+    /// What the user could write next. It arrives shortly after the end of some turns.
+    case suggestion(String)
     case turnEnded(isError: Bool, message: String?)
 }
 
@@ -110,6 +112,9 @@ enum ClaudeProtocol {
             case "cancelled": [.messageWithdrawn(id)]
             default: []
             }
+        case "prompt_suggestion":
+            let text = (o["suggestion"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return text.isEmpty ? [] : [.suggestion(text)]
         case "stream_event":
             guard !isSubagent, let e = o["event"] as? JSONObject else { return [] }
             if e["type"] as? String == "content_block_start" {
@@ -465,7 +470,8 @@ enum ClaudeCommand {
 
     private var object: JSONObject {
         switch self {
-        case .initialize: Self.control(["subtype": "initialize"], id: ClaudeProtocol.initializeID)
+        // Not as a launch option: a version that does not know it would refuse to start.
+        case .initialize: Self.control(["subtype": "initialize", "promptSuggestions": true], id: ClaudeProtocol.initializeID)
         case .setMode(let mode): Self.control(["subtype": "set_permission_mode", "mode": mode])
         case .setModel(let model, let id): Self.control(["subtype": "set_model", "model": model], id: id)
         case .interrupt: Self.control(["subtype": "interrupt"])

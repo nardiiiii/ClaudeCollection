@@ -36,6 +36,18 @@ import Testing
         #expect(t.messages == ["uno", "due", "tre"] && c.queue.isEmpty)
     }
 
+    /// It is written in the background, while the user may already be going on.
+    @Test func suggestionLastsUntilTheNextMessageAndIsIgnoredWhenLate() {
+        let (c, t) = world.readyChat()
+        c.send("uno")
+        t.onEvents([turnEnd, .suggestion("sì, procedi")])
+        #expect(c.suggestion == "sì, procedi")
+        c.send("due")
+        #expect(c.suggestion == nil)
+        t.onEvents([.suggestion("sì, procedi")])
+        #expect(c.suggestion == nil)
+    }
+
     @Test func queueStopsAfterAnInterruptionOrAnErrorWithoutLosingMessages() {
         let (c, t) = world.readyChat()
         c.send("uno")

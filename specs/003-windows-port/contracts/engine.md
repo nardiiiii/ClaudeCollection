@@ -87,7 +87,7 @@ Le linee del grafo (`incoming`, `outgoing`) sono numeri a gruppi di tre: colonna
 | `git.history` | `path`, `from`, `rows`: le righe da `from` in poi sostituiscono quelle precedenti |
 | `chat.terminal`, `chat.terminalStop` | programma, argomenti, cartella e ambiente del terminale incorporato; richiesta di chiuderlo |
 
-Tra i campi di una chat: `isInterrupting`; `canQueue` e `queue`, i messaggi in coda con `id`, `text` e `isRequested` (già chiesto "Invia subito"); `mode` e `modes` con `symbol` (nome del simbolo) e `isConfigured` (modalità scelta nelle impostazioni di Claude Code, non selezionabile nell'app); `context.model`; `tasks`, agenti e comandi, con `status` ("al lavoro, 3 azioni").
+Tra i campi di una chat: `isInterrupting`; `canQueue` e `queue`, i messaggi in coda con `id`, `text` e `isRequested` (già chiesto "Invia subito"); `suggestion`, il probabile prossimo messaggio, o nullo; `mode` e `modes` con `symbol` (nome del simbolo) e `isConfigured` (modalità scelta nelle impostazioni di Claude Code, non selezionabile nell'app); `context.model`; `tasks`, agenti e comandi, con `status` ("al lavoro, 3 azioni").
 
 Regole:
 

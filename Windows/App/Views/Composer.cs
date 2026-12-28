@@ -177,7 +177,9 @@ sealed partial class Composer : Grid
         send.IsEnabled = !isSending && (canSend || canQueue) && HasDraft;
         ToolTipService.SetToolTip(send, canQueue ? "Metti in coda (Invio), a capo (Maiusc+Invio)" : "Invia (Invio), a capo (Maiusc+Invio)");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(send, canQueue ? "Metti in coda (Invio)" : "Invia (Invio)");
-        hint.Text = HasDraft && canQueue ? "Claude lo leggerà al prossimo passo." : "";
+        var suggestion = f.Text("suggestion");
+        text.PlaceholderText = suggestion != "" ? suggestion : "Messaggio per Claude";
+        hint.Text = HasDraft && canQueue ? "Claude lo leggerà al prossimo passo." : text.Text == "" && suggestion != "" ? "Tab per inserire il suggerimento." : "";
         ShowQueue(f.List("queue").ToList(), canSend, f.Flag("isInterrupting"));
 
         var current = f["mode"] as JsonObject ?? [];
@@ -348,6 +350,11 @@ sealed partial class Composer : Grid
                 e.Handled = true;
                 Choose(commands.SelectedIndex);
                 break;
+            case VirtualKey.Tab or VirtualKey.Right when isPlain && text.Text == "" && chat?.Fields.Text("suggestion") is { Length: > 0 } suggestion:
+                e.Handled = true;
+                text.Text = suggestion;
+                text.SelectionStart = text.Text.Length;
+                break;
             case VirtualKey.Up or VirtualKey.Down when hasChoice && isPlain:
                 e.Handled = true;
                 commands.SelectedIndex = Math.Clamp(commands.SelectedIndex + (e.Key == VirtualKey.Up ? -1 : 1), 0, found.Count - 1);
@@ -424,6 +431,7 @@ sealed partial class Composer : Grid
                 var isQueued = to.Fields.Flag("canQueue");
                 await store.Ask(to.Id, "chat.send", new() { ["text"] = Lines(draft), ["files"] = files.Array() });
                 if (!isQueued) Sent?.Invoke(to);
+                to.Fields.Remove("suggestion"); // or it would show again until the engine says it is gone
                 // Only now, so that a refused message is not lost; and not what was written or attached in the meantime.
                 if (to.Draft == draft) to.Draft = "";
                 to.Attachments.RemoveAll(files.Contains);

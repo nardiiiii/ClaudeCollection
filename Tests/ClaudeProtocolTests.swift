@@ -28,6 +28,7 @@ import Testing
         case .takesQueue: "takesQueue"
         case .messageTaken(let id): "taken:\(id)"
         case .messageWithdrawn(let id): "withdrawn:\(id)"
+        case .suggestion(let t): "suggestion:\(t)"
         case .answered(let id, _): "answered:\(id)"
         case .account: "account"
         case .agent(let u): "agent:\(u.taskID):\(u.toolUseID ?? "-"):\(u.change)"
@@ -72,6 +73,12 @@ import Testing
         #expect(decode(#""subtype":"task_notification","tool_use_id":"t","status":"failed""#) == ["agent:k:t:ended(ClaudeCollection.ToolCall.Outcome.failed)"])
         #expect(decode(#""subtype":"task_updated","patch":{"status":"killed"}"#) == ["agent:k:-:ended(ClaudeCollection.ToolCall.Outcome.interrupted)"])
         #expect(decode(#""subtype":"task_updated","patch":{"is_backgrounded":true}"#) == [])
+    }
+
+    @Test func asksForSuggestionsAndReadsThem() {
+        #expect((ClaudeCommand.initialize.json["request"] as? JSONObject)?["promptSuggestions"] as? Bool == true)
+        let line = #"{"type":"prompt_suggestion","suggestion":"sì, scrivi i test","uuid":"u","session_id":"s"}"#
+        #expect(ClaudeProtocol.decode(line: Data(line.utf8)).map(describe) == ["suggestion:sì, scrivi i test"])
     }
 
     @Test func encodesCommands() {

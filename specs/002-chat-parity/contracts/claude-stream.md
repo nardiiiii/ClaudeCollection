@@ -91,6 +91,12 @@ Un messaggio `user` inviato durante un turno, con un `uuid`, viene letto dopo l'
 | `{"subtype":"cancel_async_message","message_uuid":"…"}` | lo toglie dalla coda; risponde `cancelled`, falso se è già stato letto |
 | `{"subtype":"interrupt","cancel_queued":true}` | interrompe e svuota la coda. Serve a "Interrompi" e alla chiusura: un `interrupt` semplice farebbe partire il messaggio successivo |
 
+### Suggerimenti
+
+La richiesta `initialize` porta `"promptSuggestions": true`. Uno o due secondi dopo `result` può arrivare `{"type":"prompt_suggestion","suggestion":"…"}`: il probabile prossimo messaggio dell'utente. Si usa questo campo e non l'opzione di avvio `--prompt-suggestions`, che una versione vecchia rifiuterebbe.
+
+Claude Code lo salta in vari casi: cache fredda (osservato: quando l'ultima risposta ha più di circa 10.000 token nuovi, cioè `input_tokens` + `cache_creation_input_tokens` + `output_tokens`; capita spesso nei primi turni e dopo la lettura di file lunghi), errore, modalità Piano, limiti quasi finiti, molti suggerimenti ignorati di seguito. Rispetta `promptSuggestionEnabled` nelle impostazioni dell'utente. Ogni suggerimento è una breve richiesta allo stesso modello e consuma un po' dei limiti.
+
 ### Subagenti
 
 L'azione `Agent` che avvia un agente in background riesce subito, con `tool_use_result.status: "async_launched"`; la fine arriva con `task_notification`. Nella cronologia salvata la fine è una riga `queue-operation` il cui `content` inizia con `<task-notification>` e contiene `<tool-use-id>` e `<status>`.

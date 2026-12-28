@@ -13,6 +13,7 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - Mostra nella conversazione **immagini**, file condivisi da Claude, formule, diagrammi Mermaid, SVG, anteprime HTML, elenchi di attività, fonti web e il ragionamento, quando Claude lo rende disponibile
 - Mostra in alto a sinistra i **limiti dell'abbonamento**, con una previsione di quando finiranno, e per ogni chat quanto **contesto** è occupato
 - Scrivendo `/` elenca comandi e skill disponibili; con ↑ e ↓ richiama i messaggi già inviati
+- **Suggerisce il messaggio successivo** nel campo di testo vuoto, come Claude Code nel terminale: con Tab o → lo si inserisce. Si disattiva con `promptSuggestionEnabled: false` in `~/.claude/settings.json`
 - Permette di scegliere il **modello** di Claude per ogni chat, anche a conversazione iniziata
 - Permette di mettere **messaggi in coda** mentre Claude lavora: li legge al primo passo utile, senza aspettare la fine della risposta. Con **Invia subito** si ferma e legge il messaggio all'istante
 - Le chat dentro l'app partono con i permessi in modalità **Automatica**: Claude valuta da sé quali azioni sono sicure. Si cambia in ogni chat, o per tutte con `permissions.defaultMode` in `~/.claude/settings.json` (`"default"` per chiedere sempre)

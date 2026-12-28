@@ -20,6 +20,7 @@ enum EngineMessages {
             "canSend": chat.canSend,
             "canQueue": chat.canQueue,
             "queue": chat.queue.map { ["id": $0.id, "text": MessageAttachments.title(of: $0.text), "isRequested": $0.isRequested] as JSONObject },
+            "suggestion": chat.suggestion ?? NSNull(),
             "canInterrupt": (chat.state == .working || chat.state == .waiting) && !chat.isInterrupting && chat.surface == .chat,
             "surface": chat.surface == .chat ? "chat" : "terminal",
             "mode": mode(chat.shownMode),

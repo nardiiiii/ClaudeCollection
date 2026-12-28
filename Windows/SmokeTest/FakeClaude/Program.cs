@@ -148,6 +148,7 @@ while (Console.In.ReadLine() is { } line)
                 Send("""{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"w1","content":"Mostrato","is_error":false}]}}""");
             }
             Send("""{"type":"result","subtype":"success","is_error":false}""");
+            Send("""{"type":"prompt_suggestion","suggestion":"sì, scrivi i test"}""");
             break;
     }
 }

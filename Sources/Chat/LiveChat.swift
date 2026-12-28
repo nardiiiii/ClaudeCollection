@@ -289,6 +289,8 @@ final class LiveChat: ObservableObject, Identifiable {
     @Published private(set) var hasOlderItems = false
     @Published private(set) var isLoadingHistory = false
     @Published var draft = ""
+    /// What Claude Code expects the user to write next, shown in the empty message box until the next message.
+    @Published private(set) var suggestion: String?
     /// Files that will go with the draft.
     @Published private(set) var attachments: [URL] = []
     /// Nil while unknown.
@@ -701,6 +703,7 @@ final class LiveChat: ObservableObject, Identifiable {
 
     private func submit(_ text: String) {
         lastPrompt = text
+        suggestion = nil
         turnStartedAt = .now
         phase = .thinking
         queued.append(text)
@@ -870,6 +873,9 @@ final class LiveChat: ObservableObject, Identifiable {
             messageTaken(id)
         case .messageWithdrawn(let id):
             messageWithdrawn(id)
+        case .suggestion(let text):
+            // Too late if another message has left in the meantime.
+            if state == .ready { suggestion = text }
         case .assistant(let blocks, let failure):
             if let failure { turnFailure = failure; discardStreamingItem(); return }
             for b in blocks {
@@ -1147,6 +1153,7 @@ final class LiveChat: ObservableObject, Identifiable {
     func switchToTerminal() {
         guard surface == .chat, state != .switching, state != .closed else { return }
         queued = []
+        suggestion = nil // the conversation goes on there
         set(.switching)
         stop { [weak self] in
             guard let self, state == .switching else { return }

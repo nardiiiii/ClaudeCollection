@@ -34,11 +34,11 @@ struct Composer: View {
             if !chat.attachments.isEmpty {
                 AttachmentRow(files: chat.attachments) { chat.removeAttachment($0) }
             }
-            TextField("Messaggio per Claude", text: $chat.draft, axis: .vertical)
+            TextField("Messaggio per Claude", text: $chat.draft, prompt: Text(chat.suggestion ?? "Messaggio per Claude"), axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...8)
                 .focused($isFocused)
-                .onKeyPress(keys: [.return, .upArrow, .downArrow, .tab, .escape], phases: [.down, .repeat]) { press in
+                .onKeyPress(keys: [.return, .upArrow, .downArrow, .rightArrow, .tab, .escape], phases: [.down, .repeat]) { press in
                     handle(press, results: query == nil ? nil : results ?? [])
                 }
                 .onChange(of: chat.draft) { draftChanged() }
@@ -59,6 +59,10 @@ struct Composer: View {
                 }
                 if chat.hasDraft, chat.canQueue {
                     Text("Claude lo leggerà al prossimo passo.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if chat.draft.isEmpty, chat.suggestion != nil {
+                    Text("Tab per inserire il suggerimento.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -199,9 +203,14 @@ struct Composer: View {
                 if !isComplete, let command = selected(in: results) { choose(command) } else { send() }
             }
             return .handled
-        case .tab:
-            guard modifiers.isEmpty, let command = selected(in: results) else { return .ignored }
-            choose(command)
+        case .tab, .rightArrow:
+            guard modifiers.isEmpty else { return .ignored }
+            if press.key == .tab, let command = selected(in: results) {
+                choose(command)
+                return .handled
+            }
+            guard chat.draft.isEmpty, let suggestion = chat.suggestion else { return .ignored }
+            replaceDraft(with: suggestion)
             return .handled
         case .escape:
             guard results != nil else { return .ignored }
