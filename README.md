@@ -20,7 +20,7 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - **Allega file** ai messaggi con la graffetta, trascinandoli o incollandoli, screenshot compresi, con anteprima per le immagini
 - Tiene al lavoro **più chat insieme**, con indicatori nell'elenco dei progetti, notifiche e un riquadro in basso nella barra laterale con tutte le chat aperte e il loro stato
 - Elenca le **chat precedenti** di ogni progetto e le riprende, anche se iniziate nel terminale
-- Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino
+- Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; apre la cartella nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)
 - Vista **Git** di sola lettura: grafo dei rami e dei commit, che parte dalle modifiche in corso, con i file e il diff di ogni passo
 - Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera
 

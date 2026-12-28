@@ -5,7 +5,7 @@ using ClaudeCollection.Engines;
 
 namespace ClaudeCollection.Terminal;
 
-/// Opens Claude Code in Windows Terminal, or in the console of the system. No shell ever reads the arguments.
+/// Opens Claude Code, or a shell in a folder, in Windows Terminal, or in the console of the system. No shell ever reads the arguments.
 static class ExternalTerminal
 {
     public static void Open(JsonObject command)
@@ -19,6 +19,21 @@ static class ExternalTerminal
             var info = new ProcessStartInfo(program) { UseShellExecute = false, WorkingDirectory = directory };
             arguments.ForEach(info.ArgumentList.Add);
             Process.Start(info);
+        }
+    }
+
+    /// Opens a shell in the folder: the default profile of Windows Terminal, or PowerShell if it is not installed.
+    public static void OpenFolder(string directory)
+    {
+        if (!Directory.Exists(directory)) return;
+        var info = new ProcessStartInfo("wt.exe") { UseShellExecute = false, WorkingDirectory = directory };
+        info.ArgumentList.Add("-d");
+        info.ArgumentList.Add(Escape(directory));
+        try { Process.Start(info); }
+        catch (Win32Exception)
+        {
+            var shell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            Process.Start(new ProcessStartInfo(shell) { UseShellExecute = false, WorkingDirectory = directory });
         }
     }
 

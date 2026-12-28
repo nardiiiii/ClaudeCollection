@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using ClaudeCollection.Engines;
 using ClaudeCollection.Model;
+using ClaudeCollection.Terminal;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -94,7 +95,8 @@ sealed partial class FilesPage : Grid
         SetHiddenLabel();
         var tools = Ui.Row(2,
             hidden,
-            Tool(Icons.Folder, "Apri in Esplora file", "Apri la cartella in Esplora file", () => Ui.Reveal(root ?? "")));
+            Tool(Icons.Folder, "Apri in Esplora file", "Apri la cartella in Esplora file", () => Ui.Reveal(root ?? "")),
+            Tool(Icons.Terminal, "Apri nel terminale", "Apri la cartella nel terminale", () => { if (root is { } path) ExternalTerminal.OpenFolder(path); }));
         var bar = Ui.Columns(Ui.Rest, Ui.Fit);
         bar.ColumnSpacing = 8;
         bar.Margin = new Thickness(12, 4, 12, 4);

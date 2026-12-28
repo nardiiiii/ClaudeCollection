@@ -324,6 +324,12 @@ final class Store: ObservableObject {
     static func reveal(_ path: String) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
+    /// Opens a shell in the folder: in iTerm if it is installed, otherwise in Terminal.
+    static func openInTerminal(_ path: String) {
+        let apps = ["com.googlecode.iterm2", "com.apple.Terminal"]
+        guard let app = apps.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first else { return }
+        NSWorkspace.shared.open([URL(fileURLWithPath: path, isDirectory: true)], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
     static let vscodeURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode")
     static func openInVSCode(_ path: String) {
         guard let app = vscodeURL else { return }

@@ -119,8 +119,10 @@ struct FileBrowser: View {
                 Toggle(isOn: $showHidden) { barIcon("File nascosti", showHidden ? "eye" : "eye.slash") }
                     .toggleStyle(.button)
                     .help(showHidden ? "Nascondi file nascosti" : "Mostra file nascosti")
-                Button { Store.reveal(rootPath) } label: { barIcon("Apri nel Finder", "macwindow") }
+                Button { Store.reveal(rootPath) } label: { barIcon("Apri nel Finder", "finder") }
                     .help("Apri la cartella nel Finder")
+                Button { Store.openInTerminal(rootPath) } label: { barIcon("Apri nel terminale", "apple.terminal") }
+                    .help("Apri la cartella nel terminale")
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
