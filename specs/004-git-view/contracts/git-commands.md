@@ -55,6 +55,22 @@ Opzioni comuni a `diff` e `show`:
 
 L'elenco `--stdin` contiene le punte già risolte, una per riga: tutti i riferimenti più il commit corrente, oppure solo quest'ultimo. Senza commit il comando non parte. Una pagina è di 10.000 righe.
 
+## Invio e ricezione
+
+Partono solo da un clic sui pulsanti "da inviare" e "da ricevere", mai da soli.
+
+| Scopo | Comando |
+|-------|---------|
+| Invio | `push` |
+| Ricezione | `pull --no-rebase --ff-only` |
+
+- Sono gli unici comandi che scrivono e usano la rete, quindi senza `protocol.allow=never`, `GIT_NO_LAZY_FETCH`, `GIT_LITERAL_PATHSPECS` e filtri svuotati. Come nel terminale, eseguono hook, filtri e programmi di accesso indicati dal repository: è l'utente a chiederlo.
+- `push` senza argomenti segue la configurazione dell'utente e si rifiuta se il ramo remoto collegato ha un altro nome. Mai `--force`.
+- `--ff-only`: la ricezione non crea unioni né conflitti. Se i due lati sono diversi non cambia nulla e l'app lo spiega.
+- `core.fsmonitor=false`, `maintenance.auto=false` e `gc.auto=0`: nessun programma resta attivo dopo Git.
+- Si conservano `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT` e `GIT_ASKPASS` dell'utente. Senza un comando ssh proprio si usa `ssh -o BatchMode=yes`, che fallisce invece di aspettare una risposta.
+- Tempo massimo 10 minuti, perché l'accesso può aprire una finestra. Cambiare progetto non interrompe il comando.
+
 ## Formati
 
 - **Stato**: righe `# branch.*`, poi `1` (modifica), `2` (rinomina, seguita dal vecchio percorso come campo a parte), `u` (conflitto), `?` (nuovo). Le due lettere indicano area di stage e copia di lavoro. Il percorso è tutto ciò che resta dopo i campi fissi e può contenere spazi.

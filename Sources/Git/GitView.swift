@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Git view of a project: it only reads. The graph on the left, from the changes not in a commit yet down to the
+/// The Git view of a project: it only reads, except for the buttons that send and receive. The graph on the left, from the changes not in a commit yet down to the
 /// first commit; what is in the selected step on the right.
 struct GitView: View {
     @ObservedObject var git: GitStore
@@ -88,17 +88,46 @@ private struct GitBar: View {
         .font(.callout)
         .padding(.horizontal, 20)
         .padding(.vertical, 9)
+        .alert(git.transfer?.kind == .pull ? "Ricezione non riuscita" : "Invio non riuscito",
+               isPresented: Binding(get: { git.transfer?.problem != nil }, set: { if !$0 { git.dismissTransferProblem() } })) {
+            Button("OK") {}
+        } message: {
+            Text(git.transfer?.problem ?? "")
+        }
+    }
+
+    private func transferButton(_ kind: GitCommand.Transfer, _ title: String, systemImage: String, help: String) -> some View {
+        let isRunning = git.transfer?.isRunning == true
+        return Button { git.start(kind) } label: {
+            if isRunning, git.transfer?.kind == kind {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini)
+                    Text(kind == .push ? "Invio…" : "Ricezione…")
+                }
+            } else {
+                Label(title, systemImage: systemImage)
+            }
+        }
+        .controlSize(.small)
+        .disabled(isRunning)
+        .help(help + " Il numero segue l'ultimo stato noto su questo Mac.")
     }
 
     @ViewBuilder private func upstreamView(_ upstream: GitStatus.Upstream) -> some View {
         if let ahead = upstream.ahead, let behind = upstream.behind {
             HStack(spacing: 8) {
-                if ahead == 0, behind == 0 { Text("Allineato") }
-                if ahead > 0 { Label("\(ahead) da inviare", systemImage: "arrow.up") }
-                if behind > 0 { Label("\(behind) da ricevere", systemImage: "arrow.down") }
+                if ahead == 0, behind == 0 {
+                    Text("Allineato")
+                        .foregroundStyle(.secondary)
+                        .help("Confronto con \(upstream.name), secondo l'ultimo stato noto su questo Mac: l'app non contatta il server da sola.")
+                }
+                if ahead > 0 {
+                    transferButton(.push, "\(ahead) da inviare", systemImage: "arrow.up", help: "Invia i commit al server (git push). Ramo remoto: \(upstream.name).")
+                }
+                if behind > 0 {
+                    transferButton(.pull, "\(behind) da ricevere", systemImage: "arrow.down", help: "Ricevi i commit di \(upstream.name) (git pull).")
+                }
             }
-            .foregroundStyle(.secondary)
-            .help("Confronto con \(upstream.name), secondo l'ultimo stato noto su questo Mac: l'app non contatta il server.")
         } else {
             Text("Ramo remoto assente").foregroundStyle(.secondary).help("\(upstream.name) non esiste più su questo Mac.")
         }

@@ -22,7 +22,7 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - Elenca le **chat precedenti** di ogni progetto e le riprende, anche se iniziate nel terminale
 - Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; i file nascosti si mostrano dalle Impostazioni
 - Apre la cartella del progetto nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)
-- Vista **Git** di sola lettura: grafo dei rami e dei commit, che parte dalle modifiche in corso, con i file e il diff di ogni passo
+- Vista **Git**: grafo dei rami e dei commit, che parte dalle modifiche in corso, con i file e il diff di ogni passo; due pulsanti inviano e ricevono i commit (`git push` e `git pull`, solo se non serve un'unione)
 - Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera
 
 ## Requisiti

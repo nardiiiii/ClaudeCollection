@@ -11,7 +11,7 @@ using Shapes = Microsoft.UI.Xaml.Shapes;
 
 namespace ClaudeCollection.Views;
 
-/// The Git view of a project. It only reads: the graph on the left, from the changes not in a commit yet down to the
+/// The Git view of a project. It only reads, except for the buttons that send and receive: the graph on the left, from the changes not in a commit yet down to the
 /// first commit; what is in the selected step on the right.
 sealed partial class GitPage : Grid
 {
@@ -249,6 +249,7 @@ sealed partial class GitPage : Grid
         }
 
         if (Differs("bar", BarKey(f))) ShowBar(f);
+        TellTransferProblem(Child(f, "transfer"));
         isUpdating = true;
         branches.SelectedIndex = f.Flag("allBranches") ? 0 : 1;
         isUpdating = false;
@@ -319,12 +320,13 @@ sealed partial class GitPage : Grid
         if (f["upstream"] is JsonObject upstream)
         {
             var name = upstream.Text("name");
-            var tip = $"Confronto con {name}, secondo l'ultimo stato noto su questo computer: l'app non contatta il server.";
             if (OptionalCount(upstream, "ahead") is { } ahead && OptionalCount(upstream, "behind") is { } behind)
             {
-                if (ahead == 0 && behind == 0) barInfo.Children.Add(Labelled("Allineato", null, tip, secondary: true));
-                if (ahead > 0) barInfo.Children.Add(Labelled($"{ahead} da inviare", Ui.Icon(Icons.Up, 12), tip, secondary: true));
-                if (behind > 0) barInfo.Children.Add(Labelled($"{behind} da ricevere", Ui.Icon(Icons.Down, 12), tip, secondary: true));
+                if (ahead == 0 && behind == 0)
+                    barInfo.Children.Add(Labelled("Allineato", null, $"Confronto con {name}, secondo l'ultimo stato noto su questo computer: l'app non contatta il server da sola.", secondary: true));
+                var transfer = Child(f, "transfer");
+                if (ahead > 0) barInfo.Children.Add(TransferButton("push", $"{ahead} da inviare", Icons.Up, $"Invia i commit al server (git push). Ramo remoto: {name}.", transfer));
+                if (behind > 0) barInfo.Children.Add(TransferButton("pull", $"{behind} da ricevere", Icons.ToBottom, $"Ricevi i commit di {name} (git pull).", transfer));
             }
             else barInfo.Children.Add(Labelled("Ramo remoto assente", null, $"{name} non esiste più su questo computer.", secondary: true));
         }
@@ -334,6 +336,31 @@ sealed partial class GitPage : Grid
         if (problem != "") barInfo.Children.Add(Labelled("Non aggiornato", Ui.Icon(Icons.Warning, 12), problem, secondary: true));
         if (f.Flag("isInside") && f["repository"] is JsonObject repository)
             barInfo.Children.Add(Labelled(repository.Text("name"), Ui.Icon(Icons.Folder, 12), $"Il progetto fa parte del repository {repository.Text("root")}", secondary: true));
+    }
+
+    /// While a transfer runs neither button can be pressed, and the one pressed says so.
+    Button TransferButton(string kind, string title, string glyph, string tip, JsonObject transfer)
+    {
+        var running = transfer.Text("kind") != "" && transfer.Text("problem") == "";
+        var mine = running && transfer.Text("kind") == kind;
+        var text = mine ? kind == "push" ? "Invio…" : "Ricezione…" : title;
+        FrameworkElement icon = mine ? new ProgressRing { Width = 12, Height = 12, MinWidth = 12, MinHeight = 12 } : Ui.Icon(glyph, 12);
+        var button = Ui.Button("", () => Send("git." + kind));
+        button.Content = Ui.Row(5, icon, Ui.Text(text, 13));
+        button.Padding = new Thickness(8, 3, 8, 3);
+        button.IsEnabled = !running;
+        ToolTipService.SetToolTip(button, tip + " Il numero segue l'ultimo stato noto su questo computer.");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
+        return button;
+    }
+
+    /// Says once why a transfer failed.
+    void TellTransferProblem(JsonObject transfer)
+    {
+        var problem = transfer.Text("problem");
+        if (!Differs("transfer", problem) || problem == "") return;
+        Send("git.dismissTransfer");
+        window.Dialogs.Run(() => window.Dialogs.Tell(transfer.Text("kind") == "pull" ? "Ricezione non riuscita" : "Invio non riuscito", problem));
     }
 
     void ShowHistory(JsonObject f)
@@ -562,7 +589,7 @@ sealed partial class GitPage : Grid
     }
 
     static string BarKey(JsonObject f) =>
-        $"{Raw(f, "head")}\n{Raw(f, "upstream")}\n{f.Text("operation")}\n{f.Text("problem")}\n{Raw(f, "repository")}\n{f.Flag("isInside")}";
+        $"{Raw(f, "head")}\n{Raw(f, "upstream")}\n{Raw(f, "transfer")}\n{f.Text("operation")}\n{f.Text("problem")}\n{Raw(f, "repository")}\n{f.Flag("isInside")}";
 
     static JsonObject Child(JsonObject o, string name) => o[name] as JsonObject ?? [];
     static string Raw(JsonObject o, string name) => o[name]?.ToJsonString() ?? "";

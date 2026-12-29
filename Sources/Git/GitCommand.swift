@@ -11,8 +11,8 @@ enum GitError: Error, Equatable {
     case failed(String)
 }
 
-/// Runs the user's own Git, only to read. A repository can name programs that Git starts even while reading, so
-/// every command goes through here. See contracts/git-commands.md of specs/004-git-view.
+/// Runs the user's own Git. A repository can name programs that Git starts even while reading, so every command goes
+/// through here. Only `transfer` writes and uses the network. See contracts/git-commands.md of specs/004-git-view.
 struct GitCommand: Sendable {
     static let minimumVersion = "2.31"
 
@@ -121,6 +121,72 @@ struct GitCommand: Sendable {
         return try await Self.execute(binary, options + arguments, environment: environment, input: input)
     }
 
+    // MARK: Sending and receiving
+
+    enum Transfer: String, Sendable { case push, pull }
+
+    /// What the user asked for with a click, never on the app's own initiative. It runs as in their terminal, with the
+    /// filters and hooks of the repository: without them Git LFS, for example, would leave its placeholders in the files.
+    func transfer(_ kind: Transfer) async throws {
+        // Only a simple advance: nothing is merged, and no conflict can be left behind.
+        let arguments = kind == .push ? ["push"] : ["pull", "--no-rebase", "--ff-only"]
+        // Programs that stay on after Git would keep its output open.
+        let options = ["--no-pager", "-C", folder, "-c", "core.fsmonitor=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
+        // Long, because of large files and of the window where the user signs in.
+        let output = try await Self.execute(binary, options + arguments, environment: try await transferEnvironment(), input: nil, timeout: 600)
+        guard output.status == 0 else { throw GitError.failed(output.errorText.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+
+    private func transferEnvironment() async throws -> [String: String] {
+        var env = environment.filter { !$0.key.hasPrefix("GIT_CONFIG_") }
+        env["GIT_LITERAL_PATHSPECS"] = nil
+        env["GIT_NO_LAZY_FETCH"] = nil
+        let user = Self.userEnvironment.all
+        let access = ["GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "GIT_ASKPASS"]
+        for (key, value) in user where access.contains(key.uppercased()) { env[key.uppercased()] = value }
+        #if !os(Windows)
+        // Hooks look for their programs where the user's terminal finds them.
+        if let saved = InstallationCache.standard.load()?.environment {
+            if let path = saved["PATH"], let own = env["PATH"] { env["PATH"] = own + ":" + path }
+            if let socket = saved["SSH_AUTH_SOCK"] { env["SSH_AUTH_SOCK"] = socket }
+        }
+        #endif
+        // Nobody could answer the questions of ssh: it must fail instead of waiting.
+        let hasOwnSSH = ["GIT_SSH", "GIT_SSH_COMMAND", "SSH_ASKPASS"].contains { env[$0] != nil }
+        if !hasOwnSSH, try await execute(["config", "--get", "core.sshCommand"], input: nil).status == 1 {
+            env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
+        }
+        return env
+    }
+
+    /// Why sending or receiving failed, for the user.
+    static func explanation(of error: Error) -> String {
+        guard case .failed(let text)? = error as? GitError else {
+            return error as? GitError == .timedOut ? "Git non ha finito in tempo ed è stato fermato." : error.localizedDescription
+        }
+        func has(_ parts: String...) -> Bool { parts.contains { text.contains($0) } }
+        if has("(fetch first)", "(non-fast-forward)") {
+            return "Sul server ci sono commit che qui mancano. Vanno prima ricevuti e uniti ai tuoi: puoi chiederlo a Claude nella chat."
+        }
+        if has("Not possible to fast-forward", "Diverging branches") {
+            return "Qui e sul server ci sono commit diversi, che vanno uniti. L'app non lo fa da sola: puoi chiederlo a Claude nella chat."
+        }
+        if has("would be overwritten by merge") {
+            return "Alcuni file con modifiche non ancora in un commit cambierebbero. Metti prima le modifiche in un commit, oppure accantonale."
+        }
+        if has("Authentication failed", "could not read Username", "could not read Password", "Permission denied (publickey") {
+            return "Il server non ha accettato l'accesso. Esegui una volta git push o git pull nel terminale per accedere, poi riprova."
+        }
+        if has("Host key verification failed") {
+            return "Il server non è ancora tra quelli conosciuti. Collegati una volta dal terminale per confermarlo, poi riprova."
+        }
+        if has("Could not resolve host", "Failed to connect", "Could not connect", "Connection timed out") {
+            return "Il server non è raggiungibile. Controlla la connessione e riprova."
+        }
+        // Hooks may write a lot, and the reason comes last.
+        return text.isEmpty ? "Git non ha indicato il motivo." : "Risposta di Git: \(text.suffix(1_000))"
+    }
+
     private var environment: [String: String] {
         var (env, path) = Self.userEnvironment
         env = env.filter { !$0.key.uppercased().hasPrefix("GIT_") }
@@ -224,7 +290,8 @@ struct GitCommand: Sendable {
         }
     }
 
-    private static func execute(_ binary: String, _ arguments: [String], environment: [String: String]?, input: Data?) async throws -> Output {
+    private static func execute(_ binary: String, _ arguments: [String], environment: [String: String]?, input: Data?,
+                                timeout: TimeInterval = GitCommand.timeout) async throws -> Output {
         let running = Running()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -267,12 +334,13 @@ struct GitCommand: Sendable {
 
     private static let queue = DispatchQueue(label: "git", qos: .userInitiated, attributes: .concurrent)
 
-    private static func execute(_ binary: String, _ arguments: [String], environment: [String: String]?, input: Data?) async throws -> Output {
+    private static func execute(_ binary: String, _ arguments: [String], environment: [String: String]?, input: Data?,
+                                timeout: TimeInterval = GitCommand.timeout) async throws -> Output {
         let running = Running()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 queue.async {
-                    continuation.resume(with: Result { try wait(running, binary, arguments, environment, input) })
+                    continuation.resume(with: Result { try wait(running, binary, arguments, environment, input, timeout) })
                 }
             }
         } onCancel: {
@@ -281,7 +349,8 @@ struct GitCommand: Sendable {
     }
 
     /// Blocks its thread until the process ends.
-    private static func wait(_ running: Running, _ binary: String, _ arguments: [String], _ environment: [String: String]?, _ input: Data?) throws -> Output {
+    private static func wait(_ running: Running, _ binary: String, _ arguments: [String], _ environment: [String: String]?, _ input: Data?,
+                             _ timeout: TimeInterval) throws -> Output {
         let out = Pipe(), errors = Pipe(), source = input.map { _ in Pipe() }
         let process: Process
         do {

@@ -63,6 +63,17 @@ final class GitStore: ObservableObject {
     }
     @Published private(set) var fileContent: Content?
 
+    struct TransferState: Equatable {
+        let kind: GitCommand.Transfer
+        /// Nil while it runs.
+        var problem: String?
+        var isRunning: Bool { problem == nil }
+    }
+    /// By root: a transfer goes on when the user opens another project.
+    @Published private var transfers: [String: TransferState] = [:]
+    /// The one of the repository on screen, running or failed.
+    var transfer: TransferState? { repository.flatMap { transfers[$0.root] } }
+
     /// The project is only a part of the repository.
     @Published private(set) var isProjectInsideRepository = false
     private(set) var projectPath: String?
@@ -193,6 +204,28 @@ final class GitStore: ObservableObject {
         let marks: [(String, GitStatus.Operation)] = [("rebase-merge", .rebase), ("rebase-apply", .rebase), ("MERGE_HEAD", .merge),
                                                       ("CHERRY_PICK_HEAD", .cherryPick), ("REVERT_HEAD", .revert), ("BISECT_LOG", .bisect)]
         return marks.first { FileManager.default.fileExists(atPath: directory + "/" + $0.0) }?.1
+    }
+
+    // MARK: Sending and receiving
+
+    func start(_ kind: GitCommand.Transfer) {
+        guard let git, let root = repository?.root, transfers[root]?.isRunning != true else { return }
+        transfers[root] = TransferState(kind: kind)
+        Task {
+            do {
+                try await git.transfer(kind)
+                transfers[root] = nil
+            } catch {
+                transfers[root]?.problem = GitCommand.explanation(of: error)
+            }
+            chatFinished(in: root) // reads the repository again, if it is still on screen
+        }
+    }
+
+    /// The user has read why it failed.
+    func dismissTransferProblem() {
+        guard let root = repository?.root, transfers[root]?.isRunning == false else { return }
+        transfers[root] = nil
     }
 
     // MARK: Changes

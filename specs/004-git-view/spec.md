@@ -138,11 +138,12 @@ Accanto ai commit l'utente vede un grafo che mostra dove i rami si separano e do
 
 - **FR-021**: La vista DEVE aggiornarsi quando viene aperta, quando l'app torna in primo piano, quando Claude finisce una risposta in quel progetto e con il comando Aggiorna (⌘R).
 - **FR-022**: L'aggiornamento DEVE conservare selezione e posizione, se l'elemento selezionato esiste ancora.
-- **FR-023**: La vista NON DEVE modificare file, commit, rami, area di stage o configurazione del repository, né ostacolare i comandi Git eseguiti nello stesso momento da Claude o dall'utente.
-- **FR-024**: La vista NON DEVE collegarsi alla rete, né chiedere credenziali.
+- **FR-023**: Salvo l'invio e la ricezione chiesti con un clic (FR-028), la vista NON DEVE modificare file, commit, rami, area di stage o configurazione del repository, né ostacolare i comandi Git eseguiti nello stesso momento da Claude o dall'utente.
+- **FR-024**: Salvo l'invio e la ricezione chiesti con un clic (FR-028), la vista NON DEVE collegarsi alla rete, né chiedere credenziali.
 - **FR-025**: La consultazione di un repository NON DEVE eseguire programmi indicati dal repository stesso o dalla sua configurazione.
 - **FR-026**: Un errore o un caricamento lento nella vista Git NON DEVE bloccare il resto dell'app.
 - **FR-027**: Le nuove icone DEVONO essere icone standard del sistema o icone esistenti create da persone.
+- **FR-028**: I commit da inviare e quelli da ricevere DEVONO essere pulsanti che eseguono `git push` e `git pull`. La ricezione NON DEVE creare unioni né conflitti; un esito negativo DEVE essere spiegato.
 
 ### Key Entities
 
@@ -166,7 +167,7 @@ Accanto ai commit l'utente vede un grafo che mostra dove i rami si separano e do
 
 ## Assumptions
 
-- "Mostra" indica una vista di sola consultazione. Fuori ambito: aggiungere all'area di stage, creare commit, annullare modifiche, cambiare o creare rami, unire, inviare e ricevere. Per queste azioni restano la chat e il terminale.
+- "Mostra" indica una vista di sola consultazione. Fuori ambito: aggiungere all'area di stage, creare commit, annullare modifiche, cambiare o creare rami, unire. Per queste azioni restano la chat e il terminale.
 - "Changes" indica le modifiche non ancora salvate in un commit, come nella vista analoga degli editor più diffusi.
 - "Commit list" e "grafo di commit history" sono un'unica cronologia, che parte dalle modifiche in corso: il grafo sta accanto all'elenco, riga per riga, e non in una schermata separata.
 - La vista riguarda un repository alla volta. Fuori ambito: riepilogo di più repository, pull request e altri dati di GitHub, ricerca nella cronologia, storia di un singolo file, autore di ogni riga, confronto tra due commit scelti dall'utente e modifiche accantonate (stash).

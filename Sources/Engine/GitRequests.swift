@@ -41,6 +41,9 @@ final class GitBridge {
             guard let value = p.bool("value") else { throw EngineError.invalid("value") }
             store.showsAllBranches = value
         case "git.older": store.loadOlderCommits()
+        case "git.push": store.start(.push)
+        case "git.pull": store.start(.pull)
+        case "git.dismissTransfer": store.dismissTransferProblem()
         default: throw EngineError(code: "unknownMethod", message: "Richiesta sconosciuta: \(method)")
         }
         return [:]
@@ -143,6 +146,7 @@ final class GitBridge {
             "head": store.status.map { Self.head($0.head) } ?? NSNull(),
             "upstream": store.status?.upstream.map { ["name": $0.name, "ahead": $0.ahead ?? NSNull(), "behind": $0.behind ?? NSNull()] as JSONObject } ?? NSNull(),
             "operation": store.status?.operation.map(Self.name) ?? NSNull(),
+            "transfer": store.transfer.map { ["kind": $0.kind.rawValue, "problem": $0.problem ?? NSNull()] as JSONObject } ?? NSNull(),
             "allBranches": store.showsAllBranches,
             "selectedChange": store.selectedChange ?? NSNull(), "selectedCommit": store.selectedCommit ?? NSNull(), "selectedFile": store.selectedFile ?? NSNull(),
             "commitProblem": store.commitProblem?.explanation ?? NSNull(),
