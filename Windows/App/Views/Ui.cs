@@ -27,7 +27,7 @@ static class Icons
         "puzzlepiece.extension" => Puzzle, "hand.raised" => Permissions, "hand.raised.slash" => Blocked, "bolt" => Bolt, "list.bullet.clipboard" => Clipboard, "exclamationmark.triangle" => Warning,
         _ => Settings,
     };
-    public const string File = "\uE8A5", Delete = "\uE74D", Show = "\uE890", Paste = "\uE77F", Open = "\uE8A7";
+    public const string File = "\uE8A5", Delete = "\uE74D", Show = "\uE890", Paste = "\uE77F", Open = "\uE8A7", Keyboard = "\uE765", Undo = "\uE7A7";
 }
 
 /// Short ways to build controls: there are no XAML files.
@@ -137,6 +137,15 @@ static class Ui
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
         if (click != null) button.Click += (_, _) => click();
         return button;
+    }
+
+    /// The keys in a tooltip follow the choices of the user.
+    public static T Hinted<T>(T element, Model.Keys keys, string name, string id) where T : FrameworkElement
+    {
+        void Show() => ToolTipService.SetToolTip(element, keys.Hint(name, id));
+        Show();
+        keys.Changed += Show;
+        return element;
     }
 
     public static MenuFlyoutItem Item(string text, Action click, string? glyph = null, bool enabled = true)

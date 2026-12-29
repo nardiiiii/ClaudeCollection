@@ -33,15 +33,14 @@ sealed partial class MainWindow : Window
     public bool ShowsChats => tabs.SelectedItem == chatTab;
     public event Action? TabChanged;
 
-    readonly SelectorBarItem chatTab = Tab("Chat", Ui.Claude(16, isPlain: true), 1), filesTab = Tab("File", Ui.Icon(Icons.File, 16), 2), gitTab = Tab("Git", Ui.Branch(16), 3);
+    readonly SelectorBarItem chatTab = Tab("Chat", Ui.Claude(16, isPlain: true)), filesTab = Tab("File", Ui.Icon(Icons.File, 16)), gitTab = Tab("Git", Ui.Branch(16));
 
-    static SelectorBarItem Tab(string name, FrameworkElement icon, int number)
+    static SelectorBarItem Tab(string name, FrameworkElement icon)
     {
         // The item leaves no room of its own around a child.
         icon.Margin = new Thickness(10, 6, 10, 6);
         var tab = new SelectorBarItem { Child = icon };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tab, name);
-        ToolTipService.SetToolTip(tab, $"{name} (Ctrl+{number})");
         return tab;
     }
 
@@ -89,6 +88,9 @@ sealed partial class MainWindow : Window
         ((FrameworkElement)bar.Children[0]).Margin = new Thickness(8, 0, 0, 0);
         bar.Children.Add(handle.At(0, 1));
         foreach (var tab in new[] { chatTab, filesTab, gitTab }) tabs.Items.Add(tab);
+        Ui.Hinted(chatTab, Store.Keys, "Chat", Keys.Chats);
+        Ui.Hinted(filesTab, Store.Keys, "File", Keys.Files);
+        Ui.Hinted(gitTab, Store.Keys, "Git", Keys.Git);
         tabs.SelectedItem = chatTab;
         tools = Ui.Row(6, tabs, Ui.IconButton(Icons.Refresh, "Aggiorna (F5)", () => Dialogs.Run(Store.Reload))).At(0, 2);
         bar.Children.Add(tools);

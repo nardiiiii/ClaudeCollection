@@ -62,6 +62,7 @@ final class Store: ObservableObject {
     @AppStorage("terminal") var terminalRaw: String = ""
     @AppStorage("extraFlags") var extraFlags: String = ""
     @AppStorage("favorites") var favoritesRaw: String = ""
+    @AppStorage(ShortcutKeys.key) private var shortcutsRaw = ""
     @AppStorage("detailTab") var detailTab: DetailTab = .chats
 
     @Published var projects: [Project] = []
@@ -73,6 +74,8 @@ final class Store: ObservableObject {
     @Published private(set) var sessions: [String: [ChatSession]] = [:]
     @Published var showNewProject = false
     @Published var wantsSettings = false
+    /// Goes up each time the search field of the sidebar has to take the focus.
+    @Published var searchRequests = 0
 
     let chats = ChatManager(cache: .standard)
     let limits: LimitStore
@@ -94,6 +97,11 @@ final class Store: ObservableObject {
         Task { _ = await chats.installation() } // ready before the first chat
         chats.onLimits = { [weak self] in self?.limits.receive($0, account: $1) }
         limits.start()
+    }
+
+    var shortcuts: ShortcutKeys {
+        get { ShortcutKeys(raw: shortcutsRaw) }
+        set { shortcutsRaw = newValue.raw }
     }
 
     var terminal: TerminalApp? { TerminalApp(rawValue: terminalRaw) }
@@ -453,6 +461,7 @@ struct ContentView: View {
             store.openMainWindow = { openWindow(id: "main") }
             store.reload()
         }
+        .onChange(of: store.searchRequests) { columnVisibility = .all }
         .onChange(of: store.wantsSettings) {
             if store.wantsSettings { store.wantsSettings = false; openSettings() }
         }
@@ -469,7 +478,7 @@ struct ContentView: View {
         return VStack(spacing: 0) {
             LimitsPanel(limits: store.limits)
                 .padding(.horizontal, 10)
-            SearchField(placeholder: "Cerca", text: $search)
+            SearchField(placeholder: "Cerca", text: $search, focusRequests: store.searchRequests)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
             List(selection: $store.selectedPath) {
@@ -525,7 +534,7 @@ struct ContentView: View {
                 Button { store.showNewProject = true } label: {
                     Label("Nuovo progetto", systemImage: "folder.badge.plus")
                 }
-                .help("Nuovo progetto (⇧⌘N)")
+                .help(store.shortcuts.hint("Nuovo progetto", .newProject))
             }
         }
     }
@@ -713,12 +722,12 @@ struct ProjectDetail: View {
                 }
                 .pickerStyle(.segmented)
                 .labelStyle(.iconOnly)
-                .help("Passa tra chat (⌘1), file (⌘2) e Git (⌘3)")
+                .help("Passa tra \(store.shortcuts.hint("chat", .chats)), \(store.shortcuts.hint("file", .files)) e \(store.shortcuts.hint("Git", .git))")
 
                 Button { store.reload() } label: {
                     Label("Aggiorna", systemImage: "arrow.clockwise")
                 }
-                .help("Aggiorna (⌘R)")
+                .help(store.shortcuts.hint("Aggiorna", .reload))
             }
         }
     }
@@ -749,14 +758,14 @@ struct ProjectDetail: View {
             // Two groups: what acts on the folder, and what concerns the project in the app.
             HStack(spacing: 12) {
                 HStack(spacing: 2) {
-                    headerButton("Mostra nel Finder", shortcut: "⇧⌘R", icon: "finder", size: 15) { Store.reveal(project.path) }
+                    headerButton("Mostra nel Finder", shortcut: .reveal, icon: "finder", size: 15) { Store.reveal(project.path) }
                     headerButton("Apri nel terminale", icon: "apple.terminal", size: 14) { Store.openInTerminal(project.path) }
                     if Store.vscodeURL != nil {
                         headerButton("Apri in VS Code", icon: "chevron.left.forwardslash.chevron.right", size: 11) {
                             Store.openInVSCode(project.path)
                         }
                     }
-                    headerButton(copiedPath ? "Percorso copiato" : "Copia percorso", shortcut: "⌥⌘C",
+                    headerButton(copiedPath ? "Percorso copiato" : "Copia percorso", shortcut: .copyPath,
                                  icon: copiedPath ? "checkmark" : "doc.on.doc") {
                         Store.copy(project.path)
                         withAnimation(.snappy) { copiedPath = true }
@@ -764,7 +773,7 @@ struct ProjectDetail: View {
                     }
                 }
                 HStack(spacing: 2) {
-                    headerButton(store.isFavorite(project) ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti", shortcut: "⌘D",
+                    headerButton(store.isFavorite(project) ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti", shortcut: .favorite,
                                  icon: store.isFavorite(project) ? "star.fill" : "star", size: 14,
                                  color: store.isFavorite(project) ? .yellow : .secondary) {
                         withAnimation(.snappy) { store.toggleFavorite(project) }
@@ -780,7 +789,7 @@ struct ProjectDetail: View {
     }
 
     // SF Symbols differ in size at the same font size: `size` evens them out, at about 18 points wide or tall.
-    private func headerButton(_ title: String, shortcut: String? = nil, icon: String, size: CGFloat = 13,
+    private func headerButton(_ title: String, shortcut: AppShortcut? = nil, icon: String, size: CGFloat = 13,
                               color: Color = .secondary, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
@@ -789,7 +798,7 @@ struct ProjectDetail: View {
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(HeaderIconButtonStyle())
-        .help(shortcut.map { "\(title) (\($0))" } ?? title)
+        .help(shortcut.map { store.shortcuts.hint(title, $0) } ?? title)
         .accessibilityLabel(title)
     }
 
@@ -812,7 +821,7 @@ struct ProjectDetail: View {
                     .padding(.horizontal, 6)
             }
             .buttonStyle(.glassProminent)
-            .help("Nuova chat (⌘N)")
+            .help(store.shortcuts.hint("Nuova chat", .newChat))
 
             Button { store.continueLast(project) } label: {
                 Label("Continua ultima", systemImage: "arrow.uturn.forward")
@@ -984,21 +993,21 @@ struct ClaudeCollectionApp: App {
             }
             CommandGroup(replacing: .newItem) {
                 Button("Nuova chat") { store.selected.map(store.newChat) }
-                    .keyboardShortcut("n")
+                    .keyboardShortcut(store.shortcuts.shortcut(.newChat))
                     .disabled(store.selected == nil)
                 ContinueLastCommand(store: store, chats: store.chats)
                 Divider()
                 Button("Nuovo progetto…") { store.showNewProject = true }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .keyboardShortcut(store.shortcuts.shortcut(.newProject))
                     .disabled(store.roots.isEmpty)
                 Divider()
                 NewFileCommands()
             }
             CommandGroup(after: .sidebar) {
                 Picker("Vista", selection: $store.detailTab) {
-                    Text("Chat").tag(DetailTab.chats).keyboardShortcut("1")
-                    Text("File").tag(DetailTab.files).keyboardShortcut("2")
-                    Text("Git").tag(DetailTab.git).keyboardShortcut("3")
+                    Text("Chat").tag(DetailTab.chats).keyboardShortcut(store.shortcuts.shortcut(.chats))
+                    Text("File").tag(DetailTab.files).keyboardShortcut(store.shortcuts.shortcut(.files))
+                    Text("Git").tag(DetailTab.git).keyboardShortcut(store.shortcuts.shortcut(.git))
                 }
                 .pickerStyle(.inline)
                 Divider()
@@ -1008,28 +1017,33 @@ struct ClaudeCollectionApp: App {
                     .disabled(store.flatSidebar)
                 Divider()
                 Button("Aggiorna") { store.reload() }
-                    .keyboardShortcut("r")
+                    .keyboardShortcut(store.shortcuts.shortcut(.reload))
                 Divider()
+            }
+            CommandGroup(after: .textEditing) {
+                Button("Cerca un progetto") { store.searchRequests += 1 }
+                    .keyboardShortcut(store.shortcuts.shortcut(.search))
+                    .disabled(store.roots.isEmpty)
             }
             CommandMenu("Chat") {
                 ChatMenu(store: store, chats: store.chats)
             }
             CommandMenu("Progetto") {
                 Button("Mostra nel Finder") { store.selected.map { Store.reveal($0.path) } }
-                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .keyboardShortcut(store.shortcuts.shortcut(.reveal))
                     .disabled(store.selected == nil)
                 if Store.vscodeURL != nil {
                     Button("Apri in VS Code") { store.selected.map { Store.openInVSCode($0.path) } }
                         .disabled(store.selected == nil)
                 }
                 Button("Copia percorso") { store.selected.map { Store.copy($0.path) } }
-                    .keyboardShortcut("c", modifiers: [.command, .option])
+                    .keyboardShortcut(store.shortcuts.shortcut(.copyPath))
                     .disabled(store.selected == nil)
                 Divider()
                 Button(store.selected.map { store.isFavorite($0) ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti" } ?? "Aggiungi ai preferiti") {
                     store.selected.map(store.toggleFavorite)
                 }
-                .keyboardShortcut("d")
+                .keyboardShortcut(store.shortcuts.shortcut(.favorite))
                 .disabled(store.selected == nil)
             }
         }

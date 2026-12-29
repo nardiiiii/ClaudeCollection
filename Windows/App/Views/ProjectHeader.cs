@@ -69,7 +69,8 @@ sealed partial class ProjectHeader : Grid
         top.Children.Add(Ui.Row(12, folderButtons, Ui.Row(2, favorite, info)).At(0, 2));
         Children.Add(top.At(0));
 
-        newChat = BigButton(Icons.Add, "Nuova chat", "Nuova chat (Ctrl+N)", accent: true, () => { if (path is { } p) window.Dialogs.Run(() => window.Launch(p)); });
+        newChat = BigButton(Icons.Add, "Nuova chat", "Nuova chat", accent: true, () => { if (path is { } p) window.Dialogs.Run(() => window.Launch(p)); });
+        Ui.Hinted(newChat, store.Keys, "Nuova chat", Keys.NewChat);
         continueLast = BigButton(Icons.Forward, "Continua ultima", "Nessuna chat da continuare", accent: false,
             () => { if (path is { } p) window.Dialogs.Run(() => window.ContinueLast(p)); });
         var actions = Ui.Columns(Ui.Fit, Ui.Fit, Ui.Fit);
@@ -83,8 +84,11 @@ sealed partial class ProjectHeader : Grid
         copied = DispatcherQueue.CreateTimer();
         copied.Interval = TimeSpan.FromSeconds(1.5);
         copied.IsRepeating = false;
-        copied.Tick += (_, _) => { copied.Stop(); SetIcon(copy, Icons.Copy, "Copia percorso", "Ctrl+Maiusc+C"); };
+        copied.Tick += (_, _) => { copied.Stop(); SetIcon(copy, Icons.Copy, "Copia percorso", store.Keys.Text(Keys.CopyPath)); };
 
+        Ui.Hinted(openFolder, store.Keys, "Mostra in Esplora file", Keys.Reveal);
+        Ui.Hinted(copy, store.Keys, "Copia percorso", Keys.CopyPath);
+        store.Keys.Changed += ShowFavorite;
         store.RowsChanged += Refresh;
         store.ChatListChanged += Refresh;
     }
@@ -151,7 +155,7 @@ sealed partial class ProjectHeader : Grid
     {
         if (path is not { } project) return;
         var isFavorite = store.IsFavorite(project);
-        SetIcon(favorite, isFavorite ? Icons.StarFilled : Icons.Star, isFavorite ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti", "Ctrl+D");
+        SetIcon(favorite, isFavorite ? Icons.StarFilled : Icons.Star, isFavorite ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti", store.Keys.Text(Keys.Favorite));
         // Cleared, not null: an icon without a brush would not be drawn.
         if (isFavorite) ((FontIcon)favorite.Content).Foreground = new SolidColorBrush(Colors.Gold);
         else ((FontIcon)favorite.Content).ClearValue(IconElement.ForegroundProperty);
@@ -166,7 +170,7 @@ sealed partial class ProjectHeader : Grid
     {
         if (path is not { } project) return;
         Ui.Copy(project);
-        SetIcon(copy, Icons.Check, "Percorso copiato", "Ctrl+Maiusc+C");
+        SetIcon(copy, Icons.Check, "Percorso copiato", store.Keys.Text(Keys.CopyPath));
         copied.Stop();
         copied.Start();
     }

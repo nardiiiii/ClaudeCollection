@@ -191,11 +191,21 @@ try {
   Screenshot '13-scuro-git'
   [System.Windows.Forms.SendKeys]::SendWait('^,')
   Find 'Fine' Button | Out-Null
-  foreach ($page in 'Progetti', 'Claude', 'Chat', 'Limiti', 'Aggiornamenti') {
+  foreach ($page in 'Progetti', 'Claude', 'Chat', 'Scorciatoie', 'Limiti', 'Aggiornamenti') {
     Select-SettingsPage $page
     Screenshot "14-impostazioni-$($page.ToLower())"
   }
+  # Una scorciatoia cambiata vale subito, anche per la pagina dei messaggi e senza chiudere le impostazioni con Esc
+  Select-SettingsPage 'Scorciatoie'
+  Press 'Vista File: Ctrl+2'
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+  Press 'Vista File: Ctrl+2'
+  [System.Windows.Forms.SendKeys]::SendWait('^k')
+  Find 'Vista File: Ctrl+K' Button | Out-Null
+  Screenshot '14-impostazioni-scorciatoia-cambiata'
   Press 'Fine'
+  [System.Windows.Forms.SendKeys]::SendWait('^k')
+  Find 'prova.txt' Text | Out-Null
   Press 'Dettaglio dei limiti'
   Find 'Chiudi' Button | Out-Null
   Screenshot '15-scuro-limiti'

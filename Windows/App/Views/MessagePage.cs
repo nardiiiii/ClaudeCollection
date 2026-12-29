@@ -41,6 +41,7 @@ abstract partial class MessagePage : Grid
         Ui.OnSurface(web);
         Children.Add(web);
         ActualThemeChanged += (_, _) => SendTheme();
+        store.Keys.Changed += SendKeys;
         Loaded += (_, _) => { if (!hasStarted) window.Dialogs.Run(Prepare); };
     }
 
@@ -83,6 +84,7 @@ abstract partial class MessagePage : Grid
     {
         IsReady = false;
         isClosed = true;
+        store.Keys.Changed -= SendKeys;
         diagrams.Close();
         web.Close();
     }
@@ -105,6 +107,9 @@ abstract partial class MessagePage : Grid
 
     void SendTheme() => Send("theme", ("dark", ActualTheme == ElementTheme.Dark), ("accent", Ui.Accent(system, ActualTheme)));
 
+    /// The keys the page must hand over instead of using them.
+    void SendKeys() => Send("keys", ("all", new JsonArray([.. Keys.All.Select(s => store.Keys[s.Id]).OfType<KeyCombo>().Append(Keys.AlwaysReload).Select(c => (JsonNode)c.Raw)])));
+
     /// The page is empty and waits for its content.
     protected abstract void Started();
     /// What only a chat or only an agent can answer.
@@ -117,6 +122,7 @@ abstract partial class MessagePage : Grid
             case "ready":
                 IsReady = true;
                 SendTheme();
+                SendKeys();
                 Started();
                 break;
             case "link": window.Dialogs.Run(() => OpenLink(m.Text("url"))); break;

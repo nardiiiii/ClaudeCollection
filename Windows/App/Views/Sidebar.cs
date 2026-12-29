@@ -41,8 +41,8 @@ sealed partial class Sidebar : Grid
         // Settings stays here: Windows has no menu bar with that command.
         var tools = Ui.Row(2,
             ListOptions(),
-            Ui.IconButton(Icons.NewFolder, "Nuovo progetto (Ctrl+Maiusc+N)", () => window.Dialogs.Run(window.NewProject)),
-            Ui.IconButton(Icons.Settings, "Impostazioni (Ctrl+,)", () => window.Dialogs.Run(window.ShowSettings)));
+            Ui.Hinted(Ui.IconButton(Icons.NewFolder, "Nuovo progetto", () => window.Dialogs.Run(window.NewProject)), store.Keys, "Nuovo progetto", Keys.NewProject),
+            Ui.Hinted(Ui.IconButton(Icons.Settings, "Impostazioni", () => window.Dialogs.Run(window.ShowSettings)), store.Keys, "Impostazioni", Keys.Settings));
         tools.HorizontalAlignment = HorizontalAlignment.Right;
         var top = Ui.Column(6, tools, new LimitsPanel(window), search);
         top.Margin = new Thickness(12, 4, 12, 4);
@@ -281,21 +281,21 @@ sealed partial class Sidebar : Grid
         var menu = new MenuFlyout();
         void Run(Func<Task> work) => window.Dialogs.Run(work);
         // The keys act on the selected project, so they are shown only in its menu.
-        MenuFlyoutItem Item(string text, Action click, string? glyph, string keys, bool enabled = true)
+        MenuFlyoutItem Item(string text, Action click, string? glyph, string action, bool enabled = true)
         {
             var item = Ui.Item(text, click, glyph, enabled);
-            if (Store.Same(path, store.Selected)) item.KeyboardAcceleratorTextOverride = keys;
+            if (Store.Same(path, store.Selected)) item.KeyboardAcceleratorTextOverride = store.Keys.Text(action) ?? "";
             return item;
         }
         menu.Opening += (_, _) =>
         {
             menu.Items.Clear();
-            menu.Items.Add(Item("Nuova chat", () => window.Dialogs.Run(() => window.Launch(path)), Icons.Chat, "Ctrl+N"));
-            menu.Items.Add(Item("Continua ultima chat", () => window.Dialogs.Run(() => window.ContinueLast(path)), Icons.Forward, "Ctrl+Invio", hasChats));
+            menu.Items.Add(Item("Nuova chat", () => window.Dialogs.Run(() => window.Launch(path)), Icons.Chat, Keys.NewChat));
+            menu.Items.Add(Item("Continua ultima chat", () => window.Dialogs.Run(() => window.ContinueLast(path)), Icons.Forward, Keys.ContinueLast, hasChats));
             menu.Items.Add(new MenuFlyoutSeparator());
             var isFavorite = store.IsFavorite(path);
             menu.Items.Add(Item(isFavorite ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti",
-                () => window.Dialogs.Run(() => store.Toggle(store.Preferences.Favorites, path)), isFavorite ? Icons.StarFilled : Icons.Star, "Ctrl+D"));
+                () => window.Dialogs.Run(() => store.Toggle(store.Preferences.Favorites, path)), isFavorite ? Icons.StarFilled : Icons.Star, Keys.Favorite));
             menu.Items.Add(new MenuFlyoutSeparator());
             menu.Items.Add(Ui.Item("Apri", () => Run(() => { FileActions.Open(path); return Task.CompletedTask; }), Icons.Open));
             menu.Items.Add(Ui.Item("Anteprima", () => Run(() => files.Preview(FileItem.Folder(path))), Icons.Show));
@@ -311,8 +311,8 @@ sealed partial class Sidebar : Grid
             menu.Items.Add(Ui.Item("Nuova cartella", () => Run(() => Create(window, files, path, true)), Icons.NewFolder));
             menu.Items.Add(Ui.Item("Nuovo file", () => Run(() => Create(window, files, path, false)), Icons.File));
             menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(Item("Mostra in Esplora file", () => Ui.Reveal(path), Icons.Folder, "Ctrl+Maiusc+R"));
-            menu.Items.Add(Item("Copia percorso", () => Ui.Copy(path), Icons.Copy, "Ctrl+Maiusc+C"));
+            menu.Items.Add(Item("Mostra in Esplora file", () => Ui.Reveal(path), Icons.Folder, Keys.Reveal));
+            menu.Items.Add(Item("Copia percorso", () => Ui.Copy(path), Icons.Copy, Keys.CopyPath));
             menu.Items.Add(new MenuFlyoutSeparator());
             menu.Items.Add(Ui.Item("Sposta nel Cestino", () => Run(() => Trash(window, files, path)), Icons.Delete, !isFixed));
         };

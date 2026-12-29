@@ -47,7 +47,7 @@ sealed partial class ChatPage : Grid
         surface = Ui.IconButton(Icons.Terminal, ToTerminal, () => Run(SwitchSurface));
         close = Ui.IconButton(Icons.Close, "Chiudi la chat", () => Run(Close), 12);
         var create = Ui.IconButton(Icons.Add, "Nuova chat", () => Run(c => window.Launch(c.Path)));
-        ToolTipService.SetToolTip(create, "Nuova chat (Ctrl+N)");
+        Ui.Hinted(create, store.Keys, "Nuova chat", Keys.NewChat);
         header.Children.Add(Ui.Row(2, create, listButton, surface, close).At(0, 1));
         main.Children.Add(header);
 

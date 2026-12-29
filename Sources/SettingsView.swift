@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The pages of the settings, in the order of the sidebar. The last one opened is remembered.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case projects, claude, chat, limits, updates
+    case projects, claude, chat, shortcuts, limits, updates
 
     static let key = "settingsPage"
     var id: Self { self }
@@ -12,6 +12,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .projects: "Progetti"
         case .claude: "Claude"
         case .chat: "Chat"
+        case .shortcuts: "Scorciatoie"
         case .limits: "Limiti"
         case .updates: "Aggiornamenti"
         }
@@ -22,6 +23,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .projects: "folder"
         case .claude: "terminal"
         case .chat: "bubble.left.and.bubble.right"
+        case .shortcuts: "keyboard"
         case .limits: "gauge.with.dots.needle.50percent"
         case .updates: "arrow.triangle.2.circlepath"
         }
@@ -66,6 +68,7 @@ struct SettingsView: View {
         case .projects: projects
         case .claude: claude
         case .chat: chat
+        case .shortcuts: ShortcutSettings(store: store)
         case .limits: Section("Ore attive") { ActiveHoursSettings(limits: store.limits) }
         case .updates: updates
         }

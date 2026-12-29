@@ -113,6 +113,8 @@ struct ChatListPanel: View {
 struct SearchField: NSViewRepresentable {
     let placeholder: String
     @Binding var text: String
+    /// Each new value moves the focus here.
+    var focusRequests = 0
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
@@ -125,7 +127,10 @@ struct SearchField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: NSSearchField, context: Context) {
+        let wantsFocus = context.coordinator.parent.focusRequests != focusRequests
         context.coordinator.parent = self
+        // Later, because a hidden sidebar is only now being shown.
+        if wantsFocus { DispatchQueue.main.async { field.window?.makeFirstResponder(field) } }
         if field.stringValue != text { field.stringValue = text }
     }
 

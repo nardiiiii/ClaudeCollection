@@ -38,6 +38,8 @@ sealed class Store
 {
     public EngineClient Engine { get; } = new(EngineClient.DefaultProgram);
     public Preferences Preferences { get; } = Preferences.Load();
+    public Keys Keys => keys ??= new(Preferences);
+    Keys? keys;
     public JsonObject Rows { get; private set; } = [];
     public string Search { get; private set; } = "";
     public string? Selected { get; private set; }

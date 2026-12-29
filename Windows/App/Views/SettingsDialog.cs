@@ -140,6 +140,9 @@ sealed class SettingsDialog(MainWindow window, Updater updater, Notifications no
             ("chat", "Chat", Icons.Chat, Ui.Column(24,
                 Section("Chat nell'app", Ui.Column(12, list, Ui.Column(4, notify, blocked), stays)),
                 Section("Clawd", Ui.Column(8, clawd, Ui.Text("Recita quello che Claude sta facendo. Con un clic destro su di lui si apre il guardaroba.", 12, secondary: true, wrap: true))))),
+            ("shortcuts", "Scorciatoie", Icons.Keyboard, Ui.Column(12,
+                Card(new ShortcutSettings(window.Store.Keys)),
+                Ui.Text("Fai clic su una scorciatoia e premi i nuovi tasti: Canc la toglie, Esc annulla. F5 aggiorna sempre.", 12, secondary: true, wrap: true))),
             ("limits", "Limiti", Icons.Gauge, Section("Ore attive", new ActiveHours(window))),
             ("updates", "Aggiornamenti", Icons.Refresh, Card(Ui.Column(12, Ui.Text($"Versione {updater.InstalledVersion}"), Ui.Row(8, check, install, later), outcome))),
         ];

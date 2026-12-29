@@ -23,7 +23,7 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; i file nascosti si mostrano dalle Impostazioni. Le stesse azioni sono nel menu del tasto destro dei progetti nella barra laterale; le cartelle scelte nelle Impostazioni, e quelle che le contengono, non si possono rinominare né cestinare da lì
 - Apre la cartella del progetto nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)
 - Vista **Git**: grafo dei rami e dei commit, che parte dalle modifiche in corso, con i file e il diff di ogni passo; due pulsanti inviano e ricevono i commit (`git push` e `git pull`, solo se non serve un'unione)
-- Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera
+- Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera, che si cambiano nelle Impostazioni
 
 ## Requisiti
 
@@ -57,6 +57,7 @@ Le funzioni sono le stesse, con l'aspetto e le abitudini di ciascun sistema. Su 
 
 - chiudendo la finestra l'app resta attiva vicino all'orologio, così le chat continuano; si cambia nelle Impostazioni
 - le Impostazioni si aprono dalla barra laterale, perché non c'è la barra dei menu; per lo stesso motivo "Nuova cartella" e "Nuovo file" stanno solo nel menu del tasto destro
+- le scorciatoie usano Ctrl o un tasto funzione invece di ⌘, e si può cambiare anche quella delle Impostazioni, che sul Mac è sempre ⌘,; F5 aggiorna sempre
 - le immagini su internet nelle risposte si caricano dopo una conferma che mostra l'indirizzo completo
 - i file nominati nelle chat e nella vista Git si mostrano in Esplora file, senza aprirli
 - tornando a una chat da File o Git si ritrova il punto che si stava leggendo; sul Mac la chat riparte dal fondo

@@ -34,6 +34,9 @@ sealed class Preferences
     /// The user has been told, once, where the app goes.
     public bool KnowsTray { get; set; }
 
+    /// Only the keys the user changed, by action: see `Keys`. Empty for an action left without.
+    public Dictionary<string, string> Shortcuts { get; set; } = [];
+
     /// Clawd over the message box. What he and his minis wear, and the saved looks, are text that only the page reads.
     public bool ShowsClawd { get; set; } = true;
     public string ClawdOutfit { get; set; } = "";

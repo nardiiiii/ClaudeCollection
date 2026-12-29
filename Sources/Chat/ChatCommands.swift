@@ -58,9 +58,10 @@ struct ContinueLastCommand: View {
     @ObservedObject var chats: ChatManager
 
     var body: some View {
-        let chatOnScreen = store.detailTab == .chats && store.selected.flatMap { chats.visibleChat(in: $0.path) } != nil
+        // Only ⌘↩ belongs to the messages: other keys chosen for this action always work.
+        let givesWay = store.shortcuts[.continueLast] == .send && store.detailTab == .chats && store.selected.flatMap { chats.visibleChat(in: $0.path) } != nil
         Button("Continua ultima chat") { store.selected.map(store.continueLast) }
-            .keyboardShortcut(chatOnScreen ? nil : KeyboardShortcut(.return))
+            .keyboardShortcut(givesWay ? nil : store.shortcuts.shortcut(.continueLast))
             .disabled(store.selected?.chats.isEmpty ?? true)
     }
 }

@@ -871,12 +871,10 @@
 
   // With the focus in the page, a dialog of the app around it would not see Esc.
   // The keys of the app would stop here too: see Shortcuts.cs. The others, such as copying and zooming, stay with the page.
-  const APP_KEYS = [',', '1', '2', '3', 'd', 'f', 'n', 'r', 'Enter'];
-  const APP_SHIFT_KEYS = ['c', 'n', 'r'];
+  let appKeys = [];
   document.addEventListener('keydown', (event) => {
-    const name = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    const isKey = event.ctrlKey ? (event.shiftKey ? APP_SHIFT_KEYS : APP_KEYS).includes(name) : name === 'F5';
-    if (isKey && !event.altKey && !event.metaKey && !event.repeat) {
+    const pressed = (event.ctrlKey ? 'ctrl+' : '') + (event.shiftKey ? 'shift+' : '') + event.keyCode;
+    if (appKeys.includes(pressed) && !event.altKey && !event.metaKey && !event.repeat) {
       event.preventDefault();
       post({ type: 'key', code: event.keyCode, control: event.ctrlKey, shift: event.shiftKey });
     }
@@ -1766,6 +1764,7 @@
       case 'text': applyText(message); break;
       case 'fields': applyFields(message.fields); break;
       case 'theme': applyTheme(message); break;
+      case 'keys': appKeys = message.all || []; break;
       // The message just sent may still be on its way: from here on the page follows.
       case 'toBottom': scrollToBottom(); updateToBottom(); break;
       case 'tokens': applyTokenReply(message); break;

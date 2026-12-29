@@ -100,7 +100,7 @@ struct ChatView: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 2) {
-                icon("plus.bubble", "Nuova chat (⌘N)") { store.newChat(project) }
+                icon("plus.bubble", store.shortcuts.hint("Nuova chat", .newChat)) { store.newChat(project) }
                 icon("list.bullet", "Elenco chat") { chats.isListOpen.toggle() }
                     .popover(isPresented: showsPopover, arrowEdge: .bottom) {
                         ScrollView { list.padding(14) }
