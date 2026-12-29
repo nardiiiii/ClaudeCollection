@@ -320,6 +320,8 @@ final class LiveChat: ObservableObject, Identifiable {
     private(set) var dequeuedItemID: String?
     /// Known at the first turn. Without it, messages wait here for the end of the answer.
     private var takesQueue = false
+    /// The tasks Claude Code listed last as at work in the background. Each process has its own.
+    private var liveTasks: Set<String> = []
     /// A queued message was asked to go at once: the answer in progress may be cut short.
     private var isMakingWay = false
     /// The turn is over, and Claude Code is about to start another with the messages it has.
@@ -468,6 +470,7 @@ final class LiveChat: ObservableObject, Identifiable {
         generation += 1
         let g = generation
         takesQueue = false
+        liveTasks = []
         modelRequests = []
         startedModel = chosenModel
         do {
@@ -901,6 +904,12 @@ final class LiveChat: ObservableObject, Identifiable {
             phase = .thinking
         case .agent(let update):
             updateAgent(update)
+        case .liveTasks(let tasks):
+            // Only those listed before: one just started may not be in the list yet.
+            let gone = liveTasks.subtracting(tasks)
+            liveTasks = tasks
+            // Their end comes first. If it was missed, how they ended is unknown, but they are over.
+            for id in gone { updateAgent(AgentUpdate(taskID: id, toolUseID: nil, change: .ended(.interrupted))) }
         case .request(let request):
             guard !wasInterrupted else { transport?.send(.deny(requestId: request.id, message: "Interrotto dall'utente")); return }
             pending.append(request)
@@ -995,16 +1004,12 @@ final class LiveChat: ObservableObject, Identifiable {
     private func settleTurn() {
         finishStreaming(with: nil)
         pending = []
-        for i in items.indices.reversed() {
-            guard case .tool(var t) = items[i].content else {
-                if case .user = items[i].content { break }
-                continue
-            }
-            if t.outcome == .running {
-                t.outcome = wasInterrupted || isMakingWay || isStopping ? .interrupted : .failed
-                if t.diff == nil { t.diff = FileDiff.unplaced(tool: t.name, input: t.input) }
-                items[i].content = .tool(t)
-            }
+        // Also before the last message of the user, which may have been read in the middle of the turn.
+        for i in items.indices {
+            guard case .tool(var t) = items[i].content, t.outcome == .running else { continue }
+            t.outcome = wasInterrupted || isMakingWay || isStopping ? .interrupted : .failed
+            if t.diff == nil { t.diff = FileDiff.unplaced(tool: t.name, input: t.input) }
+            items[i].content = .tool(t)
         }
     }
 
@@ -1020,7 +1025,8 @@ final class LiveChat: ObservableObject, Identifiable {
     private func updateAgent(_ update: AgentUpdate) {
         // An agent woken up again keeps its task, but reports another action.
         let index = items.lastIndex {
-            guard case .tool(let t) = $0.content, t.isAgent || ["Bash", "Monitor"].contains(t.name) else { return false }
+            guard case .tool(let t) = $0.content,
+                  t.isAgent || t.isBackgroundShell || ["Bash", "PowerShell", "Monitor"].contains(t.name) else { return false }
             return t.agent?.taskID == update.taskID || t.id == update.toolUseID
         }
         guard let index, case .tool(var t) = items[index].content else { return }

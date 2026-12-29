@@ -32,6 +32,7 @@ import Testing
         case .answered(let id, _): "answered:\(id)"
         case .account: "account"
         case .agent(let u): "agent:\(u.taskID):\(u.toolUseID ?? "-"):\(u.change)"
+        case .liveTasks(let ids): "alive:\(ids.sorted().joined(separator: ","))"
         }
     }
     private func described(_ name: String) throws -> [String] { try fixture(name).map(describe) }
@@ -73,6 +74,17 @@ import Testing
         #expect(decode(#""subtype":"task_notification","tool_use_id":"t","status":"failed""#) == ["agent:k:t:ended(ClaudeCollection.ToolCall.Outcome.failed)"])
         #expect(decode(#""subtype":"task_updated","patch":{"status":"killed"}"#) == ["agent:k:-:ended(ClaudeCollection.ToolCall.Outcome.interrupted)"])
         #expect(decode(#""subtype":"task_updated","patch":{"is_backgrounded":true}"#) == [])
+    }
+
+    @Test func readsWhichTasksAreAlive() {
+        func alive(_ tasks: String) -> Set<String>? {
+            let events = ClaudeProtocol.decode(line: Data(#"{"type":"system","subtype":"background_tasks_changed"\#(tasks)}"#.utf8))
+            guard case .liveTasks(let ids)? = events.first else { return nil }
+            return ids
+        }
+        #expect(alive(#","tasks":[{"task_id":"a"},{"task_id":"b"}]"#) == ["a", "b"])
+        #expect(alive(#","tasks":[]"#) == [])
+        #expect(alive("") == nil) // unknown is not the same as none
     }
 
     @Test func asksForSuggestionsAndReadsThem() {

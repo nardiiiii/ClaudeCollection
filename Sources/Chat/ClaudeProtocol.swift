@@ -58,6 +58,8 @@ enum ClaudeEvent {
     case assistant([AssistantBlock], failure: TurnFailure?)
     case toolResults([ToolResult])
     case agent(AgentUpdate)
+    /// All the agents and commands at work in the background, by task.
+    case liveTasks(Set<String>)
     case request(PendingRequest)
     /// Claude no longer needs an answer to this request.
     case requestCancelled(String)
@@ -193,6 +195,8 @@ enum ClaudeProtocol {
             if let text = o["content"] as? String, !text.isEmpty { events.append(.notice(text)) }
         case "task_started", "task_progress", "task_updated", "task_notification":
             if let update = agentUpdate(o) { events.append(.agent(update)) }
+        case "background_tasks_changed":
+            if let tasks = o["tasks"] as? [JSONObject] { events.append(.liveTasks(Set(tasks.compactMap { $0["task_id"] as? String }))) }
         default: break
         }
         return events

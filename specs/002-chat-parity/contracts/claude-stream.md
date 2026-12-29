@@ -103,7 +103,13 @@ L'azione `Agent` che avvia un agente in background riesce subito, con `tool_use_
 
 La conversazione di ogni agente è in `<session-id>/subagents/agent-<id>.jsonl`, con lo stesso formato della chat; `agent-<id>.meta.json` la collega all'azione con `toolUseId`. Il rapporto finale può essere l'argomento `message` di un'azione `SubagentHandback`.
 
+### Attività ancora vive
+
+`system` / `background_tasks_changed` porta in `tasks` l'elenco completo delle attività in background (`task_id`), agenti e comandi, a ogni variazione. Chi esce dall'elenco non lavora più, anche se il messaggio della sua fine è andato perso: l'app lo segna come interrotto, perché non sa com'è finito. L'ordine rispetto a `task_started` non è garantito, quindi conta solo chi nell'elenco c'era già. L'elenco riguarda un solo processo e riparte vuoto. Ricavato dalle descrizioni presenti in Claude Code 2.1.358, non ancora osservato dal vivo.
+
 ### Comandi in background
+
+Su Windows l'azione può chiamarsi `PowerShell` invece di `Bash`.
 
 La fine si riconosce come per gli agenti, dal vivo e nella cronologia. Il file dell'output sta in una cartella temporanea: dopo un riavvio del Mac può non esserci più. I comandi finiscono con il processo della chat.
 

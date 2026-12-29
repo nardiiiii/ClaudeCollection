@@ -224,14 +224,33 @@ import Testing
     }
 
     /// Otherwise the chat would stay busy forever.
-    @Test func commandThatEndsBeforeItsResultIsOver() {
+    @Test(arguments: ["Bash", "PowerShell", "Monitor"])
+    func commandThatEndsBeforeItsResultIsOver(tool: String) {
         let (c, t) = world.readyChat()
         c.send("vai")
-        t.onEvents([.assistant([.toolUse(id: "s", name: "Bash", input: [:])], failure: nil),
+        t.onEvents([.assistant([.toolUse(id: "s", name: tool, input: [:])], failure: nil),
                     .agent(AgentUpdate(taskID: "k", toolUseID: "s", change: .started)),
                     .agent(AgentUpdate(taskID: "k", toolUseID: "s", change: .ended(.succeeded))),
                     launched("k"), .turnEnded(isError: false, message: nil)])
         #expect(c.backgroundTasks.map(\.shownOutcome) == [.succeeded] && !c.isBusy)
+    }
+
+    @Test func tasksThatLeaveTheListOfClaudeAreOverEvenIfTheirEndWasMissed() {
+        let (c, t) = chatWithBackgroundAgent()
+        t.onEvents([.liveTasks([])])
+        #expect(c.backgroundTasks.map(\.shownOutcome) == [.running]) // not listed yet
+        t.onEvents([.liveTasks(["k", "other"]), .liveTasks(["other"])])
+        #expect(c.backgroundTasks.map(\.shownOutcome) == [.interrupted] && !c.isBusy)
+    }
+
+    @Test func actionsBeforeAMessageReadDuringTheTurnEndWithIt() {
+        let (c, t) = world.readyChat()
+        c.send("vai")
+        t.onEvents([.takesQueue, .assistant([.toolUse(id: "a", name: "Agent", input: [:])], failure: nil)])
+        c.draft = "altro"
+        c.sendDraft()
+        t.onEvents([.messageTaken(c.queue[0].id), .turnEnded(isError: false, message: nil)])
+        #expect(!c.isBusy)
     }
 
     @Test func stoppingACommandWaitsForClaudeToReportItsEnd() async {
