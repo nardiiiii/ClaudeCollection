@@ -100,6 +100,7 @@ final class Engine {
         case "chats.list": return try await listChats(p.string("path"))
         case "folder.trust":
             FolderTrust.trust(try p.string("path"), defaults: defaults)
+            savePreferences()
             return [:]
         case "chat.open": return try await openChat(p)
         case "terminal.command": return try await terminalCommand(p)
@@ -123,6 +124,7 @@ final class Engine {
             guard let days = p.values["days"] as? [Int], let start = p.int("start"), let end = p.int("end"),
                   !days.isEmpty, days.allSatisfy((1...7).contains), 0 <= start, start < end, end <= 1440 else { throw EngineError.invalid("hours") }
             limits.hours = ActiveHours(days: Set(days), start: start, end: end)
+            savePreferences()
             return [:]
         case "limits.state": return EngineMessages.limits(limits, now: .now)
         default: throw EngineError(code: "unknownMethod", message: "Richiesta sconosciuta: \(method)")
@@ -152,7 +154,13 @@ final class Engine {
     }
 
     /// Ends every process, then calls back.
-    func shutDown(then: @escaping () -> Void) { chats.shutDownAll(then: then) }
+    func shutDown(then: @escaping () -> Void) {
+        savePreferences()
+        chats.shutDownAll(then: then)
+    }
+
+    /// Outside the Mac, preferences stay in memory until this is called: without it they are lost when the engine ends.
+    private func savePreferences() { defaults.synchronize() }
 
     // MARK: Projects
 

@@ -90,6 +90,20 @@ import Testing
         #expect(transport.sent.count == before + 1)
     }
 
+    #if os(Windows)
+    /// There, preferences are written only on request: the question would come back at every launch.
+    @MainActor @Test func trustIsWrittenToDisk() async throws {
+        let name = "claudeprojects-tests-\(UUID().uuidString)"
+        let file = URL.applicationSupportDirectory.appendingPathComponent("\(name).plist")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let engine = Engine(send: { _ in }, defaults: UserDefaults(suiteName: name)!, cache: nil,
+                            limitsFile: temporaryFolder().appendingPathComponent("limits.json"), locate: { nil })
+        _ = try await engine.answer("folder.trust", Params(["path": "C:\\progetti"]))
+        let saved = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as? [String: Any])
+        #expect(saved[FolderTrust.defaultsKey] as? [String] == ["C:\\progetti"])
+    }
+    #endif
+
     /// Reopening it would otherwise wait forever for the old terminal.
     @MainActor @Test func aChatClosedInTheTerminalEndsWithIt() async throws {
         var asked: [String] = []
