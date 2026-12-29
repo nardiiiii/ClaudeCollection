@@ -292,8 +292,13 @@ final class Store: ObservableObject {
         wantsSettings = true
     }
 
-    private func isDisplayed(_ chat: LiveChat) -> Bool {
+    /// The chat that the main window shows, or would show if it were open.
+    func isOnScreen(_ chat: LiveChat) -> Bool {
         detailTab == .chats && selectedPath == chat.projectPath && chats.visible[chat.projectPath] == chat.id
+    }
+
+    private func isDisplayed(_ chat: LiveChat) -> Bool {
+        isOnScreen(chat)
             && NSApp.windows.contains { $0.isVisible && $0.identifier?.rawValue.hasPrefix("main") == true }
     }
 
@@ -382,9 +387,12 @@ enum DetailTab: String, CaseIterable, Identifiable {
 
 struct ContentView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var chats: ChatManager
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @State private var search = ""
+    /// A busy chat of the sidebar whose closing needs the user's confirmation.
+    @State private var closing: LiveChat?
     @State private var columnVisibility = NavigationSplitViewVisibility.all
     @AppStorage("sortMode") private var sort: SortMode = .recent
 
@@ -400,9 +408,15 @@ struct ContentView: View {
     }
 
     /// Rows of the tree: the matching projects plus the containers above them.
-    private func treeRows() -> [(node: SidebarNode, depth: Int)] {
+    private func treeRows() -> [SidebarFolder] {
         let tree = SidebarNode.tree(store.projects.shown(search: search).filter { !store.isFavorite($0) }, sort: sort)
-        return SidebarNode.visible(tree, collapsed: search.isEmpty ? store.collapsed : [])
+        return SidebarNode.visible(tree, collapsed: search.isEmpty ? store.collapsed : []).map {
+            SidebarFolder(id: $0.node.id.path, project: $0.node.project, node: $0.node, depth: $0.depth)
+        }
+    }
+
+    private func flatRows(_ list: [Project]) -> [SidebarFolder] {
+        sorted(list).map { SidebarFolder(id: $0.path, project: $0, node: nil, depth: nil) }
     }
 
     var body: some View {
@@ -446,7 +460,7 @@ struct ContentView: View {
 
     private var sidebar: some View {
         let filtered = store.projects.filter { $0.matches(search) }
-        let favs = sorted(filtered.filter { store.isFavorite($0) })
+        let favs = flatRows(filtered.filter { store.isFavorite($0) })
         // Above the list, not over it: the panel has no background, and the rows would scroll behind its text.
         return VStack(spacing: 0) {
             LimitsPanel(limits: store.limits)
@@ -456,13 +470,13 @@ struct ContentView: View {
                 .padding(.vertical, 8)
             List(selection: $store.selectedPath) {
                 if !favs.isEmpty {
-                    Section("Preferiti") { ForEach(favs) { flatRow($0) } }
+                    Section("Preferiti") { rows(favs) }
                 }
                 Section(favs.isEmpty ? "Progetti" : "Altri progetti") {
                     if store.flatSidebar {
-                        ForEach(sorted(filtered.filter { !store.isFavorite($0) && $0.showsInFlatLists })) { flatRow($0) }
+                        rows(flatRows(filtered.filter { !store.isFavorite($0) && $0.showsInFlatLists }))
                     } else {
-                        ForEach(treeRows(), id: \.node.id) { treeRow($0.node, depth: $0.depth) }
+                        rows(treeRows())
                     }
                 }
             }
@@ -470,6 +484,7 @@ struct ContentView: View {
             // On the list itself, so that its rows scroll under the panel and blur.
             .safeAreaInset(edge: .bottom, spacing: 0) { OpenChatsPanel() }
             .clipped()
+            .confirmsClosing($closing)
         }
         .overlay {
             if filtered.isEmpty && !search.isEmpty {
@@ -509,11 +524,32 @@ struct ContentView: View {
         }
     }
 
+    /// The folders with their open chats. Each row is one stack, with the choice inside it, or List would build them all.
+    private func rows(_ folders: [SidebarFolder]) -> some View {
+        let rows = SidebarRow.rows(folders, path: { $0.project?.path }, chats: chats.chats, chatPath: { $0.projectPath }).map(SidebarItem.init)
+        return ForEach(rows) { item in
+            HStack(spacing: 0) {
+                switch item.row {
+                case .folder(let folder):
+                    if let node = folder.node { treeRow(node, depth: folder.depth ?? 0) } else if let p = folder.project { flatRow(p) }
+                case .chat(let chat, let folder, let isLast):
+                    SidebarChatRow(chat: chat, depth: folder.depth, isLast: isLast, isCurrent: store.isOnScreen(chat)) { store.showChat(id: chat.id) }
+                }
+            }
+            .badge(item.project?.chats.count ?? 0)
+            .tag(item.project?.path ?? "")
+            .selectionDisabled(item.project == nil)
+            .contextMenu {
+                switch item.row {
+                case .folder(let folder): if let p = folder.project { projectMenu(p) }
+                case .chat(let chat, _, _): CloseChatButton(chat: chat, chats: chats, closing: $closing)
+                }
+            }
+        }
+    }
+
     private func flatRow(_ p: Project) -> some View {
         ProjectRow(project: p, location: [store.roots.count > 1 && !p.isRoot ? p.rootName : "", p.location].filter { !$0.isEmpty }.joined(separator: "/"))
-            .badge(p.chats.count)
-            .tag(p.path)
-            .contextMenu { projectMenu(p) }
     }
 
     private func treeRow(_ node: SidebarNode, depth: Int) -> some View {
@@ -533,10 +569,6 @@ struct ContentView: View {
             }
         }
         .padding(.leading, CGFloat(depth) * 14)
-        .badge(node.project?.chats.count ?? 0)
-        .tag(node.project?.path ?? "")
-        .selectionDisabled(node.project == nil)
-        .contextMenu { if let p = node.project { projectMenu(p) } }
     }
 
     @ViewBuilder private func projectMenu(_ p: Project) -> some View {
@@ -552,6 +584,29 @@ struct ContentView: View {
         }
         Button("Copia percorso", systemImage: "doc.on.doc") { Store.copy(p.path) }
     }
+}
+
+/// A folder as the sidebar shows it: `node` and `depth` are nil in flat lists.
+private struct SidebarFolder {
+    let id: String
+    let project: Project?
+    let node: SidebarNode?
+    let depth: Int?
+}
+
+private struct SidebarItem: Identifiable {
+    /// Not a plain String: List would take it for a selection value.
+    enum ID: Hashable { case folder(String), chat(String) }
+    let row: SidebarRow<SidebarFolder, LiveChat>
+
+    var id: ID {
+        switch row {
+        case .folder(let folder): .folder(folder.id)
+        case .chat(let chat, _, _): .chat(chat.id)
+        }
+    }
+    /// Nil for a chat and for a folder that is only a level: neither can be selected.
+    var project: Project? { if case .folder(let folder) = row { folder.project } else { nil } }
 }
 
 struct ProjectRow: View {

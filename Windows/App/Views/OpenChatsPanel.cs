@@ -74,10 +74,12 @@ sealed partial class OpenChatsPanel : Grid
     /// The strip keeps room for the button; the list shows every chat.
     static int Fitting(double width) => Math.Max(1, (int)((width - Chrome) / Slot) - 1);
 
-    static string TitleOf(JsonObject chat) => chat.Text("title") is { Length: > 0 } title ? title : "Nuova chat";
+    internal static string TitleOf(JsonObject chat) => TitleOf(chat.Text("title"));
+
+    internal static string TitleOf(string title) => title is { Length: > 0 } ? title : "Nuova chat";
 
     /// The state in words, as the Mac's tooltips say it.
-    static string Words(string status) => status switch
+    internal static string Words(string status) => status switch
     {
         "working" => "Al lavoro",
         "waiting" => "Claude aspetta una tua risposta",
@@ -138,12 +140,12 @@ sealed partial class OpenChatsPanel : Grid
 
     void Show(string id) => window.Dialogs.Run(() => store.ShowOpenChat(id));
 
-    void Close(string id) => window.Dialogs.Run(() => CloseChat(id));
+    void Close(string id) => window.Dialogs.Run(() => CloseChat(window, id));
 
     /// A busy chat asks first; closing it stops Claude.
-    async Task CloseChat(string id)
+    internal static async Task CloseChat(MainWindow window, string id)
     {
-        var chat = store.OpenChats.FirstOrDefault(c => c.Text("id") == id);
+        var chat = window.Store.OpenChats.FirstOrDefault(c => c.Text("id") == id);
         var busy = chat?.Flag("isBusy") ?? false;
         if (busy && chat is { } shown)
         {
@@ -153,7 +155,7 @@ sealed partial class OpenChatsPanel : Grid
                 : $"“{title}” è ancora al lavoro. La conversazione resta salvata.";
             if (!await window.Dialogs.Confirm("Interrompere Claude e chiudere la chat?", message, "Interrompi e chiudi")) return;
         }
-        await store.Ask(id, "chat.close", new JsonObject { ["confirmed"] = busy });
+        await window.Store.Ask(id, "chat.close", new JsonObject { ["confirmed"] = busy });
     }
 
     static Color Hsb(double hue, double saturation, double brightness)
@@ -173,7 +175,7 @@ sealed partial class OpenChatsPanel : Grid
     }
 
     /// The Mac's avatar: a symmetric 5×5 pattern and a colour, both from the chat's id, so a chat always looks the same.
-    static Border Avatar(string id)
+    internal static Border Avatar(string id)
     {
         // FNV-1a, as on the Mac: the string hash of .NET can change at each launch.
         var hash = 0xcbf29ce484222325UL;
@@ -235,7 +237,7 @@ sealed partial class OpenChatsPanel : Grid
     }
 
     /// The state of a chat in the list, as on the Mac: a ring while Claude works, otherwise a symbol.
-    sealed class RowStatus : Grid
+    internal sealed class RowStatus : Grid
     {
         readonly ProgressRing ring = new() { Width = 14, Height = 14, MinWidth = 14, MinHeight = 14, Visibility = Visibility.Collapsed };
         readonly FontIcon icon = new() { FontSize = 14 };

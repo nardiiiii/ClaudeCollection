@@ -130,6 +130,33 @@ import Testing
         #expect(try await rows(["favorites": [Paths.join(base, "beta")]]).contains("1:beta") == false)
     }
 
+    @MainActor @Test func openChatsFollowTheirFolderEvenWhenCollapsed() async throws {
+        let engine = engine(FakeWorld()) { _ in }
+        let root = temporaryFolder(), fm = FileManager.default
+        for p in ["gruppo/alfa", "beta"] {
+            try fm.createDirectory(at: root.appendingPathComponent(p), withIntermediateDirectories: true)
+            #expect(fm.createFile(atPath: root.appendingPathComponent(p + "/README.md").path, contents: nil))
+        }
+        let base = Paths.native(root)
+        let group = Paths.join(base, "gruppo"), beta = Paths.join(base, "beta")
+        _ = try await engine.answer("projects.scan", Params(["roots": [base]]))
+        var chats: [String: String] = [:]
+        for path in [group, beta] {
+            _ = try await engine.answer("folder.trust", Params(["path": path]))
+            chats[try #require(try await engine.answer("chat.open", Params(["path": path]))["chat"] as? String)] = URL(fileURLWithPath: path).lastPathComponent
+        }
+        func rows(_ p: JSONObject) async throws -> [[String]] {
+            let answer = try await engine.answer("projects.rows", Params(p.merging(["sort": "name", "favorites": [beta]]) { $1 }))
+            return ["favorites", "projects"].map { list in
+                (answer[list] as? [JSONObject] ?? []).map { row in
+                    (row["chat"] as? String).map { "chat di \(chats[$0] ?? "?")" } ?? row["name"] as? String ?? ""
+                }
+            }
+        }
+        #expect(try await rows([:]) == [["beta", "chat di beta"], [root.lastPathComponent, "gruppo", "chat di gruppo", "alfa"]])
+        #expect(try await rows(["collapsed": [group]]) == [["beta", "chat di beta"], [root.lastPathComponent, "gruppo", "chat di gruppo"]])
+    }
+
     /// The interface rebuilds the Git view from what changed: anything missing would stay old on screen.
     @MainActor @Test func gitEventsRebuildTheSnapshot() async throws {
         let repo = try TemporaryRepository()

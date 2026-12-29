@@ -32,14 +32,7 @@ struct OpenChatsPanel: View {
             .padding(.top, Self.blurHeight)
             // The projects blur before reaching the panel, however tall it is.
             .background { ProgressiveBlur(ramp: Self.blurHeight, fades: false, radius: 3) }
-            .confirmationDialog("Interrompere Claude e chiudere la chat?", isPresented: Binding { closing != nil } set: { if !$0 { closing = nil } },
-                                presenting: closing) { chat in
-                Button("Interrompi e chiudi", role: .destructive) { chats.close(chat) }
-                Button("Annulla", role: .cancel) {}
-            } message: { chat in
-                Text(chat.isWaiting ? "In “\(chat.title)” Claude aspetta una tua risposta. La conversazione resta salvata."
-                    : "“\(chat.title)” è ancora al lavoro. La conversazione resta salvata.")
-            }
+            .confirmsClosing($closing)
         }
     }
 
@@ -47,9 +40,9 @@ struct OpenChatsPanel: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(chats.chats) { chat in
-                    OpenChatRow(chat: chat, isCurrent: isCurrent(chat)) { store.showChat(id: chat.id) }
+                    OpenChatRow(chat: chat, isCurrent: store.isOnScreen(chat)) { store.showChat(id: chat.id) }
                         .frame(height: Self.slot)
-                        .contextMenu { menu(chat) }
+                        .contextMenu { CloseChatButton(chat: chat, chats: chats, closing: $closing) }
                 }
             }
         }
@@ -60,8 +53,8 @@ struct OpenChatsPanel: View {
     private var strip: some View {
         HStack(spacing: 0) {
             ForEach(chats.chats.prefix(fitting)) { chat in
-                OpenChatIcon(chat: chat, isCurrent: isCurrent(chat)) { store.showChat(id: chat.id) }
-                    .contextMenu { menu(chat) }
+                OpenChatIcon(chat: chat, isCurrent: store.isOnScreen(chat)) { store.showChat(id: chat.id) }
+                    .contextMenu { CloseChatButton(chat: chat, chats: chats, closing: $closing) }
             }
             Spacer(minLength: 0)
             Button { withAnimation(.snappy) { isExpanded.toggle() } } label: {
@@ -79,21 +72,48 @@ struct OpenChatsPanel: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
+}
 
-    @ViewBuilder private func menu(_ chat: LiveChat) -> some View {
+/// The confirmation for closing a busy chat, shown over the panel.
+private struct ClosingConfirmation: ViewModifier {
+    @EnvironmentObject var chats: ChatManager
+    @Binding var closing: LiveChat?
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog("Interrompere Claude e chiudere la chat?", isPresented: Binding { closing != nil } set: { if !$0 { closing = nil } },
+                                presenting: closing) { chat in
+                Button("Interrompi e chiudi", role: .destructive) { chats.close(chat) }
+                Button("Annulla", role: .cancel) {}
+            } message: { chat in
+                Text(chat.isWaiting ? "In “\(chat.title)” Claude aspetta una tua risposta. La conversazione resta salvata."
+                    : "“\(chat.title)” è ancora al lavoro. La conversazione resta salvata.")
+            }
+    }
+}
+
+extension View {
+    func confirmsClosing(_ closing: Binding<LiveChat?>) -> some View {
+        modifier(ClosingConfirmation(closing: closing))
+    }
+}
+
+/// Closes a chat at once, or asks first when Claude is still working in it.
+struct CloseChatButton: View {
+    let chat: LiveChat
+    let chats: ChatManager
+    @Binding var closing: LiveChat?
+
+    var body: some View {
         Button("Chiudi chat", systemImage: "xmark") {
             if chat.isBusy { closing = chat } else { chats.close(chat) }
         }
-    }
-
-    private func isCurrent(_ chat: LiveChat) -> Bool {
-        store.detailTab == .chats && store.selectedPath == chat.projectPath && chats.visible[chat.projectPath] == chat.id
     }
 }
 
 /// Background of a row or an icon: full when selected, lighter under the pointer.
 /// Goes inside the button's label: outside, only the drawn pixels of the label take clicks.
-private struct Highlight: ViewModifier {
+struct Highlight: ViewModifier {
     let isOn: Bool
     @State private var hover = false
 
@@ -167,7 +187,7 @@ private struct OpenChatRow: View {
     }
 }
 
-private struct ChatStatusIcon: View {
+struct ChatStatusIcon: View {
     let status: LiveChat.Status
 
     var body: some View {
@@ -182,12 +202,14 @@ private struct ChatStatusIcon: View {
         }
         .font(.callout)
         .frame(width: 18, height: 18)
-        .help(label)
-        .accessibilityLabel(label)
+        .help(status.label)
+        .accessibilityLabel(status.label)
     }
+}
 
-    private var label: String {
-        switch status {
+extension LiveChat.Status {
+    var label: String {
+        switch self {
         case .working: "Al lavoro"
         case .waiting: "Claude aspetta una tua risposta"
         case .failed: "Si è fermata per un errore"

@@ -197,8 +197,22 @@ final class Engine {
                 return r
             }
         }
-        return ["favorites": flat(matching.filter(isFavorite)), "projects": list, "total": known.count,
+        return ["favorites": withChats(flat(matching.filter(isFavorite))), "projects": withChats(list), "total": known.count,
                 "containers": known.filter(\.isContainer).map { ["path": $0.path, "isRoot": $0.isRoot] as JSONObject }]
+    }
+
+    /// Adds the open chats under their folders. A folder that is only a level has its chats among the favorites.
+    private func withChats(_ folders: [JSONObject]) -> [JSONObject] {
+        SidebarRow.rows(folders, path: { $0["selectable"] as? Bool == true ? $0["path"] as? String : nil }, chats: chats.chats, chatPath: \.projectPath).map {
+            switch $0 {
+            case .folder(let folder): return folder
+            case .chat(let chat, let folder, let isLast):
+                var r: JSONObject = ["path": chat.projectPath, "chat": chat.id, "name": chat.title, "status": EngineMessages.name(chat.status),
+                                     "isLast": isLast, "selectable": false]
+                r["depth"] = folder["depth"]
+                return r
+            }
+        }
     }
 
     private func row(_ q: Project, location: String?) -> JSONObject {

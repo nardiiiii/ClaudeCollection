@@ -18,7 +18,7 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - Permette di mettere **messaggi in coda** mentre Claude lavora: li legge al primo passo utile, senza aspettare la fine della risposta. Con **Invia subito** si ferma e legge il messaggio all'istante
 - Le chat dentro l'app partono con i permessi in modalità **Automatica**: Claude valuta da sé quali azioni sono sicure. Si cambia in ogni chat, o per tutte con `permissions.defaultMode` in `~/.claude/settings.json` (`"default"` per chiedere sempre)
 - **Allega file** ai messaggi con la graffetta, trascinandoli o incollandoli, screenshot compresi, con anteprima per le immagini
-- Tiene al lavoro **più chat insieme**, con indicatori nell'elenco dei progetti, notifiche e un riquadro in basso nella barra laterale con tutte le chat aperte e il loro stato
+- Tiene al lavoro **più chat insieme**, con indicatori nell'elenco dei progetti, notifiche e un riquadro in basso nella barra laterale con tutte le chat aperte e il loro stato; le chat aperte compaiono anche sotto il loro progetto nella barra laterale, anche se la cartella è compressa, e un clic le apre
 - Elenca le **chat precedenti** di ogni progetto e le riprende, anche se iniziate nel terminale
 - Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; i file nascosti si mostrano dalle Impostazioni
 - Apre la cartella del progetto nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)

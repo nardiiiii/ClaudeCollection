@@ -94,6 +94,8 @@ try {
   if (-not (Test-Path "$demo\prova.txt")) { throw 'Il file approvato non esiste' }
   Start-Sleep 4 # il primo diagramma avvia una pagina a parte
   Screenshot '4-risposta'
+  # La chat aperta deve comparire sotto il suo progetto nella barra laterale
+  Screenshot '4e-barra-laterale'
 
   # Un agente e un comando in background, ancora in corso
   (Find 'Messaggio').SetFocus()

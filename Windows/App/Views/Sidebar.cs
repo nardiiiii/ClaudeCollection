@@ -4,6 +4,7 @@ using ClaudeCollection.Engines;
 using ClaudeCollection.Model;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Markup;
 
 namespace ClaudeCollection.Views;
@@ -14,10 +15,12 @@ sealed partial class Sidebar : Grid
     /// Date is the last chat's time in milliseconds, kept raw: the words for it are made when the row is drawn.
     /// Location is null in the tree (where the indentation shows it) and a string in flat lists.
     sealed record Row(string Path, string Name, string? Location, int Chats, int Depth, bool? Expanded, string Activity, bool Favorite, bool Selectable,
-        bool IsContainer, double? Date, bool IsHeader = false)
+        bool IsContainer, double? Date, bool IsHeader = false, string Chat = "", string Status = "", bool IsLast = false)
     {
+        /// An open chat, under the folder of `Path`.
+        public bool IsChat => Chat != "";
         /// What Windows reads aloud.
-        public override string ToString() => Name;
+        public override string ToString() => IsChat ? $"{OpenChatsPanel.TitleOf(Name)}, {OpenChatsPanel.Words(Status)}" : Name;
     }
 
     readonly MainWindow window;
@@ -47,19 +50,27 @@ sealed partial class Sidebar : Grid
 
         list = new ListView
         {
-            ItemsSource = rows, SelectionMode = ListViewSelectionMode.Single,
+            ItemsSource = rows, SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true,
             // Only the visible rows are built: there can be thousands.
             ItemTemplate = (DataTemplate)XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Grid/></DataTemplate>"),
         };
         list.ContainerContentChanging += Fill;
         // A container of a favourite is not selectable itself: its click selects that favourite, as on the Mac.
-        list.SelectionChanged += (_, _) => { if (!isUpdating && list.SelectedItem is Row row) { store.Select(row.Path); if (!row.Selectable) Select(); } };
+        list.SelectionChanged += (_, _) =>
+        {
+            if (isUpdating || list.SelectedItem is not Row row) return;
+            // The selection stays on a project: the arrows pass over the chats without opening them.
+            if (!row.IsChat) store.Select(row.Path);
+            if (!row.Selectable) Select();
+        };
+        list.ItemClick += (_, e) => { if (e.ClickedItem is Row { IsChat: true } row) window.Dialogs.Run(() => store.ShowOpenChat(row.Chat)); };
         Children.Add(list.At(1));
         Children.Add(empty.At(1));
         Children.Add(new OpenChatsPanel(window).At(2));
 
         store.RowsChanged += Update;
-        store.SelectionChanged += Select;
+        store.SelectionChanged += () => { Select(); MarkCurrent(); };
+        window.TabChanged += MarkCurrent;
         Update();
     }
 
@@ -94,7 +105,8 @@ sealed partial class Sidebar : Grid
     static double? Date(JsonObject o) => o["date"] is JsonValue v && v.TryGetValue(out double ms) ? ms : null;
 
     static Row Read(JsonObject o, bool favorite) => new(o.Text("path"), o.Text("name"), Location(o), (int)o.Number("chats"), (int)o.Number("depth"),
-        o["expanded"] == null ? null : o.Flag("expanded"), o.Text("activity"), favorite, o.Flag("selectable"), o.Flag("isContainer"), Date(o));
+        o["expanded"] == null ? null : o.Flag("expanded"), o.Text("activity"), favorite, o.Flag("selectable"), o.Flag("isContainer"), Date(o),
+        Chat: o.Text("chat"), Status: o.Text("status"), IsLast: o.Flag("isLast"));
 
     static Row Header(string name) => new("", name, null, 0, 0, null, "", false, false, false, null, true);
 
@@ -117,6 +129,7 @@ sealed partial class Sidebar : Grid
         while (rows.Count > wanted.Count) rows.RemoveAt(rows.Count - 1);
         isUpdating = false;
         Select();
+        MarkCurrent();
         ShowEmpty(wanted.Count == 0);
     }
 
@@ -126,6 +139,15 @@ sealed partial class Sidebar : Grid
         list.SelectedItem = rows.FirstOrDefault(r => r.Selectable && Store.Same(r.Path, store.Selected));
         isUpdating = false;
     }
+
+    /// The chat on screen has its own background. Painted on the rows already drawn: replacing them would take the keyboard focus away.
+    void MarkCurrent()
+    {
+        for (var i = 0; i < rows.Count; i++)
+            if (rows[i].IsChat && (list.ContainerFromIndex(i) as ListViewItem)?.ContentTemplateRoot is Grid { Tag: Border highlight }) Mark(highlight, rows[i]);
+    }
+
+    void Mark(Border highlight, Row row) => highlight.Background = window.ShowsChats && store.VisibleChat?.Id == row.Chat ? Ui.Tint(40) : null;
 
     void ShowEmpty(bool isEmpty)
     {
@@ -152,12 +174,15 @@ sealed partial class Sidebar : Grid
         if (e.ItemContainer.ContentTemplateRoot is not Grid cell) return;
         cell.Children.Clear();
         cell.ColumnDefinitions.Clear();
+        cell.Tag = null;
         e.ItemContainer.ContextFlyout = null;
         if (e.InRecycleQueue || e.Item is not Row row) return;
         e.Handled = true;
         e.ItemContainer.IsHitTestVisible = !row.IsHeader;
         e.ItemContainer.MinHeight = 32;
         e.ItemContainer.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        // The line of a chat takes the whole height, to meet that of the next row.
+        e.ItemContainer.VerticalContentAlignment = row.IsChat ? VerticalAlignment.Stretch : VerticalAlignment.Center;
         if (row.IsHeader)
         {
             var title = Ui.Text(row.Name, 12, secondary: true, bold: true);
@@ -165,7 +190,9 @@ sealed partial class Sidebar : Grid
             cell.Children.Add(title);
             return;
         }
-        foreach (var width in new[] { new GridLength(row.Favorite || store.Preferences.Flat ? 0 : row.Depth * 14 + 24), Ui.Rest, Ui.Fit }) cell.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        var indent = row.Favorite || store.Preferences.Flat ? 0 : row.Depth * 14 + 24;
+        if (row.IsChat) { FillChat(cell, e.ItemContainer, row, indent); return; }
+        foreach (var width in new[] { new GridLength(indent), Ui.Rest, Ui.Fit }) cell.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
         if (row.Expanded is { } isExpanded)
         {
             var arrow = Ui.IconButton(isExpanded ? Icons.Down : Icons.Right, isExpanded ? "Comprimi" : "Espandi",
@@ -199,6 +226,52 @@ sealed partial class Sidebar : Grid
         cell.Children.Add(side.At(0, 2));
         ToolTipService.SetToolTip(cell, row.Path);
         if (row.Selectable) e.ItemContainer.ContextFlyout = ProjectMenu(window, row.Path, row.Chats > 0);
+    }
+
+    /// A chat, joined to its folder by a line that starts under the folder's icon. `indent` is where that icon starts.
+    void FillChat(Grid cell, SelectorItem container, Row row, double indent)
+    {
+        const double elbow = 10;
+        var center = indent + 7;
+        cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(center + elbow + 2) });
+        cell.ColumnDefinitions.Add(new ColumnDefinition { Width = Ui.Rest });
+
+        var line = new Grid();
+        line.RowDefinitions.Add(new RowDefinition { Height = Ui.Rest });
+        line.RowDefinitions.Add(new RowDefinition { Height = Ui.Rest });
+        var down = new Microsoft.UI.Xaml.Shapes.Rectangle { Width = 1, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(center, 0, 0, 0) };
+        if (!row.IsLast) SetRowSpan(down, 2);
+        var across = new Microsoft.UI.Xaml.Shapes.Rectangle
+        {
+            Width = elbow, Height = 1, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(center, 0, 0, 0),
+        };
+        foreach (var part in new[] { down, across })
+        {
+            Ui.Themed(part, "TextFillColorDisabledBrush", brush => part.Fill = brush);
+            line.Children.Add(part);
+        }
+        cell.Children.Add(line.At(0, 0));
+
+        var title = Ui.Text(OpenChatsPanel.TitleOf(row.Name), 13);
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        title.TextWrapping = TextWrapping.NoWrap;
+        title.VerticalAlignment = VerticalAlignment.Center;
+        var status = new OpenChatsPanel.RowStatus();
+        status.Show(row.Status);
+        var content = Ui.Columns(Ui.Fit, Ui.Rest, Ui.Fit);
+        content.ColumnSpacing = 6;
+        content.Children.Add(OpenChatsPanel.Avatar(row.Chat).At(0, 0));
+        content.Children.Add(title.At(0, 1));
+        content.Children.Add(status.At(0, 2));
+        var highlight = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(4, 2, 4, 2), Margin = new Thickness(0, 2, 0, 2), Child = content };
+        Mark(highlight, row);
+        cell.Tag = highlight;
+        cell.Children.Add(highlight.At(0, 1));
+
+        ToolTipService.SetToolTip(cell, $"{OpenChatsPanel.TitleOf(row.Name)}\n{OpenChatsPanel.Words(row.Status)}");
+        var menu = new MenuFlyout();
+        menu.Items.Add(Ui.Item("Chiudi chat", () => window.Dialogs.Run(() => OpenChatsPanel.CloseChat(window, row.Chat)), Icons.Close));
+        container.ContextFlyout = menu;
     }
 
     public static MenuFlyout ProjectMenu(MainWindow window, string path, bool hasChats = true)

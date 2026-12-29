@@ -30,7 +30,7 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 | `configure` | `extraFlags`, `displayedChat` (o `null`), `foreground`, `limits: true` per avviare le letture dei limiti, `timeZone` (nome IANA, "Europe/Rome"), perché Foundation non riconosce il fuso di un Windows non in inglese; solo i campi da cambiare |
 | `claude.status` | → `installed`, `path`, `version`, `outdated`, `minimum` |
 | `projects.scan` | `roots` → `count`, `latest`, `missingRoots`; una nuova richiesta annulla la precedente (`cancelled`) |
-| `projects.rows` | `search`, `sort`, `favorites`, `collapsed`, `flat` → righe della barra laterale già in ordine, con livello e attività |
+| `projects.rows` | `search`, `sort`, `favorites`, `collapsed`, `flat` → righe della barra laterale già in ordine, con livello e attività; le chat aperte stanno subito sotto la loro cartella ([contratto](../../006-sidebar-sessions/contracts/projects-rows.md)) |
 | `projects.info` | `path` → la riga del progetto, anche se la barra laterale non la mostra, con `root` e `inside` (quanti progetti contiene); `unknownProject` se non è nell'elenco |
 | `projects.recent` | → `projects`: gli ultimi 10 con attività, ognuno con `path`, `name` e le ultime 8 chat (`id`, `title` o `null` se non ancora letta, `date`); per il menu dell'area di notifica |
 | `projects.create` | `name`, `root` → `path` |
