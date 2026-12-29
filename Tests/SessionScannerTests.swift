@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import ClaudeCollection
 
@@ -24,5 +25,25 @@ import Testing
         #if canImport(Darwin)
         #expect(ToolDescription.displayPath("/private/tmp/a.swift", project: "/tmp") == "a.swift")
         #endif
+    }
+}
+
+@Suite struct FolderTests {
+    @Test func aRenamedFolderTakesOnlyItsContentAlong() {
+        let s = Paths.separator
+        let old = Paths.native(URL(fileURLWithPath: "/lavoro/app")), new = Paths.native(URL(fileURLWithPath: "/lavoro/sito"))
+        #expect(Paths.moved(old, from: old, to: new) == new)
+        #expect(Paths.moved(old + s + "web", from: old, to: new) == new + s + "web")
+        #expect(Paths.moved(old + "2", from: old, to: new) == old + "2")
+    }
+
+    @Test func aFolderIsNeverCopiedIntoItself() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let inner = folder.appendingPathComponent("dentro")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(throws: CopyIntoItselfError.self) { try FileOps.copy([folder], into: folder) }
+        #expect(throws: CopyIntoItselfError.self) { try FileOps.copy([folder], into: inner) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: inner.path).isEmpty)
     }
 }

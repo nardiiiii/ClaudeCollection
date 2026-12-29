@@ -78,6 +78,12 @@ final class FileNode: Identifiable, Hashable {
     func hash(into h: inout Hasher) { h.combine(url) }
 }
 
+/// Copying a folder into itself would go on without end.
+struct CopyIntoItselfError: LocalizedError {
+    let name: String
+    var errorDescription: String? { "Non puoi copiare “\(name)” dentro sé stessa." }
+}
+
 enum FileOps {
     static let fm = FileManager.default
 
@@ -97,6 +103,10 @@ enum FileOps {
     }
 
     static func copy(_ urls: [URL], into dir: URL) throws {
+        let target = dir.standardizedFileURL.path
+        for u in urls where Paths.same(target, u.standardizedFileURL.path) || Paths.relative(target, to: u.standardizedFileURL.path) != nil {
+            throw CopyIntoItselfError(name: u.lastPathComponent)
+        }
         for u in urls {
             let dest = u.deletingLastPathComponent().standardizedFileURL == dir.standardizedFileURL
                 ? uniqueURL(for: u.lastPathComponent, in: dir)

@@ -20,7 +20,7 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - **Allega file** ai messaggi con la graffetta, trascinandoli o incollandoli, screenshot compresi, con anteprima per le immagini
 - Tiene al lavoro **più chat insieme**, con indicatori nell'elenco dei progetti, notifiche e un riquadro in basso nella barra laterale con tutte le chat aperte e il loro stato; le chat aperte compaiono anche sotto il loro progetto nella barra laterale, anche se la cartella è compressa, e un clic le apre
 - Elenca le **chat precedenti** di ogni progetto e le riprende, anche se iniziate nel terminale
-- Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; i file nascosti si mostrano dalle Impostazioni
+- Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; i file nascosti si mostrano dalle Impostazioni. Le stesse azioni sono nel menu del tasto destro dei progetti nella barra laterale; le cartelle scelte nelle Impostazioni, e quelle che le contengono, non si possono rinominare né cestinare da lì
 - Apre la cartella del progetto nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)
 - Vista **Git**: grafo dei rami e dei commit, che parte dalle modifiche in corso, con i file e il diff di ogni passo; due pulsanti inviano e ricevono i commit (`git push` e `git pull`, solo se non serve un'unione)
 - Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera
@@ -89,6 +89,7 @@ Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è 
 | `Sources/Chat/` | chat dentro l'app: dialogo con Claude Code, conversazione, consensi, terminale incorporato, notifiche |
 | `Sources/Limits/` | limiti dell'abbonamento: letture, previsione, riquadro e grafico |
 | `Sources/Files.swift` | vista File (navigazione e operazioni sui file) |
+| `Sources/ProjectFiles.swift` | le stesse operazioni sui progetti della barra laterale |
 | `Sources/Git/` | vista Git: lettura del repository, modifiche, cronologia e grafo |
 | `Sources/Updates.swift` | controllo e installazione degli aggiornamenti |
 | `Resources/web/` | pagina e librerie che disegnano formule e diagrammi, copiate nell'app dagli script |

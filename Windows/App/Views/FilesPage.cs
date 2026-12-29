@@ -23,13 +23,6 @@ sealed partial class FilesPage : Grid
 {
     enum SortKey { Name, Date, Size }
 
-    /// A file or folder of the project, as the engine lists it.
-    sealed record FileItem(string Path, string Name, bool IsDirectory, double? Size, double? Date)
-    {
-        public static FileItem From(JsonObject o) =>
-            new(o.Text("path"), o.Text("name"), o.Flag("isDirectory"), Optional(o, "size"), Optional(o, "date"));
-    }
-
     /// One line of the list. Folder is the place of a search result, empty in the tree.
     sealed record Row(FileItem Item, int Depth, bool? Expanded, string Folder)
     {
@@ -38,10 +31,10 @@ sealed partial class FilesPage : Grid
     }
 
     static readonly GridLength[] Widths = [Ui.Rest, new GridLength(160), new GridLength(100)];
-    static readonly HashSet<string> ImageTypes = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp" };
 
     readonly MainWindow window;
     readonly Store store;
+    readonly FileActions actions;
     readonly AutoSuggestBox searchBox = new() { PlaceholderText = "Cerca file nel progetto", QueryIcon = new SymbolIcon(Symbol.Find) };
     readonly Grid header = Ui.Columns(Ui.Rest, new GridLength(160), new GridLength(100));
     readonly ListView list;
@@ -66,6 +59,7 @@ sealed partial class FilesPage : Grid
     {
         this.window = window;
         store = window.Store;
+        actions = new FileActions(window);
         foreach (var height in new[] { Ui.Fit, Ui.Fit, Ui.Rest }) RowDefinitions.Add(new RowDefinition { Height = height });
 
         // Dropped files go to the folder under the pointer, or to the project folder.
@@ -381,9 +375,9 @@ sealed partial class FilesPage : Grid
         // By position, so that a reused row gets the right stripe.
         Stripe(e.ItemContainer, e.ItemIndex);
         foreach (var width in Widths) cell.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-        var size = row.Item.Size is { } bytes && !row.Item.IsDirectory ? FormatSize(bytes) : "—";
+        var size = row.Item.Size is { } bytes && !row.Item.IsDirectory ? FileActions.FormatSize(bytes) : "—";
         cell.Children.Add(NameCell(row).At(0, 0));
-        cell.Children.Add(Ui.Text(row.Item.Date is { } ms ? FormatDate(ms) : "—", 12, secondary: true).At(0, 1));
+        cell.Children.Add(Ui.Text(row.Item.Date is { } ms ? FileActions.FormatDate(ms) : "—", 12, secondary: true).At(0, 1));
         cell.Children.Add(Ui.Text(size, 12, secondary: true).At(0, 2));
         e.ItemContainer.ContextFlyout = RowMenu(row);
     }
@@ -439,8 +433,8 @@ sealed partial class FilesPage : Grid
             menu.Items.Add(new MenuFlyoutSeparator());
             if (single is { } only) menu.Items.Add(Ui.Item("Rinomina…", () => Run(() => Rename(only)), Icons.Rename));
             menu.Items.Add(Ui.Item("Duplica", () => Run(() => Duplicate(items))));
-            menu.Items.Add(Ui.Item("Copia", () => Run(() => CopyFiles(items)), Icons.Copy));
-            menu.Items.Add(Ui.Item("Incolla", () => Run(() => Paste(Target())), Icons.Paste, ClipboardHasFiles()));
+            menu.Items.Add(Ui.Item("Copia", () => Run(() => FileActions.Copy(items.Select(i => i.Path))), Icons.Copy));
+            menu.Items.Add(Ui.Item("Incolla", () => Run(() => Paste(Target())), Icons.Paste, FileActions.ClipboardHasFiles()));
             menu.Items.Add(new MenuFlyoutSeparator());
             if (single != null)
             {
@@ -467,7 +461,7 @@ sealed partial class FilesPage : Grid
             if (root is not { } project) return;
             menu.Items.Add(Ui.Item("Nuova cartella", () => Run(() => NewItem(true, project)), Icons.NewFolder));
             menu.Items.Add(Ui.Item("Nuovo file", () => Run(() => NewItem(false, project)), Icons.File));
-            menu.Items.Add(Ui.Item("Incolla", () => Run(() => Paste(project)), Icons.Paste, ClipboardHasFiles()));
+            menu.Items.Add(Ui.Item("Incolla", () => Run(() => Paste(project)), Icons.Paste, FileActions.ClipboardHasFiles()));
         };
         return menu;
     }
@@ -534,7 +528,7 @@ sealed partial class FilesPage : Grid
             // With Shift it copies the path, as in the rest of the window.
             case VirtualKey.C when control && !InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down) && selected.Count > 0:
                 e.Handled = true;
-                Run(() => CopyFiles(selected));
+                Run(() => FileActions.Copy(selected.Select(i => i.Path)));
                 break;
             case VirtualKey.V when control:
                 e.Handled = true;
@@ -578,7 +572,7 @@ sealed partial class FilesPage : Grid
         foreach (var item in items)
         {
             if (!await Present(item.Path)) return;
-            Process.Start(new ProcessStartInfo(item.Path) { UseShellExecute = true });
+            FileActions.Open(item.Path);
         }
     }
 
@@ -590,86 +584,21 @@ sealed partial class FilesPage : Grid
 
     async Task Preview(FileItem item)
     {
-        if (!await Present(item.Path)) return;
-        var dialog = new ContentDialog
-        {
-            Title = item.Name, CloseButtonText = "Chiudi", DefaultButton = ContentDialogButton.Close,
-            Content = new ProgressRing { IsActive = true, Width = 32, Height = 32 },
-        };
-        var shown = window.Dialogs.Show(dialog);
-        dialog.Content = await PreviewContent(item);
-        await shown;
+        if (await Present(item.Path)) await actions.Preview(item);
     }
-
-    /// Images are shown; text is read from its first 200 KB; anything else, or a file with a zero byte near its start, gets only its details.
-    async Task<UIElement> PreviewContent(FileItem item)
-    {
-        if (item.IsDirectory) return Details(item);
-        try
-        {
-            if (ImageTypes.Contains(Path.GetExtension(item.Path)))
-                return new Image { Source = new BitmapImage(new Uri(item.Path)), MaxWidth = 720, MaxHeight = 480, Stretch = Stretch.Uniform };
-            var (head, truncated) = await Task.Run(() => ReadHead(item.Path));
-            if (Array.IndexOf(head, (byte)0, 0, Math.Min(head.Length, 8000)) >= 0) return Details(item);
-            var text = Encoding.UTF8.GetString(head);
-            if (truncated) text += "\n\n… (mostrati i primi 200 KB)";
-            return new ScrollViewer
-            {
-                MaxHeight = 480,
-                Content = new TextBlock { Text = text, FontFamily = new FontFamily("Consolas"), IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap },
-            };
-        }
-        catch (Exception e)
-        {
-            // The dialog must still close, or no other dialog can open.
-            Log.Write(e);
-            return Ui.Text($"Impossibile leggere il file: {e.Message}", secondary: true, wrap: true);
-        }
-    }
-
-    static (byte[] Head, bool Truncated) ReadHead(string path)
-    {
-        using var stream = File.OpenRead(path);
-        var buffer = new byte[200 * 1024];
-        var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-        return (buffer[..read], stream.Length > read);
-    }
-
-    static UIElement Details(FileItem item) => Ui.Column(6,
-        Ui.Text(item.Name, 14, bold: true, wrap: true),
-        Ui.Text($"Dimensione: {(item.Size is { } size && !item.IsDirectory ? FormatSize(size) : "—")}", secondary: true),
-        Ui.Text($"Modificato: {(item.Date is { } date ? FormatDate(date) : "—")}", secondary: true));
 
     async Task Rename(FileItem item)
     {
-        var box = new TextBox { Text = item.Name, MinWidth = 320 };
-        var content = Ui.Column(8, Ui.Text($"Inserisci un nuovo nome per “{item.Name}”.", wrap: true), box);
-        box.Loaded += (_, _) =>
-        {
-            // The extension is left out of the selection, so only the name changes.
-            var dot = item.IsDirectory ? -1 : item.Name.LastIndexOf('.');
-            box.Focus(FocusState.Programmatic);
-            box.Select(0, dot > 0 ? dot : item.Name.Length);
-        };
-        var dialog = new ContentDialog
-        {
-            Title = "Rinomina", PrimaryButtonText = "Rinomina", CloseButtonText = "Annulla",
-            DefaultButton = ContentDialogButton.Primary, Content = content,
-        };
-        if (await window.Dialogs.Show(dialog) != ContentDialogResult.Primary) return;
-        var name = box.Text.Trim();
-        if (name == "" || name == item.Name) return;
-        var renamed = await store.Engine.Ask("files.rename", new JsonObject { ["path"] = item.Path, ["name"] = name });
+        if (await actions.Rename(item) is not { } renamed) return;
         await Reload();
-        Highlight(renamed.Text("path"));
+        Highlight(renamed);
     }
 
     /// The engine has no name to give: it makes a new item, then the user names it.
     async Task NewItem(bool isFolder, string parent)
     {
         if (root == null) return;
-        var made = await store.Engine.Ask(isFolder ? "files.newFolder" : "files.newFile", new JsonObject { ["folder"] = parent });
-        var path = made.Text("path");
+        var path = await actions.Create(isFolder, parent);
         expanded.Add(parent);
         await Reload();
         Highlight(path);
@@ -679,25 +608,20 @@ sealed partial class FilesPage : Grid
     async Task Paste(string folder)
     {
         if (root == null) return;
-        var content = Clipboard.GetContent();
-        if (!content.Contains(StandardDataFormats.StorageItems)) return;
-        var paths = (await content.GetStorageItemsAsync()).Select(i => i.Path).ToList();
-        await Send("files.copy", paths, folder);
+        await actions.Paste(folder);
         await Reload();
     }
 
     async Task Duplicate(IReadOnlyList<FileItem> items)
     {
-        foreach (var group in items.GroupBy(i => Path.GetDirectoryName(i.Path) ?? ""))
-            await Send("files.copy", group.Select(i => i.Path).ToList(), group.Key);
+        await actions.Duplicate(items.Select(i => i.Path));
         await Reload();
     }
 
     async Task Trash(IReadOnlyList<FileItem> items)
     {
         if (items.Count == 0) return;
-        // Shows Windows' own question when an item cannot go to the bin; false if the user stopped it.
-        RecycleBin.Move(WinRT.Interop.WindowNative.GetWindowHandle(window), items.Select(i => i.Path));
+        actions.Trash(items.Select(i => i.Path));
         await Reload();
     }
 
@@ -708,40 +632,13 @@ sealed partial class FilesPage : Grid
         var copied = new List<string>();
         foreach (var path in dropped)
         {
-            if (!Within(project, path)) copied.Add(path);
+            if (!FileActions.Within(project, path)) copied.Add(path);
             // A folder cannot go into itself, and an item already there stays.
-            else if (!SameFolder(Path.GetDirectoryName(path) ?? "", target) && !Within(path, target)) moved.Add(path);
+            else if (!FileActions.SameFolder(Path.GetDirectoryName(path) ?? "", target) && !FileActions.Within(path, target)) moved.Add(path);
         }
-        await Send("files.move", moved, target);
-        await Send("files.copy", copied, target);
+        await actions.Send("files.move", moved, target);
+        await actions.Send("files.copy", copied, target);
         await Reload();
-    }
-
-    async Task Send(string method, IEnumerable<string> paths, string folder)
-    {
-        var items = paths.ToList();
-        if (items.Count == 0) return;
-        await store.Engine.Ask(method, new JsonObject { ["paths"] = items.Array(), ["folder"] = folder });
-    }
-
-    async Task CopyFiles(IReadOnlyList<FileItem> items)
-    {
-        var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
-        package.SetStorageItems(await ToStorageItems(items.Select(i => i.Path)));
-        Clipboard.SetContent(package);
-    }
-
-    static bool ClipboardHasFiles() => Clipboard.GetContent().Contains(StandardDataFormats.StorageItems);
-
-    static async Task<List<Windows.Storage.IStorageItem>> ToStorageItems(IEnumerable<string> paths)
-    {
-        var items = new List<Windows.Storage.IStorageItem>();
-        foreach (var path in paths)
-        {
-            if (Directory.Exists(path)) items.Add(await Windows.Storage.StorageFolder.GetFolderFromPathAsync(path));
-            else items.Add(await Windows.Storage.StorageFile.GetFileFromPathAsync(path));
-        }
-        return items;
     }
 
     void StartDrag(object sender, DragItemsStartingEventArgs e)
@@ -753,42 +650,9 @@ sealed partial class FilesPage : Grid
         e.Data.SetDataProvider(StandardDataFormats.StorageItems, async request =>
         {
             var deferral = request.GetDeferral();
-            try { request.SetData(await ToStorageItems(paths)); }
+            try { request.SetData(await FileActions.ToStorageItems(paths)); }
             catch (Exception ex) { Log.Write(ex); }
             finally { deferral.Complete(); }
         });
     }
-
-    /// Path comparisons ignore case and end with a separator, so "C:\ab" is not inside "C:\a".
-    static bool Within(string folder, string path) => WithSeparator(path).StartsWith(WithSeparator(folder), StringComparison.OrdinalIgnoreCase);
-
-    static bool SameFolder(string a, string b) => string.Equals(WithSeparator(a), WithSeparator(b), StringComparison.OrdinalIgnoreCase);
-
-    static string WithSeparator(string path) => path.TrimEnd('\\') + '\\';
-
-    // Formats
-
-    static double? Optional(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue(out double d) ? d : null;
-
-    /// As ByteCountFormatter ".file" on the Mac: decimal units up to TB, one decimal at most, in the language of the system.
-    static string FormatSize(double bytes)
-    {
-        if (bytes == 0) return "Zero KB";
-        if (bytes < 1000) return $"{bytes:0} byte";
-        // The same decimals as the Mac: none for KB, one for MB, two from GB up.
-        (string Name, string Format)[] units = [("KB", "0"), ("MB", "0.#"), ("GB", "0.##"), ("TB", "0.##")];
-        var value = bytes / 1000;
-        var unit = 0;
-        // What would be rounded to 1000 moves to the next unit.
-        while (unit < units.Length - 1 && Math.Round(value, unit, MidpointRounding.AwayFromZero) >= 1000)
-        {
-            value /= 1000;
-            unit++;
-        }
-        return $"{value.ToString(units[unit].Format, CultureInfo.CurrentCulture)} {units[unit].Name}";
-    }
-
-    /// "27 dic 2026, 02:07": the date and the short time, as the Mac.
-    static string FormatDate(double milliseconds) =>
-        DateTimeOffset.FromUnixTimeMilliseconds((long)milliseconds).LocalDateTime.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture);
 }

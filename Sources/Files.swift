@@ -85,6 +85,7 @@ struct FileBrowser: View {
         .onChange(of: rootPath) { selection = []; search = ""; reload() }
         .onChange(of: search) { runSearch() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in reload() }
+        .onReceive(NotificationCenter.default.publisher(for: FileOps.didChange)) { _ in reload() }
         .quickLookPreview($previewURL, in: selectedURLs.isEmpty ? (previewURL.map { [$0] } ?? []) : selectedURLs)
         .alert("Rinomina", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Nome", text: $newName)

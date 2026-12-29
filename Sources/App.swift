@@ -393,6 +393,10 @@ struct ContentView: View {
     @State private var search = ""
     /// A busy chat of the sidebar whose closing needs the user's confirmation.
     @State private var closing: LiveChat?
+    /// Folder of the sidebar shown in Quick Look.
+    @State private var previewed: URL?
+    /// The menus are built before they are opened: updated when the pointer enters the sidebar.
+    @State private var canPaste = false
     @State private var columnVisibility = NavigationSplitViewVisibility.all
     @AppStorage("sortMode") private var sort: SortMode = .recent
 
@@ -485,6 +489,8 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { OpenChatsPanel() }
             .clipped()
             .confirmsClosing($closing)
+            .quickLookPreview($previewed)
+            .onHover { if $0 { canPaste = !FileOps.pasteboardURLs().isEmpty } }
         }
         .overlay {
             if filtered.isEmpty && !search.isEmpty {
@@ -578,11 +584,8 @@ struct ContentView: View {
         Divider()
         Button(store.isFavorite(p) ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti",
                systemImage: store.isFavorite(p) ? "star.slash" : "star") { store.toggleFavorite(p) }
-        Button("Mostra nel Finder", systemImage: "folder") { Store.reveal(p.path) }
-        if Store.vscodeURL != nil {
-            Button("Apri in VS Code", systemImage: "chevron.left.forwardslash.chevron.right") { Store.openInVSCode(p.path) }
-        }
-        Button("Copia percorso", systemImage: "doc.on.doc") { Store.copy(p.path) }
+        Divider()
+        ProjectFileMenu(store: store, project: p, canPaste: $canPaste, previewed: $previewed)
     }
 }
 

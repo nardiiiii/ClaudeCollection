@@ -277,7 +277,9 @@ sealed partial class Sidebar : Grid
     public static MenuFlyout ProjectMenu(MainWindow window, string path, bool hasChats = true)
     {
         var store = window.Store;
+        var files = new FileActions(window);
         var menu = new MenuFlyout();
+        void Run(Func<Task> work) => window.Dialogs.Run(work);
         // The keys act on the selected project, so they are shown only in its menu.
         MenuFlyoutItem Item(string text, Action click, string? glyph, string keys, bool enabled = true)
         {
@@ -294,10 +296,58 @@ sealed partial class Sidebar : Grid
             var isFavorite = store.IsFavorite(path);
             menu.Items.Add(Item(isFavorite ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti",
                 () => window.Dialogs.Run(() => store.Toggle(store.Preferences.Favorites, path)), isFavorite ? Icons.StarFilled : Icons.Star, "Ctrl+D"));
-            menu.Items.Add(Item("Mostra in Esplora file", () => Ui.Reveal(path), Icons.Folder, "Ctrl+Maiusc+R"));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(Ui.Item("Apri", () => Run(() => { FileActions.Open(path); return Task.CompletedTask; }), Icons.Open));
+            menu.Items.Add(Ui.Item("Anteprima", () => Run(() => files.Preview(FileItem.Folder(path))), Icons.Show));
+            menu.Items.Add(Ui.Item("Apri nel terminale", () => Run(() => { Terminal.ExternalTerminal.OpenFolder(path); return Task.CompletedTask; }), Icons.Terminal));
             if (Shell.CodeEditor.IsInstalled) menu.Items.Add(Ui.Item("Apri in VS Code", () => Shell.CodeEditor.Open(path), Icons.Code));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            var isFixed = store.HoldsRoot(path);
+            menu.Items.Add(Ui.Item("Rinomina…", () => Run(() => Rename(window, files, path)), Icons.Rename, !isFixed));
+            menu.Items.Add(Ui.Item("Duplica", () => Run(async () => { await files.Duplicate([path]); await store.Reload(); }), enabled: !store.Roots.Any(r => Store.Same(r, path))));
+            menu.Items.Add(Ui.Item("Copia", () => Run(() => FileActions.Copy([path])), Icons.Copy));
+            menu.Items.Add(Ui.Item("Incolla", () => Run(async () => { await files.Paste(path); await store.Reload(); }), Icons.Paste, FileActions.ClipboardHasFiles()));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(Ui.Item("Nuova cartella", () => Run(() => Create(window, files, path, true)), Icons.NewFolder));
+            menu.Items.Add(Ui.Item("Nuovo file", () => Run(() => Create(window, files, path, false)), Icons.File));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(Item("Mostra in Esplora file", () => Ui.Reveal(path), Icons.Folder, "Ctrl+Maiusc+R"));
             menu.Items.Add(Item("Copia percorso", () => Ui.Copy(path), Icons.Copy, "Ctrl+Maiusc+C"));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(Ui.Item("Sposta nel Cestino", () => Run(() => Trash(window, files, path)), Icons.Delete, !isFixed));
         };
         return menu;
+    }
+
+    /// The project shown is reloaded with the list, its files included.
+    static async Task Create(MainWindow window, FileActions files, string folder, bool isFolder)
+    {
+        var path = await files.Create(isFolder, folder);
+        try { await files.Rename(new FileItem(path, Path.GetFileName(path), isFolder, null, null)); }
+        finally { await window.Store.Reload(); }
+    }
+
+    static async Task Rename(MainWindow window, FileActions files, string path)
+    {
+        if (!await HasNoOpenChats(window, path)) return;
+        var renamed = await files.Rename(FileItem.Folder(path),
+            "Claude Code collega le chat al percorso della cartella: quelle già salvate non compariranno più nell'elenco, finché la cartella non riprende il nome di prima.");
+        if (renamed != null) await window.Store.Renamed(path, renamed);
+    }
+
+    static async Task Trash(MainWindow window, FileActions files, string path)
+    {
+        if (!await HasNoOpenChats(window, path)) return;
+        if (!await window.Dialogs.Confirm($"Spostare “{Path.GetFileName(path)}” nel Cestino?", $"{path}\n\nLa cartella verrà spostata con tutto quello che contiene.", "Sposta nel Cestino")) return;
+        files.Trash([path]);
+        await window.Store.Reload();
+    }
+
+    /// Claude is working in that folder: without it, its chats would break.
+    static async Task<bool> HasNoOpenChats(MainWindow window, string path)
+    {
+        if (!window.Store.HasOpenChats(path)) return true;
+        await window.Dialogs.Tell("Ci sono chat aperte in questa cartella", "Chiudile dalla barra laterale, poi riprova.");
+        return false;
     }
 }

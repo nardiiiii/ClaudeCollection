@@ -212,6 +212,22 @@ sealed class Store
         return Reload();
     }
 
+    /// True for a root and for what holds one: the user chose that path in the settings.
+    public bool HoldsRoot(string path) => Preferences.Roots.Any(r => Same(r.Path, path) || Views.FileActions.Within(path, r.Path));
+
+    public bool HasOpenChats(string path) => OpenChats.Any(c => Views.FileActions.Within(path, c.Text("path")));
+
+    /// A folder of the sidebar has a new name: what the app remembers by path follows it.
+    public Task Renamed(string old, string path)
+    {
+        string Moved(string p) => Views.FileActions.Within(old, p) ? path + p[old.Length..] : p;
+        foreach (var list in new[] { Preferences.Favorites, Preferences.Collapsed })
+            for (var i = 0; i < list.Count; i++) list[i] = list[i] with { Path = Moved(list[i].Path) };
+        Preferences.Save();
+        if (Selected is { } current) Selected = Moved(current);
+        return Reload();
+    }
+
     public async Task SetExtraFlags(string flags)
     {
         Preferences.ExtraFlags = flags;

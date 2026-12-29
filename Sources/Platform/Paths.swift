@@ -67,6 +67,11 @@ enum Paths {
         return String(native(path).dropFirst(base.count))
     }
 
+    /// Where `path` is after `folder` became `target`: only the folder and what it holds change.
+    static func moved(_ path: String, from folder: String, to target: String) -> String {
+        same(path, folder) ? target : relative(path, to: folder).map { join(target, $0) } ?? path
+    }
+
     /// A folder that is only another name for one elsewhere: following it could loop. Not the files kept online by OneDrive.
     static func isLink(_ url: URL) -> Bool {
         #if os(Windows)
