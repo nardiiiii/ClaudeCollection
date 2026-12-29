@@ -99,7 +99,10 @@ Tests exist to catch regressions, not to drive the implementation. These rules o
 - Define every new feature for Mac and Windows together: one spec, plan and task list covering both, with the rules in the shared Swift code and the interface built in each app. It is done only when both editions have it. If one system cannot support it, or the user wants it on one only, say so before starting and list the difference in `README.md`.
 - Never invent or draw icons. Use SF Symbols, or existing human-made icons found online.
 - Never create, switch, rename or delete a branch unless the user explicitly asks for it: work on the branch that is checked out. This also applies to subagents, to the `speckit-*` skills and to worktrees. If a task seems to need another branch, say so and wait.
-- Contributions go through a branch and a pull request, but the user decides when to open them.
+- Before carrying out the first request of a session, check GitHub (`git fetch`) and pull the current branch with `git pull --ff-only`. If that fails, because of uncommitted changes or diverged commits, never discard, stash or overwrite anything to make it work: say what is in the way and propose how to solve it.
+- Contributions go through a branch and a pull request, but the user decides when to open them. Being on `main` is never a reason to stop or to refuse a commit.
+- When an implementation is finished and checked, commit it without waiting to be asked, but do not push. Commit only the files of that work, leaving out changes that were already there. Then ask the user to push, and push only after a yes.
+- Never block a commit or ask for confirmation before it: just warn. On `main`, write in capitals, in the user's language: "QUESTA MODIFICA SARÀ MESSA SU MAIN E PUBBLICATA", and say that this happens with the push. Secrets are the only exception: leave them out of the commit and say so.
 - Always raise `CFBundleShortVersionString` in `Info.plist` before pushing, or installed apps are not offered the update: last number for fixes and small changes, middle one for new features. Once per push, not per commit; if the version is already higher than the latest release on GitHub, leave it.
 
 ## Warnings for non-programmers
@@ -108,7 +111,7 @@ Some people working on this project do not program. When one of the situations b
 
 - **Not saved or not shared**: changes that are not committed exist only on this Mac; commits that are not pushed are not visible to the others.
 - **Wrong or stale starting point**: the current branch is not the one the request seems to be about, or it is behind GitHub, so the work would start from an old version.
-- **Effects on others**: a push to `main` reaches everyone and, if the build succeeds, publishes a release. Installed apps are offered it only if the version in `Info.plist` went up.
+- **Effects on others**: a push to `main` reaches everyone and, if the build succeeds, publishes a release. Installed apps are offered it only if the version in `Info.plist` went up. For a commit on `main`, give the warning in capitals described in Conventions and go on, without waiting for an answer.
 - **Cannot be undone**: deleting files, discarding changes, force pushing or rewriting history. Say exactly what would be lost and wait for a yes.
 - **Not really verified**: "it compiles" does not mean "it works". Say what was checked, what was not, and what to try by hand in the app, step by step.
 - **Red checks**: a failed build or test on GitHub is a problem to solve, not a detail. Say whether this change caused it or it was there before, and advise against merging until it is clear.
