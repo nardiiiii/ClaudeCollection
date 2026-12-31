@@ -104,7 +104,7 @@ Tests exist to catch regressions, not to drive the implementation. These rules o
 - Contributions go through a branch and a pull request, but the user decides when to open them. Being on `main` is never a reason to stop or to refuse a commit.
 - When an implementation is finished and checked, commit it without waiting to be asked, but do not push. Commit only the files of that work, leaving out changes that were already there. Then ask the user to push, and push only after a yes.
 - Never block a commit or ask for confirmation before it: just warn. On `main`, write in capitals, in the user's language: "QUESTA MODIFICA SARÀ MESSA SU MAIN E PUBBLICATA", and say that this happens with the push. Secrets are the only exception: leave them out of the commit and say so.
-- Always raise `CFBundleShortVersionString` in `Info.plist` before pushing, or installed apps are not offered the update: last number for fixes and small changes, middle one for new features. Once per push, not per commit; if the version is already higher than the latest release on GitHub, leave it.
+- Raise `CFBundleShortVersionString` in `Info.plist` in every commit, as part of that commit, or installed apps are not offered the update: last number for fixes and small changes, middle one for new features. Do it even if the version is already higher than the latest release on GitHub: skipped numbers are fine.
 
 ## Warnings for non-programmers
 
