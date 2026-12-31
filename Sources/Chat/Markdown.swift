@@ -164,9 +164,9 @@ struct MarkdownText: View, Equatable {
                         if r == 1 { Divider() }
                         GridRow {
                             ForEach(0..<columns, id: \.self) { c in
-                                text(block.rows[r][c], block.formulas)
-                                    .fontWeight(r == 0 ? .semibold : nil)
-                                    .frame(maxWidth: 320, alignment: .leading)
+                                TableCellLayout {
+                                    text(block.rows[r][c], block.formulas).fontWeight(r == 0 ? .semibold : nil)
+                                }
                             }
                         }
                     }
@@ -182,6 +182,26 @@ extension MarkdownText {
 
     @ViewBuilder private func text(_ text: AttributedString, _ formulas: [String]) -> some View {
         if !formulas.isEmpty, MathText.hasFormulas(text) { FormulaText(text: text, formulas: formulas) } else { Text(text) }
+    }
+}
+
+/// A table cell: as wide as its text up to a limit, then as tall as the wrapped text needs.
+/// It ignores the space offered: with a plain `frame(maxWidth:)` the grid may offer too little height, and the text is cut with "…".
+private struct TableCellLayout: Layout {
+    private static let maxWidth: CGFloat = 320
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        return content.sizeThatFits(offer(content))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let content = subviews.first else { return }
+        content.place(at: bounds.origin, proposal: offer(content))
+    }
+
+    private func offer(_ content: LayoutSubview) -> ProposedViewSize {
+        ProposedViewSize(width: min(content.sizeThatFits(.unspecified).width, Self.maxWidth), height: nil)
     }
 }
 
