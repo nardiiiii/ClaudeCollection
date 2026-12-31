@@ -40,6 +40,8 @@ sealed partial class FilesPage : Grid
     readonly ListView list;
     readonly StackPanel empty = new() { Spacing = 12, Margin = new Thickness(20), VerticalAlignment = VerticalAlignment.Center };
     readonly ProgressRing ring = new() { Width = 28, Height = 28 };
+    /// Beside the search, while the last results are still shown.
+    readonly ProgressRing searchRing = new() { Width = 16, Height = 16, MinWidth = 16, MinHeight = 16, IsActive = false, VerticalAlignment = VerticalAlignment.Center };
     readonly ObservableCollection<Row> rows = [];
     readonly HashSet<string> expanded = new(StringComparer.OrdinalIgnoreCase);
     Dictionary<string, List<FileItem>> children = new(StringComparer.OrdinalIgnoreCase);
@@ -93,8 +95,9 @@ sealed partial class FilesPage : Grid
         searchBox.TextChanged += (_, _) => Searched(searchBox.Text);
         searchBox.MaxWidth = 300;
         searchBox.HorizontalAlignment = HorizontalAlignment.Left;
-        searchBox.Margin = new Thickness(12, 4, 12, 4);
-        Children.Add(searchBox.At(0));
+        var searchBar = Ui.Row(8, searchBox, searchRing);
+        searchBar.Margin = new Thickness(12, 4, 12, 4);
+        Children.Add(searchBar.At(0));
 
         header.Margin = new Thickness(12, 0, 12, 0);
         BuildHeader();
@@ -257,9 +260,10 @@ sealed partial class FilesPage : Grid
     {
         var mine = ++searchVersion;
         query = text.Trim();
-        hits = [];
+        // The last results stay until the new ones arrive, or the list would flash at each letter.
         if (query == "" || root == null)
         {
+            hits = [];
             searching = false;
             Redraw();
             return;
@@ -289,7 +293,12 @@ sealed partial class FilesPage : Grid
             });
             if (version == searchVersion) hits = found.List("files").Select(FileItem.From).ToList();
         }
-        catch { isStale = true; throw; }
+        catch
+        {
+            isStale = true;
+            if (version == searchVersion) hits = []; // they belong to another text
+            throw;
+        }
         finally
         {
             if (version == searchVersion)
@@ -389,6 +398,7 @@ sealed partial class FilesPage : Grid
         empty.Children.Clear();
         var waiting = (loading || searching) && rows.Count == 0;
         ring.IsActive = waiting;
+        searchRing.IsActive = searching && !waiting;
         if (waiting) empty.Children.Add(ring);
         else if (rows.Count == 0)
         {
