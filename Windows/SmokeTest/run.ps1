@@ -204,6 +204,7 @@ try {
   Find 'Vista File: Ctrl+K' Button | Out-Null
   Screenshot '14-impostazioni-scorciatoia-cambiata'
   Press 'Fine'
+  Start-Sleep 2 # finché le impostazioni non sono chiuse del tutto le scorciatoie non valgono
   [System.Windows.Forms.SendKeys]::SendWait('^k')
   Find 'prova.txt' Text | Out-Null
   Press 'Dettaglio dei limiti'
