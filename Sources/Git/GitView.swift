@@ -382,7 +382,7 @@ private struct UncommittedRow: View {
         HStack(spacing: 6) {
             GraphView(row: graph, isCurrent: false, isHollow: true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Uncommitted changes").fontWeight(.medium)
+                Text("Uncommitted changes").foregroundStyle(.secondary) // faded: it is not a commit
                 Text(count == 1 ? "1 file modificato" : "\(count) file modificati").font(.caption).foregroundStyle(.secondary)
             }
             .lineLimit(1)

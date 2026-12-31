@@ -623,7 +623,8 @@ sealed partial class GitPage : Grid
         if (row.IsUncommitted)
         {
             var count = (int)Fields.Number("fileCount");
-            cell.Children.Add(Ui.Column(2, Ui.Text("Uncommitted changes", 13, bold: true),
+            // Faded: it is not a commit.
+            cell.Children.Add(Ui.Column(2, Ui.Text("Uncommitted changes", 13, secondary: true),
                 Ui.Text(count == 1 ? "1 file modificato" : $"{count} file modificati", 12, secondary: true)).At(0, 1));
             ToolTipService.SetToolTip(cell, null);
             return;
