@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="it" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conversazione</title>
+<link rel="stylesheet" href="katex.min.css">
+<link rel="stylesheet" href="conversation.css">
+<link rel="stylesheet" href="mac.css">
+</head>
+<body>
+<main id="scroll">
+  <div id="column">
+    <div id="older" role="status" aria-label="Carico i messaggi precedenti" hidden><span class="spinner"></span></div>
+    <div id="items"></div>
+    <div id="empty" hidden>
+      <span class="icon" id="empty-icon" aria-hidden="true"></span>
+      <span class="spinner" id="empty-spinner" hidden></span>
+      <p id="empty-title"></p>
+      <p id="empty-line"></p>
+    </div>
+    <div id="activity" hidden>
+      <span class="spinner" aria-hidden="true"></span>
+      <span id="activity-text"></span>
+      <span id="activity-time"></span>
+      <span id="activity-esc">· Esc per interrompere</span>
+    </div>
+  </div>
+</main>
+<button id="to-bottom" class="to-bottom" type="button" hidden><span class="icon" id="to-bottom-icon" aria-hidden="true"></span><span id="to-bottom-text">Vai in fondo</span></button>
+<dialog id="zoom" class="zoom">
+  <img alt="Disegno">
+  <button id="zoom-close" class="zoom-close" type="button">Chiudi</button>
+</dialog>
+<dialog id="preview" class="preview">
+  <div class="preview-bar">
+    <p class="preview-note">L'anteprima non si collega a internet: alcuni elementi potrebbero mancare.</p>
+    <button id="preview-close" type="button">Chiudi</button>
+  </div>
+</dialog>
+<script src="host.js"></script>
+<script src="markdown-it.min.js"></script>
+<script src="purify.min.js"></script>
+<script src="katex.min.js"></script>
+<script src="rich.js"></script>
+<script src="conversation.js"></script>
+</body>
+</html>

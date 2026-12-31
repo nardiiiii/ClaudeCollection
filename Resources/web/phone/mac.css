@@ -1,0 +1,24 @@
+/* The look of the Mac app over the one of Windows. */
+:root { --fg: #000000d9; --muted: #00000080; --faint: #00000042; --line: #0000001a; --bubble: #ececec; --panel: #f5f5f5; --code-bg: #f5f5f5; --quote: #0000002e;
+  --danger: #ff3b30; --warn: #ff9500; --ok: #28a745; --accent: #007aff; }
+[data-theme="dark"] { --fg: #ffffffd9; --muted: #ffffff8c; --faint: #ffffff40; --line: #ffffff1a; --bubble: #3a3a3c; --panel: #2a2a2a; --code-bg: #2a2a2a; --quote: #ffffff38;
+  --danger: #ff453a; --warn: #ff9f0a; --ok: #32d74b; --accent: #0a84ff; }
+:root:not([data-theme="dark"]) .tool { --code-bg: #ebebeb; }
+[data-theme="dark"] .tool { --code-bg: #1e1e1e; }
+html[data-theme="light"] { background: #fff; } html[data-theme="dark"] { background: #1e1e1e; }
+body { font-family: -apple-system, system-ui, sans-serif; font-size: 16px; -webkit-text-size-adjust: 100%; }
+.md code, .longtext, .diff { font-family: ui-monospace, Menlo, monospace; }
+.diff-head, .diff-body > .note { font-family: inherit; font-family: -apple-system, system-ui, sans-serif; }
+#column { padding: 16px 16px calc(32px + env(safe-area-inset-bottom)); }
+.icon { width: 1.35em; height: 1.35em; background: currentColor; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; vertical-align: middle; }
+.icon.chev { width: 13px; height: 13px; }
+#empty .icon { width: 44px; height: 44px; }
+.task-box.done::after { content: "✓"; font-family: inherit; }
+.tool-row { min-height: 44px; }
+.icon-btn, .code-btn, .copy, .more-btn { min-height: 36px; min-width: 36px; }
+.dl { grid-template-columns: 2.6em 2.6em 1.2em max-content; }
+.to-bottom { bottom: calc(20px + env(safe-area-inset-bottom)); }
+#activity-esc { display: none; }
+.bubble { max-width: 88%; }
+/* Skipping what is off screen can leave the items empty inside a frame. */
+.item { content-visibility: visible; }

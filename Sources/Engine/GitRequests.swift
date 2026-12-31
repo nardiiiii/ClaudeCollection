@@ -60,10 +60,10 @@ final class GitBridge {
         }
     }
 
-    private func snapshot() -> JSONObject {
+    func snapshot(rows limit: Int = .max) -> JSONObject {
         sentPath = store.projectPath
         sentRows = store.history
-        return ["path": sentPath ?? "", "fields": fields(all: true), "rows": sentRows.map(Self.row)]
+        return ["path": sentPath ?? "", "fields": fields(all: true), "rows": sentRows.prefix(limit).map(Self.row)]
     }
 
     private func sendChanges() {

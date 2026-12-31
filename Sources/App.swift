@@ -53,6 +53,11 @@ enum Launcher {
 
 @MainActor
 final class Store: ObservableObject {
+    let remote = RemoteControl()
+    private(set) lazy var phone = PhoneServer(source: PhoneSource(
+        projects: { [weak self] in self?.projects ?? [] }, favorites: { [weak self] in self?.favorites ?? [] }, isFlat: { [weak self] in self?.flatSidebar ?? false },
+        sort: { UserDefaults.standard.string(forKey: "sortMode").flatMap(SortMode.init) ?? .recent },
+        limits: limits, openChats: { [weak self] in self?.chats.chats ?? [] }))
     /// Base folders, one per line. The key is singular because it used to hold a single path.
     @AppStorage("rootPath") var rootsRaw: String = ""
     /// Paths of the collapsed sidebar folders, one per line.
@@ -99,6 +104,7 @@ final class Store: ObservableObject {
         Task { _ = await chats.installation() } // ready before the first chat
         chats.onLimits = { [weak self] in self?.limits.receive($0, account: $1) }
         limits.start()
+        phone.resume()
     }
 
     var shortcuts: ShortcutKeys {
@@ -632,6 +638,7 @@ private struct SidebarItem: Identifiable {
 
 struct ProjectRow: View {
     @EnvironmentObject var chats: ChatManager
+    @EnvironmentObject var remote: RemoteControl
     let project: Project
     /// Shown in flat lists; nil in the tree, where the indentation already shows it.
     let location: String?
@@ -660,6 +667,12 @@ struct ProjectRow: View {
                     }
                 }
                 Spacer(minLength: 0)
+                if remote.isActive(project.path) {
+                    Image(systemName: "iphone.radiowaves.left.and.right")
+                        .foregroundStyle(.green)
+                        .help("Raggiungibile da iPhone")
+                        .accessibilityLabel("Raggiungibile da iPhone")
+                }
                 if let activity = chats.activity[project.path] { ActivityIndicator(activity: activity) }
             }
         } icon: {
@@ -674,8 +687,12 @@ struct ProjectRow: View {
 struct ProjectDetail: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var chats: ChatManager
+    @EnvironmentObject var remote: RemoteControl
+    @EnvironmentObject var phone: PhoneServer
     let project: Project
     @State private var showPath = false
+    @State private var showPhone = false
+    @State private var showRemote = false
     @State private var copiedPath = false
 
     private var allSessions: [ChatSession] { store.sessions[project.path] ?? [] }
@@ -733,6 +750,13 @@ struct ProjectDetail: View {
                 .labelStyle(.iconOnly)
                 .help("Passa tra \(store.shortcuts.hint("chat", .chats)), \(store.shortcuts.hint("file", .files)) e \(store.shortcuts.hint("Git", .git))")
 
+                let isShared = if case .on = phone.state { true } else { false }
+                Button { showPhone = true } label: {
+                    Label("Consulta dal telefono", systemImage: "qrcode").foregroundStyle(isShared ? .green : .primary)
+                }
+                .help(isShared ? "Consulta dal telefono: attivo" : "Consulta dal telefono…")
+                .sheet(isPresented: $showPhone) { PhoneSheet() }
+
                 Button { store.reload() } label: {
                     Label("Aggiorna", systemImage: "arrow.clockwise")
                 }
@@ -782,6 +806,11 @@ struct ProjectDetail: View {
                     }
                 }
                 HStack(spacing: 2) {
+                    let reachable = remote.isActive(project.path)
+                    headerButton(reachable ? "Raggiungibile da iPhone: attivo" : "Raggiungibile da iPhone…",
+                                 icon: reachable ? "iphone.radiowaves.left.and.right" : "iphone", size: 14,
+                                 color: reachable ? .green : .secondary) { showRemote = true }
+                        .sheet(isPresented: $showRemote) { RemoteControlSheet(project: project) }
                     headerButton(store.isFavorite(project) ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti", shortcut: .favorite,
                                  icon: store.isFavorite(project) ? "star.fill" : "star", size: 14,
                                  color: store.isFavorite(project) ? .yellow : .secondary) {
@@ -969,6 +998,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.store?.notifier.activate()
     }
 
+    func applicationWillTerminate(_ notification: Notification) { Self.store?.remote.stopAll() }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let chats = Self.store?.chats, !chats.chats.isEmpty else { return .terminateNow }
         let busy = chats.busyChats.count
@@ -991,6 +1022,8 @@ struct ClaudeCollectionApp: App {
                 .environmentObject(store)
                 .environmentObject(updater)
                 .environmentObject(store.chats)
+                .environmentObject(store.remote)
+                .environmentObject(store.phone)
                 .frame(minWidth: 760, minHeight: 480)
         }
         .defaultSize(width: 1040, height: 680)
