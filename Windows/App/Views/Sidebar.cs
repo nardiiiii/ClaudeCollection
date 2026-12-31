@@ -69,7 +69,7 @@ sealed partial class Sidebar : Grid
         Children.Add(new OpenChatsPanel(window).At(2));
 
         store.RowsChanged += Update;
-        store.SelectionChanged += () => { Select(); MarkCurrent(); };
+        store.SelectionChanged += () => { Select(); MarkCurrent(); ShowEmpty(rows.Count == 0); };
         window.TabChanged += MarkCurrent;
         Update();
     }
@@ -153,7 +153,7 @@ sealed partial class Sidebar : Grid
     {
         empty.Children.Clear();
         // With no folder chosen, the welcome screen of the main window explains what to do.
-        if (!isEmpty || store.IsLoading || !store.Roots.Any()) return;
+        if (!isEmpty || store.IsLoading || store.IsStarting || !store.Roots.Any()) return;
         if (store.Search != "") empty.Children.Add(Ui.Nothing(Ui.Icon(Icons.Search, 32), $"Nessun risultato per “{store.Search}”"));
         else empty.Children.Add(Ui.Nothing(Ui.Icon(Icons.Folder, 32), "Nessun progetto trovato",
             "Un progetto è una cartella con un CLAUDE.md, AGENTS.md o README.md, un repository Git, un manifest come package.json o una chat di Claude."));
@@ -270,6 +270,7 @@ sealed partial class Sidebar : Grid
 
         ToolTipService.SetToolTip(cell, $"{OpenChatsPanel.TitleOf(row.Name)}\n{OpenChatsPanel.Words(row.Status)}");
         var menu = new MenuFlyout();
+        menu.Items.Add(ChatRename.Item(window, row.Path, row.Chat, () => row.Name));
         menu.Items.Add(Ui.Item("Chiudi chat", () => window.Dialogs.Run(() => OpenChatsPanel.CloseChat(window, row.Chat)), Icons.Close));
         container.ContextFlyout = menu;
     }

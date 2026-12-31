@@ -370,6 +370,18 @@ import Testing
         #expect(c.items.map(\.summary) == ["utente:ciao", "avviso:error"])
     }
 
+    @Test func aNameGivenBeforeTheFirstMessageIsSavedOnceTheFileExists() throws {
+        let (c, t) = world.readyChat()
+        try c.rename("Il mio nome")
+        c.send("ciao")
+        let file = temporaryFolder().appendingPathComponent("c1.jsonl")
+        try Data("{}\n".utf8).write(to: file)
+        world.transcript = file
+        t.onEvents([.turnEnded(isError: false, message: nil)])
+        #expect(c.title == "Il mio nome")
+        #expect(SessionScanner.readMeta(file).title == "Il mio nome")
+    }
+
     @Test func unexpectedExitCanBeResumed() {
         let (c, t) = world.readyChat()
         c.send("ciao")

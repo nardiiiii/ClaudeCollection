@@ -59,14 +59,14 @@ private struct GitBar: View {
             if let head = git.status?.head {
                 switch head {
                 case .branch(let name, _), .unborn(let name):
-                    Label(name, systemImage: "arrow.triangle.branch").fontWeight(.medium).help("Ramo attivo: \(name)")
+                    Label(name, systemImage: "arrow.triangle.branch").fontWeight(.medium).help("Branch corrente: \(name)")
                 case .detached(let commit):
-                    Label("Nessun ramo attivo, fermo sul commit \(commit.prefix(7))", systemImage: "smallcircle.filled.circle")
+                    Label("Detached HEAD su \(commit.prefix(7))", systemImage: "smallcircle.filled.circle")
                 }
             }
             if let upstream = git.status?.upstream { upstreamView(upstream) }
             if let name = operationName {
-                Label("\(name) da concludere", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                Label("\(name) in corso", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
             Spacer(minLength: 0)
             if let problem = git.problem {
@@ -77,9 +77,9 @@ private struct GitBar: View {
                     .foregroundStyle(.secondary)
                     .help("Il progetto fa parte del repository \(repository.root)")
             }
-            Picker("Rami", selection: $git.showsAllBranches) {
-                Text("Tutti i rami").tag(true)
-                Text("Solo ramo attivo").tag(false)
+            Picker("Branch", selection: $git.showsAllBranches) {
+                Text("Tutti i branch").tag(true)
+                Text("Solo branch corrente").tag(false)
             }
             .labelsHidden()
             .fixedSize()
@@ -88,7 +88,7 @@ private struct GitBar: View {
         .font(.callout)
         .padding(.horizontal, 20)
         .padding(.vertical, 9)
-        .alert(git.transfer?.kind == .pull ? "Ricezione non riuscita" : "Invio non riuscito",
+        .alert(git.transfer?.kind == .pull ? "Pull non riuscito" : "Push non riuscito",
                isPresented: Binding(get: { git.transfer?.problem != nil }, set: { if !$0 { git.dismissTransferProblem() } })) {
             Button("OK") {}
         } message: {
@@ -102,7 +102,7 @@ private struct GitBar: View {
             if isRunning, git.transfer?.kind == kind {
                 HStack(spacing: 5) {
                     ProgressView().controlSize(.mini)
-                    Text(kind == .push ? "Invio…" : "Ricezione…")
+                    Text(kind == .push ? "Push in corso…" : "Pull in corso…")
                 }
             } else {
                 Label(title, systemImage: systemImage)
@@ -110,35 +110,35 @@ private struct GitBar: View {
         }
         .controlSize(.small)
         .disabled(isRunning)
-        .help(help + " Il numero segue l'ultimo stato noto su questo Mac.")
+        .help(help + " Il numero segue l'ultimo fetch.")
     }
 
     @ViewBuilder private func upstreamView(_ upstream: GitStatus.Upstream) -> some View {
         if let ahead = upstream.ahead, let behind = upstream.behind {
             HStack(spacing: 8) {
                 if ahead == 0, behind == 0 {
-                    Text("Allineato")
+                    Text("Up to date")
                         .foregroundStyle(.secondary)
-                        .help("Confronto con \(upstream.name), secondo l'ultimo stato noto su questo Mac: l'app non contatta il server da sola.")
+                        .help("Confronto con \(upstream.name), secondo l'ultimo fetch: l'app non contatta il remote da sola.")
                 }
                 if ahead > 0 {
-                    transferButton(.push, "\(ahead) da inviare", systemImage: "arrow.up", help: "Invia i commit al server (git push). Ramo remoto: \(upstream.name).")
+                    transferButton(.push, "Push (\(ahead))", systemImage: "arrow.up", help: "Esegue git push di \(ahead) commit su \(upstream.name).")
                 }
                 if behind > 0 {
-                    transferButton(.pull, "\(behind) da ricevere", systemImage: "arrow.down", help: "Ricevi i commit di \(upstream.name) (git pull).")
+                    transferButton(.pull, "Pull (\(behind))", systemImage: "arrow.down", help: "Esegue git pull di \(behind) commit da \(upstream.name) (solo fast-forward).")
                 }
             }
         } else {
-            Text("Ramo remoto assente").foregroundStyle(.secondary).help("\(upstream.name) non esiste più su questo Mac.")
+            Text("Branch remoto assente").foregroundStyle(.secondary).help("\(upstream.name) non esiste più su questo Mac.")
         }
     }
 
     private var operationName: String? {
         switch git.status?.operation {
-        case .merge: "Unione"
+        case .merge: "Merge"
         case .rebase: "Rebase"
         case .cherryPick: "Cherry-pick"
-        case .revert: "Annullamento"
+        case .revert: "Revert"
         case .bisect: "Bisect"
         case nil: nil
         }
@@ -179,9 +179,9 @@ private struct ChangesDetail: View {
 
     private func title(_ group: GitChange.Group) -> String {
         switch group {
-        case .conflicted: "In conflitto"
-        case .staged: "Pronte per il commit"
-        case .unstaged: "Non pronte"
+        case .conflicted: "Conflitti"
+        case .staged: "Staged"
+        case .unstaged: "Unstaged"
         }
     }
 }
@@ -232,7 +232,7 @@ private struct ChangeRow: View {
         case .renamed: "Rinominato"
         case .conflicted: "In conflitto"
         case .permissions: "Solo permessi cambiati"
-        case .submodule: "Sottomodulo"
+        case .submodule: "Submodule"
         case .nestedRepository: "Altro repository"
         }
     }
@@ -351,7 +351,7 @@ private struct HistoryList: View {
                 .id(git.history.count)
                 .onAppear { git.loadOlderCommits() }
         } else if git.repository?.isShallow == true {
-            Text("La cronologia si ferma qui perché il repository è stato scaricato solo in parte.").font(.caption).foregroundStyle(.secondary)
+            Text("La cronologia si ferma qui: è uno shallow clone.").font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -368,7 +368,7 @@ private struct HistoryRowView: View {
                 UncommittedRow(graph: row.graph, count: count)
             } else {
                 CommitRow(row: row, isCurrent: isCurrent)
-                    .contextMenu { Button("Copia identificativo") { Store.copy(row.id) } }
+                    .contextMenu { Button("Copia hash") { Store.copy(row.id) } }
             }
         }
     }
@@ -382,8 +382,8 @@ private struct UncommittedRow: View {
         HStack(spacing: 6) {
             GraphView(row: graph, isCurrent: false, isHollow: true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Modifiche in corso").fontWeight(.medium)
-                Text("\(count) file non ancora in un commit").font(.caption).foregroundStyle(.secondary)
+                Text("Uncommitted changes").fontWeight(.medium)
+                Text(count == 1 ? "1 file modificato" : "\(count) file modificati").font(.caption).foregroundStyle(.secondary)
             }
             .lineLimit(1)
             Spacer(minLength: 0)
@@ -457,8 +457,8 @@ private struct ReferenceBadge: View {
     }
     private var kind: String {
         switch reference.kind {
-        case .branch: reference.isCurrent ? "Ramo attivo: " : "Ramo: "
-        case .remoteBranch: "Ramo remoto: "
+        case .branch: reference.isCurrent ? "Branch corrente: " : "Branch: "
+        case .remoteBranch: "Branch remoto: "
         case .tag: "Tag: "
         }
     }
@@ -519,7 +519,7 @@ private struct CommitDetail: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(commit.message.isEmpty ? "Senza messaggio" : commit.message).textSelection(.enabled)
                             if commit.isMerge {
-                                Text("Commit di unione: le modifiche sono rispetto al ramo che l'ha ricevuta (\(commit.parents[0].prefix(7))).")
+                                Text("Merge commit: il diff è rispetto al primo parent (\(commit.parents[0].prefix(7))).")
                                     .foregroundStyle(.secondary)
                             }
                             Text("\(commit.author) <\(commit.email)>, \(commit.date.formatted(date: .long, time: .shortened))")
@@ -527,10 +527,10 @@ private struct CommitDetail: View {
                                 .textSelection(.enabled)
                             HStack(spacing: 6) {
                                 Text(commit.id).monospaced().lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                                Button("Copia identificativo", systemImage: "doc.on.doc") { Store.copy(commit.id) }
+                                Button("Copia hash", systemImage: "doc.on.doc") { Store.copy(commit.id) }
                                     .labelStyle(.iconOnly)
                                     .buttonStyle(.borderless)
-                                    .help("Copia identificativo")
+                                    .help("Copia hash")
                             }
                             .foregroundStyle(.secondary)
                         }
@@ -569,7 +569,7 @@ private struct CommitDetail: View {
         } else if git.selectedCommit != nil {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            Text("Scegli un passo del grafo per vederne il contenuto.")
+            Text("Scegli un commit del grafo per vederne il contenuto.")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

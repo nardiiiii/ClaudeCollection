@@ -235,6 +235,7 @@ sealed partial class ChatList : Grid
 
         var menu = new MenuFlyout();
         menu.Items.Add(Ui.Item("Apri chat", () => Open(chat), Icons.Chat));
+        if (path is { } project) menu.Items.Add(ChatRename.Item(window, project, chat.Id, () => chat.Title));
         menu.Items.Add(Ui.Item("Copia ID sessione", () => Ui.Copy(chat.Id), Icons.Copy));
         e.ItemContainer.ContextFlyout = menu;
     }

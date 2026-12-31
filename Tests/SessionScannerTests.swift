@@ -14,6 +14,23 @@ import Testing
     #endif
 }
 
+@Suite struct ChatTitleTests {
+    @Test func aNewNameIsAddedWithoutTouchingTheConversation() throws {
+        let file = temporaryFolder().appendingPathComponent("c1.jsonl")
+        // The last line has no end, as after a crash.
+        let before = #"{"type":"custom-title","customTitle":"Vecchio","sessionId":"c1"}"# + "\n" + #"{"type":"user","message":{"content":"ciao"}}"#
+        try Data(before.utf8).write(to: file)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        let title = #"Perché "a/b" \ è 👍"#
+        try ChatTitle.save(title, session: "c1", to: file)
+        #expect(SessionScanner.readMeta(file).title == title)
+        let text = String(decoding: try Data(contentsOf: file), as: UTF8.self)
+        #expect(text.hasPrefix(before + "\n" + #"{"type":"custom-title","customTitle":"#) && text.hasSuffix("\n"))
+        #expect(Paths.facts(file)?.modified == date)
+    }
+}
+
 @Suite struct ToolDescriptionTests {
     @Test func showsProjectFilesWithTheirRelativePath() {
         #if os(Windows)

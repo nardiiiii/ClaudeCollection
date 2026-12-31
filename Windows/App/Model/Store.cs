@@ -44,6 +44,8 @@ sealed class Store
     public string Search { get; private set; } = "";
     public string? Selected { get; private set; }
     public bool IsLoading { get; private set; }
+    /// Until the first search for projects has finished, well or badly.
+    public bool IsStarting { get; private set; } = true;
     public IReadOnlyList<string> MissingRoots { get; private set; } = [];
     public JsonObject Limits { get; private set; } = [];
     public Dictionary<string, ChatState> Chats { get; } = [];
@@ -84,9 +86,26 @@ sealed class Store
     {
         Engine.Event += Received;
         Engine.Exited += EngineExited;
-        Engine.Start();
-        await Configure();
+        try
+        {
+            Engine.Start();
+            await Configure();
+        }
+        catch (Exception e) { StartFailed(e); throw; }
         await Reload();
+    }
+
+    /// An engine that ended is started again by EngineExited, which decides when there is nothing left to wait for.
+    void StartFailed(Exception e)
+    {
+        if (e is not EngineException { Code: "engineEnded" }) StopStarting();
+    }
+
+    void StopStarting()
+    {
+        if (!IsStarting) return;
+        IsStarting = false;
+        SelectionChanged?.Invoke();
     }
 
     /// The engine cannot find it by itself on a Windows that is not in English. Read again each time, because the user may travel.
@@ -115,7 +134,7 @@ sealed class Store
         SelectionChanged?.Invoke();
         OpenChatsChanged?.Invoke();
         // An engine that keeps ending needs the user; one that ends once in a while does not.
-        if (restarted is { } last && DateTime.UtcNow - last < TimeSpan.FromMinutes(5)) { Failed?.Invoke("Il motore dell'app si è chiuso di nuovo. Riavvia ClaudeCollection."); return; }
+        if (restarted is { } last && DateTime.UtcNow - last < TimeSpan.FromMinutes(5)) { StopStarting(); Failed?.Invoke("Il motore dell'app si è chiuso di nuovo. Riavvia ClaudeCollection."); return; }
         restarted = DateTime.UtcNow;
         try
         {
@@ -124,13 +143,14 @@ sealed class Store
             await Reload();
             Failed?.Invoke("Il motore dell'app si è chiuso ed è stato riavviato. Le conversazioni sono salvate: puoi riaprirle dall'elenco.");
         }
-        catch (Exception e) { Log.Write(e); Failed?.Invoke("Il motore dell'app non si riavvia. Riavvia ClaudeCollection."); }
+        catch (Exception e) { Log.Write(e); StopStarting(); Failed?.Invoke("Il motore dell'app non si riavvia. Riavvia ClaudeCollection."); }
     }
 
     // Projects
 
     public async Task Reload()
     {
+        var hasRoots = Roots.Any();
         loads++;
         IsLoading = true;
         try
@@ -142,8 +162,11 @@ sealed class Store
             Selected ??= found["latest"]?.GetValue<string>();
         }
         catch (EngineException e) when (e.Code == "cancelled") { return; } // a newer one is on its way
+        catch (Exception e) { StartFailed(e); throw; }
         finally { IsLoading = --loads > 0; } // the newer one may still be at work
-        await RefreshRows();
+        try { await RefreshRows(); }
+        catch (Exception e) { StartFailed(e); throw; }
+        if (hasRoots) IsStarting = false; // without roots the welcome page is shown, and the first folder is still to be searched
         SelectionChanged?.Invoke();
     }
 
@@ -203,6 +226,7 @@ sealed class Store
     {
         if (!Preferences.Roots.Any(r => Same(r.Path, path))) Preferences.Roots.Add(Place.Local(path));
         Preferences.Save();
+        if (IsStarting) SelectionChanged?.Invoke(); // the spinner takes the place of the welcome page
         return Reload();
     }
 
@@ -289,6 +313,13 @@ sealed class Store
         visible.Remove(chat.Path);
         SelectionChanged?.Invoke();
         ReportDisplayed();
+    }
+
+    /// Open or only saved.
+    public async Task RenameChat(string path, string id, string title)
+    {
+        await Engine.Ask("chats.rename", new JsonObject { ["path"] = path, ["session"] = id, ["title"] = title });
+        if (Same(path, Selected)) ChatListChanged?.Invoke();
     }
 
     public Task<JsonObject> Ask(string chat, string method, JsonObject? parameters = null)

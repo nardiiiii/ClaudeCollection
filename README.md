@@ -20,9 +20,10 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - **Allega file** ai messaggi con la graffetta, trascinandoli o incollandoli, screenshot compresi, con anteprima per le immagini
 - Tiene al lavoro **più chat insieme**, con indicatori nell'elenco dei progetti, notifiche e un riquadro in basso nella barra laterale con tutte le chat aperte e il loro stato; le chat aperte compaiono anche sotto il loro progetto nella barra laterale, anche se la cartella è compressa, e un clic le apre
 - Elenca le **chat precedenti** di ogni progetto e le riprende, anche se iniziate nel terminale
+- **Rinomina le chat** dalla matita in alto nella chat, con un doppio clic sul titolo o dal menu del tasto destro nella barra laterale e negli elenchi; il nome vale anche in Claude Code nel terminale
 - Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; i file nascosti si mostrano dalle Impostazioni. Le stesse azioni sono nel menu del tasto destro dei progetti nella barra laterale; le cartelle scelte nelle Impostazioni, e quelle che le contengono, non si possono rinominare né cestinare da lì
 - Apre la cartella del progetto nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)
-- Vista **Git**: grafo dei rami e dei commit, che parte dalle modifiche in corso, con i file e il diff di ogni passo; due pulsanti inviano e ricevono i commit (`git push` e `git pull`, solo se non serve un'unione)
+- Vista **Git**: grafo dei branch e dei commit, che parte dalle modifiche non committate, con i file e il diff di ogni commit; due pulsanti fanno push e pull (il pull solo se è fast-forward)
 - Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera, che si cambiano nelle Impostazioni
 
 ## Requisiti

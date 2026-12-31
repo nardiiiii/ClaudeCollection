@@ -12,7 +12,7 @@ sealed record GitRow(string Id, string Subject, string Author, double Date, IRea
     public const string Uncommitted = "uncommitted";
     public bool IsUncommitted => Id == Uncommitted;
     /// What Windows reads aloud.
-    public override string ToString() => IsUncommitted ? "Modifiche in corso" : Subject;
+    public override string ToString() => IsUncommitted ? "Uncommitted changes" : Subject;
 
     public static GitRow Read(JsonObject o) => new(o.Text("id"), o.Text("subject"), o.Text("author"), o.Number("date"),
         o.List("refs").Select(r => new GitReference(r.Text("name"), r.Text("kind"), r.Flag("isCurrent"))).ToList(),

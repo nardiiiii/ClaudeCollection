@@ -71,7 +71,8 @@ struct ChatListPanel: View {
                                 if i > 0 { Divider().padding(.leading, isCompact ? 12 : 52) }
                                 SessionRow(session: s, isCompact: isCompact,
                                            isCurrent: isCompact && chats.visible[project.path] == s.id,
-                                           activity: activity(of: s)) {
+                                           activity: activity(of: s),
+                                           onRename: { store.renameChat(s.id, in: project.path, title: s.title) }) {
                                     store.resume(project, s.id)
                                     onOpen()
                                 }
@@ -190,6 +191,7 @@ struct SessionRow: View {
     var isCompact = false
     var isCurrent = false
     var activity: ProjectActivity?
+    let onRename: () -> Void
     let onOpen: () -> Void
     @State private var hover = false
     @State private var lastOpen = Date.distantPast
@@ -209,6 +211,7 @@ struct SessionRow: View {
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
             .contextMenu {
                 Button("Apri chat", systemImage: "bubble.left.and.text.bubble.right", action: open)
+                Button("Rinomina chat…", systemImage: "pencil", action: onRename)
                 Button("Copia ID sessione", systemImage: "number") { Store.copy(session.id) }
             }
     }

@@ -165,10 +165,10 @@ final class GitBridge {
 
     private static func name(_ operation: GitStatus.Operation) -> String {
         switch operation {
-        case .merge: "Unione"
+        case .merge: "Merge"
         case .rebase: "Rebase"
         case .cherryPick: "Cherry-pick"
-        case .revert: "Annullamento"
+        case .revert: "Revert"
         case .bisect: "Bisect"
         }
     }

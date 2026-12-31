@@ -142,6 +142,12 @@ sealed partial class OpenChatsPanel : Grid
 
     void Close(string id) => window.Dialogs.Run(() => CloseChat(window, id));
 
+    void Rename(string id)
+    {
+        if (store.OpenChats.FirstOrDefault(c => c.Text("id") == id) is { } chat)
+            window.Dialogs.Run(() => ChatRename.Ask(window, chat.Text("path"), id, chat.Text("title")));
+    }
+
     /// A busy chat asks first; closing it stops Claude.
     internal static async Task CloseChat(MainWindow window, string id)
     {
@@ -327,6 +333,7 @@ sealed partial class OpenChatsPanel : Grid
         MenuFlyout Menu()
         {
             var menu = new MenuFlyout();
+            menu.Items.Add(Ui.Item("Rinomina chat…", () => panel.Rename(id), Icons.Rename));
             menu.Items.Add(Ui.Item("Chiudi chat", () => panel.Close(id), Icons.Close));
             return menu;
         }

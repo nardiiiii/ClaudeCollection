@@ -98,6 +98,7 @@ final class Engine {
         case "projects.recent": return recentProjects()
         case "projects.create": return try createProject(p)
         case "chats.list": return try await listChats(p.string("path"))
+        case "chats.rename": return try renameChat(p)
         case "folder.trust":
             FolderTrust.trust(try p.string("path"), defaults: defaults)
             savePreferences()
@@ -288,6 +289,20 @@ final class Engine {
     }
 
     // MARK: Chats
+
+    /// Open or not: only an open chat may have no file yet.
+    private func renameChat(_ p: Params) throws -> JSONObject {
+        let id = try p.string("session")
+        guard let title = ChatTitle.clean(try p.string("title")) else { throw EngineError.invalid("title") }
+        if let open = chats.chat(id: id) {
+            try open.rename(title)
+        } else if let file = TranscriptReader.url(session: id, project: try p.string("path")) {
+            try ChatTitle.save(title, session: id, to: file)
+        } else {
+            throw EngineError(code: "unknownChat", message: "La chat non esiste più.")
+        }
+        return ["title": title]
+    }
 
     private func chat(_ p: Params) throws -> LiveChat {
         guard let chat = chats.chat(id: try p.string("chat")) else { throw EngineError(code: "unknownChat", message: "La chat non è più aperta.") }

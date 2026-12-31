@@ -67,6 +67,8 @@ final class Store: ObservableObject {
 
     @Published var projects: [Project] = []
     @Published var loading = false
+    /// Until the first search for projects has finished.
+    @Published private(set) var isStarting = true
     @Published var selectedPath: String? {
         didSet { if selectedPath != oldValue { loadChats() } }
     }
@@ -150,6 +152,7 @@ final class Store: ObservableObject {
                     self.selectedPath = list.max { ($0.lastActivity ?? .distantPast) < ($1.lastActivity ?? .distantPast) }?.path
                 }
                 self.loading = false
+                self.isStarting = false
                 self.loadChats()
             }
         }
@@ -321,7 +324,7 @@ final class Store: ObservableObject {
     }
 
     /// Only this project: a full reload walks through every folder.
-    private func refreshSessions(of path: String) {
+    func refreshSessions(of path: String) {
         Task {
             let files = await Task.detached { SessionScanner.chats(for: path) }.value
             guard let i = projects.firstIndex(where: { $0.path == path }) else { return }
@@ -441,6 +444,10 @@ struct ContentView: View {
                 } detail: {
                     if let p = store.selected {
                         ProjectDetail(project: p).id(p.path)
+                    } else if store.isStarting {
+                        ProgressView("Caricamento dei progetti…")
+                            .controlSize(.large)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ContentUnavailableView {
                             Label("Nessun progetto selezionato", systemImage: "sidebar.left")
@@ -504,7 +511,7 @@ struct ContentView: View {
         .overlay {
             if filtered.isEmpty && !search.isEmpty {
                 ContentUnavailableView.search(text: search)
-            } else if store.projects.isEmpty && !store.loading {
+            } else if store.projects.isEmpty && !store.loading && !store.isStarting {
                 ContentUnavailableView {
                     Label("Nessun progetto trovato", systemImage: "folder.badge.questionmark")
                 } description: {
@@ -557,7 +564,9 @@ struct ContentView: View {
             .contextMenu {
                 switch item.row {
                 case .folder(let folder): if let p = folder.project { projectMenu(p) }
-                case .chat(let chat, _, _): CloseChatButton(chat: chat, chats: chats, closing: $closing)
+                case .chat(let chat, _, _):
+                    RenameChatButton(store: store, chat: chat)
+                    CloseChatButton(chat: chat, chats: chats, closing: $closing)
                 }
             }
         }

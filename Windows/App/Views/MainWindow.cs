@@ -19,7 +19,7 @@ sealed partial class MainWindow : Window
     readonly ProjectHeader header;
     readonly ChatList chats;
     readonly Border headerLine = new() { Height = 1 };
-    readonly StackPanel nothing;
+    readonly StackPanel nothing, starting;
     readonly Grid opening = new() { Visibility = Visibility.Collapsed };
     readonly WelcomePage welcome;
     readonly Grid columns = Ui.Columns(new GridLength(280), Ui.Rest).At(1);
@@ -78,6 +78,9 @@ sealed partial class MainWindow : Window
         git = new GitPage(this);
         welcome = new WelcomePage(this);
         nothing = Ui.Nothing(Ui.Icon(Icons.Panel, 40), "Nessun progetto selezionato", "Scegli un progetto dalla barra laterale per vedere le sue chat.");
+        starting = Ui.Column(10, new ProgressRing { Width = 40, Height = 40 }, Ui.Text("Caricamento dei progetti…", secondary: true));
+        starting.HorizontalAlignment = HorizontalAlignment.Center;
+        starting.VerticalAlignment = VerticalAlignment.Center;
         compactLimits = new LimitsCompactButton(this) { VerticalAlignment = VerticalAlignment.Center };
 
         // Only the middle of the bar moves the window: the rest are buttons.
@@ -105,7 +108,7 @@ sealed partial class MainWindow : Window
         right.Children.Add(header.At(1));
         right.Children.Add(headerLine.At(2));
         right.Children.Add(content.At(3));
-        foreach (var page in new UIElement[] { chats, nothing, files, git, chat }) content.Children.Add(page);
+        foreach (var page in new UIElement[] { chats, nothing, starting, files, git, chat }) content.Children.Add(page);
         // Above the content, not in its place: an open chat keeps its state.
         var progress = Ui.Column(10, new ProgressRing { Width = 28, Height = 28 }, Ui.Text("Apertura della chat…", secondary: true));
         progress.HorizontalAlignment = HorizontalAlignment.Center;
@@ -225,7 +228,10 @@ sealed partial class MainWindow : Window
         if (open == null) header.Show(Store.Selected);
         chats.Visibility = When(isChat && open == null && Store.Selected != null);
         if (isChat && open == null) chats.Show(Store.Selected);
-        nothing.Visibility = When(Store.Selected == null);
+        var isStarting = hasRoots && Store.IsStarting && Store.Selected == null;
+        starting.Visibility = When(isStarting);
+        ((ProgressRing)starting.Children[0]).IsActive = isStarting;
+        nothing.Visibility = When(Store.Selected == null && !isStarting);
     }
 
     public Task Go(int tab)

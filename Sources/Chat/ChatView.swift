@@ -98,6 +98,9 @@ struct ChatView: View {
                 Text(chat.title).font(.headline).lineLimit(1)
                 ChatStatus(chat: chat, project: project.name)
             }
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { store.renameChat(chat.id, in: chat.projectPath, title: chat.title) }
+            .contextMenu { RenameChatButton(store: store, chat: chat) }
             Spacer(minLength: 8)
             HStack(spacing: 2) {
                 icon("plus.bubble", store.shortcuts.hint("Nuova chat", .newChat)) { store.newChat(project) }
@@ -106,6 +109,7 @@ struct ChatView: View {
                         ScrollView { list.padding(14) }
                             .frame(width: 360, height: 420)
                     }
+                icon("pencil", "Rinomina chat") { store.renameChat(chat.id, in: chat.projectPath, title: chat.title) }
                 icon(chat.surface == .chat ? "terminal" : "bubble.left.and.bubble.right",
                      chat.surface == .chat ? "Passa al terminale incorporato" : "Torna alla chat") {
                     chats.requestSurfaceSwitch(chat)

@@ -166,22 +166,22 @@ struct GitCommand: Sendable {
         }
         func has(_ parts: String...) -> Bool { parts.contains { text.contains($0) } }
         if has("(fetch first)", "(non-fast-forward)") {
-            return "Sul server ci sono commit che qui mancano. Vanno prima ricevuti e uniti ai tuoi: puoi chiederlo a Claude nella chat."
+            return "Il remote ha commit che qui mancano. Prima serve un pull con merge o rebase: puoi chiederlo a Claude nella chat."
         }
         if has("Not possible to fast-forward", "Diverging branches") {
-            return "Qui e sul server ci sono commit diversi, che vanno uniti. L'app non lo fa da sola: puoi chiederlo a Claude nella chat."
+            return "Il branch locale e quello remoto sono divergenti: serve un merge o un rebase. L'app non lo fa da sola: puoi chiederlo a Claude nella chat."
         }
         if has("would be overwritten by merge") {
-            return "Alcuni file con modifiche non ancora in un commit cambierebbero. Metti prima le modifiche in un commit, oppure accantonale."
+            return "Alcuni file con modifiche non committate verrebbero sovrascritti. Fai prima un commit o uno stash."
         }
         if has("Authentication failed", "could not read Username", "could not read Password", "Permission denied (publickey") {
-            return "Il server non ha accettato l'accesso. Esegui una volta git push o git pull nel terminale per accedere, poi riprova."
+            return "Il remote non ha accettato l'accesso. Esegui una volta git push o git pull nel terminale per accedere, poi riprova."
         }
         if has("Host key verification failed") {
             return "Il server non è ancora tra quelli conosciuti. Collegati una volta dal terminale per confermarlo, poi riprova."
         }
         if has("Could not resolve host", "Failed to connect", "Could not connect", "Connection timed out") {
-            return "Il server non è raggiungibile. Controlla la connessione e riprova."
+            return "Il remote non è raggiungibile. Controlla la connessione e riprova."
         }
         // Hooks may write a lot, and the reason comes last.
         return text.isEmpty ? "Git non ha indicato il motivo." : "Risposta di Git: \(text.suffix(1_000))"

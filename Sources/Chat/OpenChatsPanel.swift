@@ -42,7 +42,10 @@ struct OpenChatsPanel: View {
                 ForEach(chats.chats) { chat in
                     OpenChatRow(chat: chat, isCurrent: store.isOnScreen(chat)) { store.showChat(id: chat.id) }
                         .frame(height: Self.slot)
-                        .contextMenu { CloseChatButton(chat: chat, chats: chats, closing: $closing) }
+                        .contextMenu {
+                            RenameChatButton(store: store, chat: chat)
+                            CloseChatButton(chat: chat, chats: chats, closing: $closing)
+                        }
                 }
             }
         }
@@ -54,7 +57,10 @@ struct OpenChatsPanel: View {
         HStack(spacing: 0) {
             ForEach(chats.chats.prefix(fitting)) { chat in
                 OpenChatIcon(chat: chat, isCurrent: store.isOnScreen(chat)) { store.showChat(id: chat.id) }
-                    .contextMenu { CloseChatButton(chat: chat, chats: chats, closing: $closing) }
+                    .contextMenu {
+                        RenameChatButton(store: store, chat: chat)
+                        CloseChatButton(chat: chat, chats: chats, closing: $closing)
+                    }
             }
             Spacer(minLength: 0)
             Button { withAnimation(.snappy) { isExpanded.toggle() } } label: {

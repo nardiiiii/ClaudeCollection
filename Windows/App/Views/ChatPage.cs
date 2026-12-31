@@ -42,13 +42,21 @@ sealed partial class ChatPage : Grid
         Ui.Themed(header, "DividerStrokeColorDefaultBrush", b => header.BorderBrush = b);
         header.BorderThickness = new Thickness(0, 0, 0, 1);
         project.MaxWidth = 320;
-        header.Children.Add(Ui.Column(1, title, Ui.Row(5, mark, project, status)));
+        var heading = Ui.Column(1, title, Ui.Row(5, mark, project, status));
+        // Without a background the empty parts would not receive the pointer.
+        heading.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        heading.DoubleTapped += (_, _) => Run(Rename);
+        var headingMenu = new MenuFlyout();
+        headingMenu.Items.Add(Ui.Item("Rinomina chat…", () => Run(Rename), Icons.Rename));
+        heading.ContextFlyout = headingMenu;
+        header.Children.Add(heading);
         listButton = Ui.IconButton(Icons.List, "Elenco chat", ToggleList);
         surface = Ui.IconButton(Icons.Terminal, ToTerminal, () => Run(SwitchSurface));
         close = Ui.IconButton(Icons.Close, "Chiudi la chat", () => Run(Close), 12);
         var create = Ui.IconButton(Icons.Add, "Nuova chat", () => Run(c => window.Launch(c.Path)));
         Ui.Hinted(create, store.Keys, "Nuova chat", Keys.NewChat);
-        header.Children.Add(Ui.Row(2, create, listButton, surface, close).At(0, 1));
+        var rename = Ui.IconButton(Icons.Rename, "Rinomina chat", () => Run(Rename));
+        header.Children.Add(Ui.Row(2, create, listButton, rename, surface, close).At(0, 1));
         main.Children.Add(header);
 
         conversation = new ConversationView(window);
@@ -146,6 +154,8 @@ sealed partial class ChatPage : Grid
     {
         if (chat is { } shown) window.Dialogs.Run(() => action(shown));
     }
+
+    Task Rename(ChatState shown) => ChatRename.Ask(window, shown.Path, shown.Id, shown.Title);
 
     public void Show(ChatState? shown)
     {

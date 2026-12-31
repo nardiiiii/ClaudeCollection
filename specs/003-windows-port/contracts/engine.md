@@ -35,6 +35,7 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 | `projects.recent` | → `projects`: gli ultimi 10 con attività, ognuno con `path`, `name` e le ultime 8 chat (`id`, `title` o `null` se non ancora letta, `date`); per il menu dell'area di notifica |
 | `projects.create` | `name`, `root` → `path` |
 | `chats.list` | `path` → chat con titolo, ultimo messaggio e data |
+| `chats.rename` | `path`, `session`, `title` → `title` come è stato salvato; vale per le chat aperte e per quelle salvate |
 | `folder.trust` | `path`; registra la fiducia, dopo la conferma dell'utente |
 | `terminal.command` | `path`, `session` o `pick` → programma, argomenti e cartella per un terminale esterno |
 | `chat.open` | `path`, `session`, `title`, `acceptOutdated` → stato completo |

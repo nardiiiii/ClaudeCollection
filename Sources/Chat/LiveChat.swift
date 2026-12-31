@@ -350,6 +350,8 @@ final class LiveChat: ObservableObject, Identifiable {
     private static let modelsKey = "claudeModels"
 
     static let untitled = "Nuova chat"
+    /// A name given before Claude Code created the file of the chat.
+    private var unsavedTitle: String?
 
     /// `configuredMode` is nil if the user configured none: the chat then starts in the automatic one.
     init(id: String, projectPath: String, title: String? = nil, configuredMode: PermissionMode? = .ask, backend: ChatBackend, defaults: UserDefaults = .standard) {
@@ -601,6 +603,26 @@ final class LiveChat: ObservableObject, Identifiable {
     }
 
     // MARK: User actions
+
+    /// `title` comes from `ChatTitle.clean`.
+    func rename(_ title: String) throws {
+        if let file = transcriptURL {
+            try ChatTitle.save(title, session: id, to: file)
+            unsavedTitle = nil
+        } else {
+            unsavedTitle = title
+        }
+        self.title = title
+        onEvent(self, .changed)
+    }
+
+    private func saveTitle() {
+        guard let title = unsavedTitle, let file = transcriptURL else { return }
+        do {
+            try ChatTitle.save(title, session: id, to: file)
+            unsavedTitle = nil
+        } catch {} // tried again at the end of the next turn
+    }
 
     func send(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -962,6 +984,7 @@ final class LiveChat: ObservableObject, Identifiable {
 
     private func endTurn(isError: Bool, message: String?) {
         settleTurn()
+        saveTitle()
         let interrupted = wasInterrupted || isMakingWay
         wasInterrupted = false
         isMakingWay = false

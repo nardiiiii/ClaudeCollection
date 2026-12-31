@@ -18,7 +18,7 @@ sealed partial class GitPage : Grid
     const int Columns = 8, Step = 12, RowHeight = 42, BigChange = 200, OlderNear = 50;
     static readonly FontFamily mono = new("Cascadia Mono, Consolas");
     static readonly (string Group, string Title)[] groups =
-        [("conflicted", "In conflitto"), ("staged", "Pronte per il commit"), ("unstaged", "Non pronte")];
+        [("conflicted", "Conflitti"), ("staged", "Staged"), ("unstaged", "Unstaged")];
     /// One brush per lane, created once, on the thread of the interface.
     static Brush[]? lanes;
 
@@ -63,7 +63,7 @@ sealed partial class GitPage : Grid
     readonly StackPanel barInfo = Ui.Row(14);
     readonly ComboBox branches = new()
     {
-        ItemsSource = new List<string> { "Tutti i rami", "Solo ramo attivo" }, MinWidth = 160, VerticalAlignment = VerticalAlignment.Center,
+        ItemsSource = new List<string> { "Tutti i branch", "Solo branch corrente" }, MinWidth = 160, VerticalAlignment = VerticalAlignment.Center,
     };
     readonly ListView commits;
     readonly StackPanel emptyPanel = Ui.Column(8);
@@ -145,7 +145,7 @@ sealed partial class GitPage : Grid
         commitHeader.Children.Add(new ScrollViewer { MaxHeight = 160, Content = commitMessage });
         commitHeader.Children.Add(commitMerge);
         commitHeader.Children.Add(commitMeta);
-        commitHeader.Children.Add(Ui.Row(4, commitIdText, Ui.IconButton(Icons.Copy, "Copia identificativo", () => Ui.Copy(commitId), 12)));
+        commitHeader.Children.Add(Ui.Row(4, commitIdText, Ui.IconButton(Icons.Copy, "Copia hash", () => Ui.Copy(commitId), 12)));
 
         emptyPanel.Margin = new Thickness(24);
         footer.Children.Add(footerRing);
@@ -314,8 +314,8 @@ sealed partial class GitPage : Grid
         if (f["head"] is JsonObject head)
         {
             barInfo.Children.Add(head.Text("kind") == "detached"
-                ? Labelled($"Nessun ramo attivo, fermo sul commit {Short(head.Text("commit"))}", Ui.Icon(Icons.StatusDot, 12))
-                : Labelled(head.Text("name"), Ui.Branch(14), $"Ramo attivo: {head.Text("name")}", bold: true));
+                ? Labelled($"Detached HEAD su {Short(head.Text("commit"))}", Ui.Icon(Icons.StatusDot, 12))
+                : Labelled(head.Text("name"), Ui.Branch(14), $"Branch corrente: {head.Text("name")}", bold: true));
         }
         if (f["upstream"] is JsonObject upstream)
         {
@@ -323,15 +323,15 @@ sealed partial class GitPage : Grid
             if (OptionalCount(upstream, "ahead") is { } ahead && OptionalCount(upstream, "behind") is { } behind)
             {
                 if (ahead == 0 && behind == 0)
-                    barInfo.Children.Add(Labelled("Allineato", null, $"Confronto con {name}, secondo l'ultimo stato noto su questo computer: l'app non contatta il server da sola.", secondary: true));
+                    barInfo.Children.Add(Labelled("Up to date", null, $"Confronto con {name}, secondo l'ultimo fetch: l'app non contatta il remote da sola.", secondary: true));
                 var transfer = Child(f, "transfer");
-                if (ahead > 0) barInfo.Children.Add(TransferButton("push", $"{ahead} da inviare", Icons.Up, $"Invia i commit al server (git push). Ramo remoto: {name}.", transfer));
-                if (behind > 0) barInfo.Children.Add(TransferButton("pull", $"{behind} da ricevere", Icons.ToBottom, $"Ricevi i commit di {name} (git pull).", transfer));
+                if (ahead > 0) barInfo.Children.Add(TransferButton("push", $"Push ({ahead})", Icons.Up, $"Esegue git push di {ahead} commit su {name}.", transfer));
+                if (behind > 0) barInfo.Children.Add(TransferButton("pull", $"Pull ({behind})", Icons.ToBottom, $"Esegue git pull di {behind} commit da {name} (solo fast-forward).", transfer));
             }
-            else barInfo.Children.Add(Labelled("Ramo remoto assente", null, $"{name} non esiste più su questo computer.", secondary: true));
+            else barInfo.Children.Add(Labelled("Branch remoto assente", null, $"{name} non esiste più su questo computer.", secondary: true));
         }
         var operation = f.Text("operation");
-        if (operation != "") barInfo.Children.Add(Labelled($"{operation} da concludere", Ui.Icon(Icons.Warning, 12), color: Ui.Orange()));
+        if (operation != "") barInfo.Children.Add(Labelled($"{operation} in corso", Ui.Icon(Icons.Warning, 12), color: Ui.Orange()));
         var problem = f.Text("problem");
         if (problem != "") barInfo.Children.Add(Labelled("Non aggiornato", Ui.Icon(Icons.Warning, 12), problem, secondary: true));
         if (f.Flag("isInside") && f["repository"] is JsonObject repository)
@@ -343,13 +343,13 @@ sealed partial class GitPage : Grid
     {
         var running = transfer.Text("kind") != "" && transfer.Text("problem") == "";
         var mine = running && transfer.Text("kind") == kind;
-        var text = mine ? kind == "push" ? "Invio…" : "Ricezione…" : title;
+        var text = mine ? kind == "push" ? "Push in corso…" : "Pull in corso…" : title;
         FrameworkElement icon = mine ? new ProgressRing { Width = 12, Height = 12, MinWidth = 12, MinHeight = 12 } : Ui.Icon(glyph, 12);
         var button = Ui.Button("", () => Send("git." + kind));
         button.Content = Ui.Row(5, icon, Ui.Text(text, 13));
         button.Padding = new Thickness(8, 3, 8, 3);
         button.IsEnabled = !running;
-        ToolTipService.SetToolTip(button, tip + " Il numero segue l'ultimo stato noto su questo computer.");
+        ToolTipService.SetToolTip(button, tip + " Il numero segue l'ultimo fetch.");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
         return button;
     }
@@ -360,7 +360,7 @@ sealed partial class GitPage : Grid
         var problem = transfer.Text("problem");
         if (!Differs("transfer", problem) || problem == "") return;
         Send("git.dismissTransfer");
-        window.Dialogs.Run(() => window.Dialogs.Tell(transfer.Text("kind") == "pull" ? "Ricezione non riuscita" : "Invio non riuscito", problem));
+        window.Dialogs.Run(() => window.Dialogs.Tell(transfer.Text("kind") == "pull" ? "Pull non riuscito" : "Push non riuscito", problem));
     }
 
     void ShowHistory(JsonObject f)
@@ -373,7 +373,7 @@ sealed partial class GitPage : Grid
         emptyPanel.Visibility = window.Store.Git.Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (Differs("empty", !loaded ? "loading" : problem != "" ? "problem\n" + problem : "none")) ShowEmpty(loaded, problem);
         footerText.Text = problem != "" ? problem
-            : loaded && !hasOlder && shallow ? "La cronologia si ferma qui perché il repository è stato scaricato solo in parte."
+            : loaded && !hasOlder && shallow ? "La cronologia si ferma qui: è uno shallow clone."
             : "";
         footerText.Visibility = footerText.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         var count = window.Store.Git.Rows.Count;
@@ -400,7 +400,7 @@ sealed partial class GitPage : Grid
         topRing.Visibility = topRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
         topTitle.Text = failed ? "Commit non leggibile" : "";
         topTitle.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
-        topText.Text = none ? "Scegli un passo del grafo per vederne il contenuto." : failed ? problem : "";
+        topText.Text = none ? "Scegli un commit del grafo per vederne il contenuto." : failed ? problem : "";
         topText.Visibility = topText.Text == "" ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -413,7 +413,7 @@ sealed partial class GitPage : Grid
         commitMessage.Text = message == "" ? "Senza messaggio" : message;
         var parents = c.Texts("parents").ToList();
         commitMerge.Text = c.Flag("isMerge") && parents.Count > 0
-            ? $"Commit di unione: le modifiche sono rispetto al ramo che l'ha ricevuta ({Short(parents[0])})."
+            ? $"Merge commit: il diff è rispetto al primo parent ({Short(parents[0])})."
             : "";
         commitMerge.Visibility = commitMerge.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         var date = Local(c.Number("date"));
@@ -623,15 +623,15 @@ sealed partial class GitPage : Grid
         if (row.IsUncommitted)
         {
             var count = (int)Fields.Number("fileCount");
-            cell.Children.Add(Ui.Column(2, Ui.Text("Modifiche in corso", 13, bold: true),
-                Ui.Text(count == 1 ? "1 file non ancora in un commit" : $"{count} file non ancora in un commit", 12, secondary: true)).At(0, 1));
+            cell.Children.Add(Ui.Column(2, Ui.Text("Uncommitted changes", 13, bold: true),
+                Ui.Text(count == 1 ? "1 file modificato" : $"{count} file modificati", 12, secondary: true)).At(0, 1));
             ToolTipService.SetToolTip(cell, null);
             return;
         }
         cell.Children.Add(CommitText(row, isCurrent).At(0, 1));
         ToolTipService.SetToolTip(cell, row.Subject);
         var menu = new MenuFlyout();
-        menu.Items.Add(Ui.Item("Copia identificativo", () => Ui.Copy(row.Id), Icons.Copy));
+        menu.Items.Add(Ui.Item("Copia hash", () => Ui.Copy(row.Id), Icons.Copy));
         item.ContextFlyout = menu;
     }
 
@@ -736,7 +736,7 @@ sealed partial class GitPage : Grid
         "renamed" => "Rinominato",
         "conflicted" => "In conflitto",
         "permissions" => "Solo permessi cambiati",
-        "submodule" => "Sottomodulo",
+        "submodule" => "Submodule",
         "nestedRepository" => "Altro repository",
         _ => kind,
     };
@@ -778,9 +778,9 @@ sealed partial class GitPage : Grid
         };
         var kind = reference.Kind switch
         {
-            "remoteBranch" => "Ramo remoto: ",
+            "remoteBranch" => "Branch remoto: ",
             "tag" => "Tag: ",
-            _ => reference.IsCurrent ? "Ramo attivo: " : "Ramo: ",
+            _ => reference.IsCurrent ? "Branch corrente: " : "Branch: ",
         };
         ToolTipService.SetToolTip(badge, kind + reference.Name);
         return badge;

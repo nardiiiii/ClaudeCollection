@@ -295,7 +295,7 @@ final class GitStore: ObservableObject {
 
     private nonisolated static func content(of change: GitChange, git: GitCommand, arguments: [String], commit: String? = nil) async -> Content {
         // The name went through a replacement: Git would not find it.
-        if change.path.contains("\u{FFFD}") { return .message("Il nome del file non è leggibile come testo: le differenze non si possono mostrare.") }
+        if change.path.contains("\u{FFFD}") { return .message("Il nome del file non è leggibile come testo: il diff non si può mostrare.") }
         let kind: FileDiff.Kind = switch change.kind {
         case .added: .created
         case .deleted: .deleted
@@ -457,9 +457,9 @@ extension GitError {
         case .missing: Self.howToInstall
         case .outdated(let version): "La versione di Git (\(version)) è troppo vecchia: serve la \(GitCommand.minimumVersion) o successiva."
         case .noRepository: "Questo progetto non fa parte di un repository Git."
-        case .bare: "Questo repository non ha una copia dei file da mostrare."
+        case .bare: "È un bare repository: non ha un working tree da mostrare."
         case .unsafeOwner: "La cartella appartiene a un altro utente \(Self.computer) e Git, per sicurezza, non la legge. Se ti fidi, autorizzala dal terminale con git config --global --add safe.directory seguito dal percorso."
-        case .notOnThisMac: "Il contenuto non è su questo computer: il repository è stato scaricato solo in parte."
+        case .notOnThisMac: "Il contenuto non è su questo computer: è un partial clone."
         case .timedOut: "Git non ha risposto in tempo."
         case .failed(let text): text.isEmpty ? "Git non è riuscito a leggere il repository." : "Git non è riuscito a leggere il repository: \(text)"
         }
