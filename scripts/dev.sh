@@ -13,7 +13,7 @@ stop_app() {
   PID=""
 }
 
-snapshot() { stat -f '%Fm %z %N' Sources/**/*.swift(N) Resources/web/*(N) Package.swift Info.plist AppIcon.icns(N) 2>/dev/null }
+snapshot() { stat -f '%Fm %z %N' Sources/**/*.swift(N) Resources/web/**/*(.N) Package.swift Info.plist AppIcon.icns(N) 2>/dev/null }
 
 build() {
   local out

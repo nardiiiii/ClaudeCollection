@@ -92,22 +92,41 @@ final class ChatManager: ObservableObject {
     /// Shows a chat that is already open.
     @discardableResult
     func show(id: String) -> LiveChat? {
+        guard let c = reopened(id: id) else { return nil }
+        c.lastActive = .now
+        visible[c.projectPath] = id
+        return c
+    }
+
+    /// A chat already open, also one whose process is still ending.
+    private func reopened(id: String) -> LiveChat? {
         if let c = closing.removeValue(forKey: id) {
             c.revive()
             chats.append(c)
         }
-        guard let c = chat(id: id) else { return nil }
-        c.lastActive = .now
-        visible[c.projectPath] = id
-        return c
+        return chat(id: id)
+    }
+
+    /// From the phone: the project on the Mac keeps showing what it shows, and the chat never starts with full access,
+    /// whatever the extra options and the settings of Claude Code say. One already open stays as the user of the Mac left it.
+    func openFromAfar(path: String, session: String?, installation: ClaudeInstallation) -> LiveChat {
+        if let session, let c = reopened(id: session) { return c }
+        let extra = ExtraOptions.split(extraFlags) ?? []
+        let asked = ConfiguredMode.read(project: path, extra: extra) ?? .auto
+        return start(path: path, session: session, title: nil, installation: installation, extra: ExtraOptions.withoutFullAccess(extra),
+                     mode: asked.skipsEveryRequest ? .auto : asked, isShown: false)
     }
 
     /// Call only after `obstacle` returned nil. `session` is nil for a new chat.
     @discardableResult
     func open(path: String, session: String?, title: String? = nil, installation: ClaudeInstallation) -> LiveChat {
         if let session, let c = show(id: session) { return c }
+        return start(path: path, session: session, title: title, installation: installation, extra: ExtraOptions.split(extraFlags) ?? [], mode: nil, isShown: true)
+    }
+
+    /// `mode` nil leaves the choice to the configuration.
+    private func start(path: String, session: String?, title: String?, installation: ClaudeInstallation, extra: [String], mode: PermissionMode?, isShown: Bool) -> LiveChat {
         let id = session ?? UUID().uuidString.lowercased()
-        let extra = ExtraOptions.split(extraFlags) ?? []
         let c = LiveChat(id: id, projectPath: path, title: title, configuredMode: ConfiguredMode.read(project: path, extra: extra),
                          backend: makeBackend(id, path, installation, extra), defaults: defaults)
         c.onLimits = { [weak self] in self?.onLimits($0, $1) }
@@ -115,8 +134,9 @@ final class ChatManager: ObservableObject {
             self?.updateActivity()
             self?.onEvent(chat, event)
         }
+        if let mode { c.setMode(mode) } // before it starts, so that it is said to Claude and not only expected
         chats.append(c)
-        visible[path] = id
+        if isShown { visible[path] = id }
         if session == nil { c.prepare() } else { c.loadHistory() }
         startIdleTimer()
         return c

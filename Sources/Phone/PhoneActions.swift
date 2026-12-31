@@ -1,0 +1,274 @@
+import Combine
+import Foundation
+
+/// Pushes and pulls asked for by the phones, by root of the repository. They go on when the phone is locked.
+@MainActor
+final class PhoneTransfers: ObservableObject {
+    struct State: Equatable {
+        let kind: GitCommand.Transfer
+        /// Nil while it runs.
+        var problem: String?
+        var message: JSONObject { ["kind": kind.rawValue, "isRunning": problem == nil, "problem": problem ?? NSNull()] }
+    }
+    @Published private(set) var all: [String: State] = [:]
+
+    func start(_ kind: GitCommand.Transfer, git: GitCommand, root: String, then: @escaping () -> Void) throws {
+        if let state = all[root], state.problem == nil { throw EngineError(code: "busy", message: "Un invio o una ricezione è già in corso.") }
+        all[root] = State(kind: kind)
+        Task {
+            do {
+                try await git.transfer(kind)
+                all[root] = nil
+            } catch { all[root]?.problem = GitCommand.explanation(of: error) }
+            then()
+        }
+    }
+
+    func dismiss(_ root: String) { if all[root]?.problem != nil { all[root] = nil } }
+}
+
+/// The only way in for what a phone asks to do. Each action happens at most once, and its outcome can be asked for later.
+@MainActor
+final class PhoneActions {
+    typealias Answer = PhoneServer.Answer
+
+    private struct Record: Codable {
+        enum State: String, Codable { case running, done, refused, cancelled }
+        let id: String, device: String
+        var state: State
+    }
+
+    private let content: PhoneContent
+    private let defaults: UserDefaults
+    /// Without what was asked nor the answers: only that it happened.
+    private var records: [Record]
+    /// Answers given since the app was opened.
+    private var answers: [String: JSONObject] = [:]
+    private var running: Set<String> = []
+    private static let key = "phoneActions", kept = 200
+    /// A chat written to by another program this recently may still be in use there.
+    private static let recent: TimeInterval = 120
+
+    init(content: PhoneContent, defaults: UserDefaults) {
+        self.content = content
+        self.defaults = defaults
+        records = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([Record].self, from: $0) } ?? []
+    }
+
+    func forget(_ device: String) {
+        for r in records where r.device == device { answers[r.id] = nil }
+        records.removeAll { $0.device == device }
+        save()
+    }
+
+    /// `canWrite` is asked again right before acting: the permission may go meanwhile.
+    func perform(_ body: Data, device: String, canWrite: @escaping () -> Bool) async -> Answer {
+        guard canWrite() else { return .error("403 Forbidden") }
+        guard let o = (try? JSONSerialization.jsonObject(with: body)) as? JSONObject, let id = o["id"] as? String, let name = o["name"] as? String,
+              id.wholeMatch(of: #/[0-9a-f]{32}/#) != nil else { return .error("400 Bad Request") }
+        if records.contains(where: { $0.id == id }) { return outcome(id, device: device) }
+        set(id, device, .running)
+        running.insert(id)
+        defer { running.remove(id) }
+        do {
+            let result = try await act(name, Params(o["params"] as? JSONObject ?? [:])) {
+                guard canWrite() else { throw EngineError(code: "readOnly", message: "Questo telefono può solo leggere. Il permesso si dà dal Mac.") }
+            }
+            answers[id] = ["state": "done", "result": result]
+            set(id, device, .done)
+        } catch {
+            let e = error as? EngineError ?? EngineError(code: "failed", message: error.localizedDescription)
+            answers[id] = ["state": "refused", "code": e.code, "message": e.message]
+            set(id, device, .refused)
+        }
+        return .json(answers[id] ?? [:])
+    }
+
+    /// Asking about an action never seen cancels it, so that a late copy does nothing after the phone was told so.
+    func outcome(_ id: String, device: String) -> Answer {
+        guard id.wholeMatch(of: #/[0-9a-f]{32}/#) != nil else { return .error("400 Bad Request") }
+        guard let record = records.first(where: { $0.id == id }) else {
+            set(id, device, .cancelled)
+            return .json(["state": "unknown"])
+        }
+        guard record.device == device else { return .error("404 Not Found") }
+        if let answer = answers[id] { return .json(answer) }
+        let answer: JSONObject = switch record.state {
+        case .running: ["state": running.contains(id) ? "running" : "interrupted"]
+        case .done: ["state": "done", "result": JSONObject()]
+        case .refused: ["state": "refused", "code": "failed", "message": "Il Mac ha rifiutato l'azione."]
+        case .cancelled: ["state": "unknown"]
+        }
+        return .json(answer)
+    }
+
+    private func set(_ id: String, _ device: String, _ state: Record.State) {
+        if let i = records.firstIndex(where: { $0.id == id }) { records[i].state = state } else { records.append(Record(id: id, device: device, state: state)) }
+        let mine = records.filter { $0.device == device }
+        if mine.count > Self.kept, let oldest = mine.first(where: { !running.contains($0.id) }) {
+            records.removeAll { $0.id == oldest.id }
+            answers[oldest.id] = nil
+        }
+        save()
+    }
+
+    private func save() { defaults.set(try? JSONEncoder().encode(records), forKey: Self.key) }
+
+    // MARK: Acting
+
+    private func act(_ name: String, _ p: Params, check: @escaping () throws -> Void) async throws -> JSONObject {
+        guard let project = content.project(p.optional("project")) else { throw EngineError(code: "unknownProject", message: "Il progetto non è più nell'elenco del Mac.") }
+        if name.hasPrefix("chat.") { return try await chat(name, p, project, check) }
+        if name.hasPrefix("file.") { return try file(name, p, project) }
+        if name.hasPrefix("git.") { return try await git(name, p, project, check) }
+        throw Self.unknown(name)
+    }
+
+    private static func unknown(_ name: String) -> EngineError { EngineError(code: "unknownMethod", message: "Questa azione non è disponibile dal telefono.") }
+
+    private static let onOpenChats: Set = ["chat.unqueue", "chat.sendQueued", "chat.interrupt", "chat.answer", "chat.setMode", "chat.setModel", "chat.stopTask"]
+
+    private func chat(_ name: String, _ p: Params, _ project: Project, _ check: () throws -> Void) async throws -> JSONObject {
+        guard let chats = content.source.manager else { throw Self.unknown(name) }
+        let id = p.optional("chat")
+        if let id, !content.isListed(id, in: project) { throw EngineError(code: "unknownChat", message: "La chat non esiste più.") }
+        switch name {
+        case "chat.rename":
+            guard let id else { throw EngineError.invalid("chat") }
+            return ["title": try ChatRequests.rename(id, project: project.path, to: try p.string("title"), chats: chats)]
+        case "chat.open": return ["chat": try await open(id, p, project, chats, check).id]
+        case "chat.send":
+            guard let id else { throw EngineError.invalid("chat") }
+            let text = try p.string("text"), c = try await open(id, p, project, chats, check)
+            // Only the text: a list of files would let a phone attach anything on the Mac.
+            _ = try await ChatRequests.perform(name, Params(["text": text]), in: c)
+            return ["chat": c.id]
+        case _ where Self.onOpenChats.contains(name):
+            guard let id, let c = chats.chat(id: id) else { throw EngineError(code: "unknownChat", message: "La chat non è più aperta sul Mac.") }
+            if name == "chat.setMode", !PermissionMode.selectable.contains(PermissionMode(rawValue: try p.string("mode"))) {
+                throw EngineError(code: "modeNotAllowed", message: "Questa modalità si può scegliere solo sul Mac.")
+            }
+            _ = try await ChatRequests.perform(name, p, in: c)
+            return [:]
+        default: throw Self.unknown(name)
+        }
+    }
+
+    private func open(_ id: String?, _ p: Params, _ project: Project, _ chats: ChatManager, _ check: () throws -> Void) async throws -> LiveChat {
+        if let id, let c = chats.chat(id: id) { return c }
+        if let id, p.bool("confirmed") != true, let date = content.files(of: project).first(where: { $0.id == id })?.modified, Date.now.timeIntervalSince(date) < Self.recent {
+            throw EngineError(code: "inUse", message: "Questa chat è stata usata da poco fuori dall'app, per esempio nel Terminale. Se è ancora aperta lì, due programmi scriverebbero nella stessa conversazione.")
+        }
+        do {
+            let installation = try await ChatRequests.installation(for: project.path, chats: chats, acceptsOutdated: false)
+            try check()
+            return chats.openFromAfar(path: project.path, session: id, installation: installation)
+        } catch let error as EngineError where ["untrusted", "claudeOutdated"].contains(error.code) {
+            throw EngineError(code: error.code, message: error.code == "untrusted"
+                ? "Sul Mac non hai ancora confermato di fidarti di questa cartella. Apri lì una chat nel progetto, poi riprova."
+                : "La versione di Claude Code sul Mac è vecchia: aggiornala, oppure apri prima una chat sul Mac.")
+        }
+    }
+
+    // MARK: Files
+
+    private func file(_ name: String, _ p: Params, _ project: Project) throws -> JSONObject {
+        let root = project.path
+        let refusal = EngineError(code: "notAllowed", message: "Da qui si possono cambiare solo i file visibili dentro il progetto.")
+        func place(_ key: String) throws -> URL {
+            guard let url = PhoneContent.resolve(try p.string(key), in: root) else { throw refusal }
+            return url
+        }
+        /// An element of the project, never the project itself. A link is the link, not what it leads to.
+        func element() throws -> URL {
+            let path = try p.string("path").split(separator: "/").joined(separator: "/")
+            guard !path.isEmpty else { throw refusal }
+            guard PhoneContent.resolve(path, in: root) != nil else {
+                throw FileManager.default.fileExists(atPath: Paths.join(root, path)) ? refusal : EngineError(code: "changed", message: "L'elemento non c'è più: aggiorna l'elenco.")
+            }
+            return URL(fileURLWithPath: Paths.join(realPath(root), path))
+        }
+        func newName() throws -> String {
+            let name = try p.string("name").trimmingCharacters(in: .whitespacesAndNewlines)
+            try FileOps.check(name: name)
+            guard !name.hasPrefix(".") else { throw EngineError(code: "notAllowed", message: "I nomi che iniziano con un punto sono nascosti: si creano solo sul Mac.") }
+            return name
+        }
+        /// Before what cannot be done on something else than what the user saw, or while Claude works in it.
+        func unchanged(_ url: URL) throws {
+            guard PhoneText.version(of: url) == (try p.string("version")) else {
+                throw EngineError(code: "changed", message: "L'elemento è cambiato sul Mac: controlla l'elenco e riprova.")
+            }
+            func holds(_ path: String) -> Bool { let path = realPath(path); return path == url.path || path.hasPrefix(url.path + "/") }
+            if content.source.manager?.chats.contains(where: { holds($0.projectPath) }) == true {
+                throw EngineError(code: "busy", message: "Ci sono chat aperte in questa cartella: chiudile sul Mac, poi riprova.")
+            }
+            if content.source.projects().contains(where: { $0.isRoot && holds($0.path) }) {
+                throw EngineError(code: "busy", message: "Questa cartella è tra quelle scelte nelle impostazioni del Mac: si cambia solo da lì.")
+            }
+        }
+        func done(_ url: URL) -> JSONObject {
+            content.source.filesChanged()
+            return ["path": Paths.relative(url.path, to: realPath(root)) ?? ""]
+        }
+        let fm = FileManager.default
+        switch name {
+        case "file.create":
+            let url = FileOps.uniqueURL(for: try newName(), in: try place("folder"), suffix: "")
+            if p.bool("isFolder") == true { try fm.createDirectory(at: url, withIntermediateDirectories: false) }
+            else { try Data().write(to: url, options: .withoutOverwriting) }
+            return done(url)
+        case "file.rename":
+            let url = try element(), name = try newName()
+            try unchanged(url)
+            let target = url.deletingLastPathComponent().appendingPathComponent(name)
+            // Changing only the letter case finds the file itself.
+            guard PhoneText.version(of: target).map({ $0 == PhoneText.version(of: url) }) ?? true else {
+                throw EngineError(code: "nameTaken", message: "Esiste già un elemento con questo nome.")
+            }
+            return done(try FileOps.rename(url, to: name))
+        case "file.duplicate":
+            let url = try element(), target = FileOps.uniqueURL(for: url.lastPathComponent, in: url.deletingLastPathComponent())
+            try fm.copyItem(at: url, to: target)
+            return done(target)
+        case "file.move":
+            let url = try element(), folder = try place("folder")
+            try unchanged(url)
+            guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { throw refusal }
+            guard folder.path != url.path, !folder.path.hasPrefix(url.path + "/") else {
+                throw EngineError(code: "notAllowed", message: "Una cartella non si può spostare dentro sé stessa.")
+            }
+            guard folder.path != url.deletingLastPathComponent().path else { return done(url) }
+            let target = FileOps.uniqueURL(for: url.lastPathComponent, in: folder, suffix: " 2")
+            try fm.moveItem(at: url, to: target)
+            return done(target)
+        case "file.trash":
+            let url = try element()
+            guard p.bool("confirmed") == true else { throw EngineError(code: "needsConfirmation", message: "Serve una conferma.") }
+            try unchanged(url)
+            try content.source.trash(url)
+            _ = done(url)
+            return [:]
+        default: throw Self.unknown(name)
+        }
+    }
+
+    // MARK: Git
+
+    private func git(_ name: String, _ p: Params, _ project: Project, _ check: () throws -> Void) async throws -> JSONObject {
+        do {
+            let (git, repository, _) = try await GitCommand.open(project.path, binary: try await GitCommand.locate())
+            let root = repository.root
+            if name == "git.dismissTransfer" { content.transfers.dismiss(root); return [:] }
+            guard let kind = GitCommand.Transfer(rawValue: String(name.dropFirst("git.".count))) else { throw Self.unknown(name) }
+            guard p.bool("confirmed") == true else { throw EngineError(code: "needsConfirmation", message: "Serve una conferma.") }
+            let branch = GitParser.status(try await git.run(["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=no"])).head.branch
+            guard let branch, branch == (try p.string("branch")) else {
+                throw EngineError(code: "changed", message: "Il branch corrente è cambiato: controlla e riprova.")
+            }
+            try check()
+            try content.transfers.start(kind, git: git, root: root) { [source = content.source] in source.gitChanged(root) }
+            return [:]
+        } catch let error as GitError { throw EngineError(code: "failed", message: error.explanation) }
+    }
+}

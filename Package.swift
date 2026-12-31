@@ -49,8 +49,8 @@ func app() -> Package { Package(
             name: "ClaudeCollection",
             dependencies: [.product(name: "SwiftTerm", package: "SwiftTerm")],
             path: "Sources",
-            // The rest of the folder is only for Windows; these also encode the data for the phone.
-            exclude: ["BackgroundRequests", "ChatBridge", "Engine", "EngineMain", "FileRequests", "Observation"].map { "Engine/\($0).swift" },
+            // The rest of the folder is only for Windows; the others also serve the phone.
+            exclude: ["Engine", "EngineMain", "FileRequests", "Observation"].map { "Engine/\($0).swift" },
             swiftSettings: [swift5]),
         .testTarget(
             name: "ClaudeCollectionTests",

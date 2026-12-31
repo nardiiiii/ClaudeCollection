@@ -207,6 +207,12 @@ enum ExtraOptions {
         return result
     }
 
+    /// Without the options that skip every request for consent.
+    static func withoutFullAccess(_ args: [String]) -> [String] {
+        let args = args.filter { !["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"].contains(name($0)) }
+        return removing("--permission-mode", from: args)
+    }
+
     private static func name(_ arg: String) -> String {
         arg.hasPrefix("--") ? String(arg.prefix { $0 != "=" }) : arg
     }

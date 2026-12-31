@@ -12,6 +12,8 @@ final class GitBridge {
     // What the interface already has.
     private var sentPath: String?
     private var sentRows: [GitStore.HistoryRow] = []
+    /// How many rows of the history the interface wants.
+    private var limit = Int.max
     private var sentSmall: [String: Data] = [:]
     private var sentStatus: GitStatus?
     private var sentLines: [String: GitChange.Lines] = [:]
@@ -62,14 +64,15 @@ final class GitBridge {
 
     func snapshot(rows limit: Int = .max) -> JSONObject {
         sentPath = store.projectPath
-        sentRows = store.history
-        return ["path": sentPath ?? "", "fields": fields(all: true), "rows": sentRows.prefix(limit).map(Self.row)]
+        self.limit = limit
+        sentRows = Array(store.history.prefix(limit))
+        return ["path": sentPath ?? "", "fields": fields(all: true), "rows": sentRows.map(Self.row)]
     }
 
-    private func sendChanges() {
+    func sendChanges() {
         // After a change of project the interface gets a snapshot, not differences from the previous one.
         guard let path = store.projectPath, path == sentPath else { return }
-        let rows = store.history
+        let rows = limit < store.history.count ? Array(store.history.prefix(limit)) : store.history
         let same = zip(rows, sentRows).prefix { Self.looksSame($0, $1) }.count
         if same < max(rows.count, sentRows.count) {
             emit("git.history", ["path": path, "from": same, "rows": rows[same...].map(Self.row)])

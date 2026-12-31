@@ -10,9 +10,13 @@ final class ChatBridge {
     private var sentItems: [(id: String, mark: ItemMark)] = []
     private var flush: Task<Void, Never>?
     private static let interval = Duration.milliseconds(33)
+    /// Only the latest items are shown, from the one the first snapshot began with. Nil for all of them.
+    private let window: Int?
+    private var firstShown: String?
 
-    init(chat: LiveChat, emit: @escaping (String, JSONObject) -> Void) {
+    init(chat: LiveChat, window: Int? = nil, emit: @escaping (String, JSONObject) -> Void) {
         self.chat = chat
+        self.window = window
         self.emit = emit
     }
 
@@ -28,17 +32,33 @@ final class ChatBridge {
         }
     }
 
+    private var shown: ArraySlice<ChatItem> {
+        guard let window else { return chat.items[...] }
+        if let firstShown, let i = chat.items.firstIndex(where: { $0.id == firstShown }) { return chat.items[i...] }
+        let latest = chat.items.suffix(window)
+        // While older messages are still being read, the beginning is not known yet.
+        if chat.items.count >= window || !chat.hasOlderItems && !chat.isLoadingHistory { firstShown = latest.first?.id }
+        return latest
+    }
+
+    private func fields(_ items: ArraySlice<ChatItem>) -> JSONObject {
+        var fields = EngineMessages.fields(of: chat)
+        if items.count < chat.items.count { fields["hasOlder"] = true }
+        return fields
+    }
+
     /// The whole state; the next events start from here.
     func snapshot() -> JSONObject {
         revision += 1
-        let fields = EngineMessages.fields(of: chat)
+        firstShown = nil
+        let items = shown, fields = fields(items)
         sentFields = fields.mapValues(Self.data)
-        sentItems = chat.items.map { ($0.id, ItemMark($0)) }
-        return ["chat": chat.id, "rev": revision, "fields": fields, "items": chat.items.map { EngineMessages.item($0, project: chat.projectPath) }]
+        sentItems = items.map { ($0.id, ItemMark($0)) }
+        return ["chat": chat.id, "rev": revision, "fields": fields, "items": items.map { EngineMessages.item($0, project: chat.projectPath) }]
     }
 
     func sendChanges() {
-        let fields = EngineMessages.fields(of: chat)
+        let items = shown, fields = fields(items)
         var changedFields: JSONObject = [:]
         for (name, value) in fields {
             let data = Self.data(value)
@@ -46,9 +66,9 @@ final class ChatBridge {
         }
 
         let old = Dictionary(sentItems.map { ($0.id, $0.mark) }) { $1 }
-        let marks = chat.items.map { ($0.id, ItemMark($0)) }
+        let marks = items.map { ($0.id, ItemMark($0)) }
         var set: [JSONObject] = [], appended: (id: String, text: String)?
-        for (item, mark) in zip(chat.items, marks) where old[item.id] != mark.1 {
+        for (item, mark) in zip(items, marks) where old[item.id] != mark.1 {
             if case .assistant(let text, true) = item.content, appended == nil, let before = old[item.id], before.isStreaming, before.length < text.utf8.count {
                 appended = (item.id, String(decoding: Array(text.utf8.dropFirst(before.length)), as: UTF8.self))
             } else {

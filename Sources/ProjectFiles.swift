@@ -124,7 +124,7 @@ extension Store {
         filesChanged()
     }
 
-    private func filesChanged() {
+    func filesChanged() {
         reload()
         NotificationCenter.default.post(name: FileOps.didChange, object: nil)
     }

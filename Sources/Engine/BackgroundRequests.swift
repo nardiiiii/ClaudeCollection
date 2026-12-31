@@ -1,8 +1,9 @@
 import Foundation
 
 /// The detail of what works in the background. The interface asks again every second, so an unchanged file is not read twice.
-extension Engine {
-    func agent(_ call: ToolCall, _ p: Params, in c: LiveChat) async throws -> JSONObject {
+@MainActor
+enum BackgroundRequests {
+    static func agent(_ call: ToolCall, _ p: Params, in c: LiveChat) async throws -> JSONObject {
         let minimum = p.int("minimum") ?? 80, known = p.int("size"), isRunning = call.shownOutcome == .running
         var answer: JSONObject = ["title": call.agentTitle, "type": call.agentType, "status": call.agentStatus, "outcome": EngineMessages.name(call.shownOutcome)]
         enum Reading { case missing, unchanged, read(items: [ChatItem], hasMore: Bool, size: Int) }
@@ -36,7 +37,7 @@ extension Engine {
         return answer
     }
 
-    func shellOutput(_ call: ToolCall, _ p: Params, in c: LiveChat) async throws -> JSONObject {
+    static func shellOutput(_ call: ToolCall, _ p: Params, in c: LiveChat) async throws -> JSONObject {
         let known = p.int("size"), isRunning = call.shownOutcome == .running
         var answer: JSONObject = [
             "title": call.shellTitle, "status": call.shellStatus, "outcome": EngineMessages.name(call.shownOutcome),

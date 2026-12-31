@@ -57,7 +57,8 @@ final class Store: ObservableObject {
     private(set) lazy var phone = PhoneServer(source: PhoneSource(
         projects: { [weak self] in self?.projects ?? [] }, favorites: { [weak self] in self?.favorites ?? [] }, isFlat: { [weak self] in self?.flatSidebar ?? false },
         sort: { UserDefaults.standard.string(forKey: "sortMode").flatMap(SortMode.init) ?? .recent },
-        limits: limits, openChats: { [weak self] in self?.chats.chats ?? [] }))
+        limits: limits, manager: chats, changes: objectWillChange.map { _ in }.merge(with: limits.objectWillChange.map { _ in }).eraseToAnyPublisher(),
+        filesChanged: { [weak self] in self?.filesChanged() }, gitChanged: { [weak self] in self?.git.chatFinished(in: $0) }))
     /// Base folders, one per line. The key is singular because it used to hold a single path.
     @AppStorage("rootPath") var rootsRaw: String = ""
     /// Paths of the collapsed sidebar folders, one per line.
@@ -1019,6 +1020,7 @@ struct ClaudeCollectionApp: App {
         Window("ClaudeCollection", id: "main") {
             ContentView()
                 .overlay(alignment: .topTrailing) { UpdateNotice().padding(16) }
+                .modifier(PhoneWriteNotice())
                 .environmentObject(store)
                 .environmentObject(updater)
                 .environmentObject(store.chats)

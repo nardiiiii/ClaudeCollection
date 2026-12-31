@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 /// Where the phone finds what the app shows.
 @MainActor
@@ -8,32 +9,73 @@ struct PhoneSource {
     var isFlat: () -> Bool = { false }
     var sort: () -> SortMode = { .recent }
     var limits: LimitStore?
-    var openChats: () -> [LiveChat] = { [] }
+    var manager: ChatManager?
     var listChats: @Sendable (String) -> [ChatFile] = { SessionScanner.chats(for: $0) }
+    /// Where Claude Code keeps the chats of all the projects.
+    var chatFolder = SessionScanner.claudeProjectsDir.path
+    /// Projects, favorites or limits are about to change.
+    var changes: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
+    /// What the Mac shows must follow what a phone did.
+    var filesChanged: () -> Void = {}
+    var gitChanged: (_ root: String) -> Void = { _ in }
+    var trash: (URL) throws -> Void = { try FileOps.trash([$0]) }
+
+    @MainActor var openChats: [LiveChat] { manager?.chats ?? [] }
 }
 
-/// Answers the page of the phone. It never changes a file, a chat or a repository, and never takes a full path from outside.
+/// What the page of the phone reads. It never changes a file, a chat or a repository (see `PhoneActions`), and never takes a full path from outside.
 @MainActor
 final class PhoneContent {
     typealias Answer = PhoneServer.Answer
-    private let source: PhoneSource
+    let source: PhoneSource
+    let chatFolders: ChatFolders
+    let transfers = PhoneTransfers()
+    static let gitDefaults = "local.claudeprojects.phone-git"
+    /// Chats changed since the Mac listed them, by project. Only for the phones: the Mac refreshes when it becomes active.
+    private var newer: [String: [ChatFile]] = [:]
     private var titles: [ChatFile: ChatMeta] = [:]
     private let search = FileSearch()
     private static let notFound = Answer.error("404 Not Found")
     nonisolated private static let pictureTypes = ["png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"]
 
-    init(source: PhoneSource) { self.source = source }
+    init(source: PhoneSource) {
+        self.source = source
+        chatFolders = ChatFolders(root: source.chatFolder)
+        chatFolders.onChange = { [weak self] names in
+            guard let self else { return }
+            for p in source.projects() where names?.contains(ChatFolders.name(of: p.path)) ?? true { newer[p.path] = source.listChats(p.path) }
+        }
+    }
+
+    func project(_ id: String?) -> Project? { source.projects().first { Self.id($0.path) == id } }
+
+    func files(of project: Project) -> [ChatFile] { source.listChats(project.path) }
+
+    func isListed(_ chat: String, in project: Project) -> Bool {
+        source.openChats.contains { $0.id == chat && Paths.same($0.projectPath, project.path) } || files(of: project).contains { $0.id == chat }
+    }
+
+    /// As the Mac lists them, with the chats written since.
+    private var projects: [Project] {
+        source.projects().map { p in
+            guard let files = newer[p.path], let date = files.first?.modified, date > p.lastActivity ?? .distantPast else { return p }
+            var p = p
+            p.chats = files.filter { titles[$0]?.isEmpty != true }
+            return p
+        }
+    }
 
     func answer(_ path: String, _ v: [String: String]) async -> Answer {
         if path == "/api/overview" { return .json(overview()) }
         // Only what the app itself lists can be asked for.
-        guard let project = source.projects().first(where: { Self.id($0.path) == v["project"] }) else { return Self.notFound }
+        guard let project = project(v["project"]) else { return Self.notFound }
         switch path {
         case "/api/chats": return .json(await chats(project))
-        case "/api/messages": return await messages(project, v)
+        case "/api/text": return await text(project, v)
+        case "/api/shell": return await shell(project, v)
         case "/api/picture": return await picture(project, v["path"] ?? "")
         case "/api/files": return await files(project, v["path"] ?? "")
-        case "/api/file": return await file(project, v["path"] ?? "")
+        case "/api/file": return await file(project, v)
         case "/api/search": return await find(project, v["text"] ?? "")
         case "/api/git": return await git(project, v)
         default: return Self.notFound
@@ -44,9 +86,9 @@ final class PhoneContent {
 
     // MARK: Sidebar
 
-    private func overview() -> JSONObject {
-        let all = source.projects(), favorites = source.favorites(), sort = source.sort()
-        let open = source.openChats()
+    func overview() -> JSONObject {
+        let all = projects, favorites = source.favorites(), sort = source.sort()
+        let open = source.openChats
         func ordered(_ list: [Project]) -> [Project] {
             list.sorted { sort.precedes(($0.name, $0.lastActivity ?? .distantPast), ($1.name, $1.lastActivity ?? .distantPast)) }
         }
@@ -82,42 +124,74 @@ final class PhoneContent {
 
     // MARK: Chats
 
-    private func chats(_ project: Project) async -> [JSONObject] {
+    func chats(_ project: Project) async -> [JSONObject] {
         let known = titles, list = source.listChats, path = project.path
         let read = await Task.detached { list(path).map { ($0, known[$0] ?? SessionScanner.readMeta($0.url)) } }.value
         for (file, meta) in read { titles[file] = meta }
-        let busy = Dictionary(source.openChats().filter(\.isBusy).map { ($0.id, $0.isWaiting ? "waiting" : "working") }) { $1 }
-        return read.compactMap { file, meta in
-            (meta.title ?? meta.lastPrompt).map {
-                ["id": file.id, "title": $0, "last": meta.lastPrompt ?? "", "date": EngineMessages.date(file.modified), "activity": busy[file.id] ?? NSNull()]
+        let open = source.openChats.filter { Paths.same($0.projectPath, project.path) }
+        let busy = Dictionary(open.filter(\.isBusy).map { ($0.id, $0.isWaiting ? "waiting" : "working") }) { $1 }
+        let saved: [JSONObject] = read.compactMap { file, meta in
+            let live = open.first { $0.id == file.id }
+            return (live?.title ?? meta.title ?? meta.lastPrompt).map {
+                ["id": file.id, "title": $0, "last": meta.lastPrompt ?? "", "date": EngineMessages.date(file.modified), "activity": busy[file.id] ?? NSNull(), "isOpen": live != nil]
             }
         }
+        // A new chat has no file until its first message.
+        let written = Set(saved.compactMap { $0["id"] as? String })
+        return open.filter { !written.contains($0.id) }.map {
+            ["id": $0.id, "title": $0.title, "last": "", "date": EngineMessages.date($0.lastActive), "activity": busy[$0.id] ?? NSNull(), "isOpen": true]
+        } + saved
     }
 
-    private func messages(_ project: Project, _ v: [String: String]) async -> Answer {
-        let list = source.listChats, path = project.path, chat = v["chat"], agent = v["agent"], stamp = v["stamp"]
-        let count = min(max(v["count"].flatMap(Int.init) ?? 80, 1), 4000)
-        let isRunning = source.openChats().contains { $0.id == chat && $0.isBusy }
-        return await Task.detached { () -> Answer in
-            guard let file = list(path).first(where: { $0.id == chat }) else { return .error("404 Not Found") }
-            var url = file.url
-            if let agent {
-                guard let found = TranscriptReader.agentURL(startedBy: agent, session: url) else { return .error("404 Not Found") }
-                url = found
-            }
-            let facts = Paths.facts(url)
-            let now = "\(facts?.modified?.timeIntervalSince1970 ?? 0)-\(facts?.size ?? 0)-\(count)-\(isRunning)"
-            if stamp == now { return .json(["isSame": true]) }
-            guard let reader = TranscriptReader(url: url, isAgent: agent != nil, isRunning: isRunning) else { return .error("404 Not Found") }
-            let (items, hasMore) = reader.previousPage(minimum: count)
-            return .json(["stamp": now, "hasOlder": hasMore && count < 4000, "isBusy": isRunning, "latestChecklist": items.latestChecklistID ?? NSNull(),
-                          "items": items.map { Self.light(EngineMessages.item($0, project: path)) }] as JSONObject)
-        }.value
+    /// An action of a chat, open in the app or saved.
+    func tool(_ item: String, chat: String, in project: Project) async -> ToolCall? {
+        func call(_ items: [ChatItem]) -> ToolCall? {
+            guard let found = items.last(where: { $0.id == item }), case .tool(let t) = found.content else { return nil }
+            return t
+        }
+        if let open = source.openChats.first(where: { $0.id == chat }), let t = call(open.items) { return t }
+        guard let url = files(of: project).first(where: { $0.id == chat })?.url else { return nil }
+        let items = await Task.detached { TranscriptReader(url: url)?.previousPage(minimum: 20_000).items ?? [] }.value
+        return call(items)
+    }
+
+    /// The whole of what a conversation shows shortened.
+    private func text(_ project: Project, _ v: [String: String]) async -> Answer {
+        guard let chat = v["chat"], let item = v["item"], isListed(chat, in: project) else { return Self.notFound }
+        var found: ToolCall?
+        if let agent = v["agent"] {
+            guard let url = source.manager?.chat(id: chat)?.transcriptURL ?? files(of: project).first(where: { $0.id == chat })?.url else { return Self.notFound }
+            found = await Task.detached {
+                guard let file = TranscriptReader.agentURL(startedBy: agent, session: url),
+                      case .tool(let t)? = TranscriptReader(url: file, isAgent: true)?.previousPage(minimum: 20_000).items.last(where: { $0.id == item })?.content else { return nil }
+                return t
+            }.value
+        } else { found = await tool(item, chat: chat, in: project) }
+        guard let t = found else { return Self.notFound }
+        let text = switch v["key"] {
+        case "result": t.result
+        case "details": ToolDescription(name: t.name, input: t.input, project: project.path).details
+        case "code": t.details.code?.text
+        default: nil as String?
+        }
+        return text.map { .json(["text": $0]) } ?? Self.notFound
+    }
+
+    /// What a command wrote before what the page already has.
+    private func shell(_ project: Project, _ v: [String: String]) async -> Answer {
+        guard let chat = v["chat"], let item = v["item"], let end = v["before"].flatMap(Int.init), isListed(chat, in: project),
+              let file = await tool(item, chat: chat, in: project)?.details.backgroundOutput else { return Self.notFound }
+        guard let part = await Task.detached(operation: { PhoneText.part(of: file, endingAt: end) }).value else { return Self.notFound }
+        return .json(["text": part.text, "start": part.start])
     }
 
     /// The page shows no more than this of each text: the rest would only slow down a phone away from home.
-    nonisolated private static func light(_ item: JSONObject) -> JSONObject {
+    nonisolated static func light(_ item: JSONObject) -> JSONObject {
         var item = item
+        if var code = item["code"] as? JSONObject, let text = code["text"] as? String, text.count > 20_001 {
+            code["text"] = String(text.prefix(20_001))
+            item["code"] = code
+        }
         for key in ["result", "details"] {
             if let text = item[key] as? String, text.count > 20_001 { item[key] = String(text.prefix(20_001)) }
         }
@@ -154,7 +228,8 @@ final class PhoneContent {
     }
 
     nonisolated private static func node(_ n: FileNode, path: String) -> JSONObject {
-        ["name": n.name, "path": path, "isDirectory": n.isDirectory, "size": n.size ?? NSNull(), "date": n.modified.map(EngineMessages.date) ?? NSNull()]
+        ["name": n.name, "path": path, "isDirectory": n.isDirectory, "size": n.size ?? NSNull(), "date": n.modified.map(EngineMessages.date) ?? NSNull(),
+         "version": PhoneText.version(of: n.url) ?? NSNull()]
     }
 
     private func files(_ project: Project, _ folder: String) async -> Answer {
@@ -174,18 +249,26 @@ final class PhoneContent {
         return .json(found.prefix(200).compactMap { n in n.url.path.hasPrefix(root + "/") ? Self.node(n, path: String(n.url.path.dropFirst(root.count + 1))) : nil })
     }
 
-    private func file(_ project: Project, _ path: String) async -> Answer {
-        let root = project.path
+    /// A long text comes in parts, from `offset`. `version` says which file the page has begun to read: another one starts again.
+    private func file(_ project: Project, _ v: [String: String]) async -> Answer {
+        let root = project.path, path = v["path"] ?? "", known = v["version"], from = v["offset"] ?? "0"
         return await Task.detached { () -> Answer in
             guard let url = Self.resolve(path, in: root),
-                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true else { return .error("404 Not Found") }
-            if Self.pictureTypes[url.pathExtension.lowercased()] != nil { return .json(["kind": "picture"]) }
-            guard (values.fileSize ?? .max) <= 1_000_000 else { return .json(["kind": "none", "text": "Il file è troppo grande per mostrarlo qui: aprilo sul Mac."]) }
+                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true,
+                  let version = PhoneText.version(of: url) else { return .error("404 Not Found") }
+            if let known, known != version { return .error("409 Conflict") }
+            func none(_ why: String) -> Answer { .json(["kind": "none", "text": why, "version": version]) }
+            if Self.pictureTypes[url.pathExtension.lowercased()] != nil { return .json(["kind": "picture", "version": version]) }
+            guard (values.fileSize ?? .max) <= PhoneText.maximum else { return none("Il file supera i 20 MB: aprilo sul Mac.") }
             guard let data = try? Data(contentsOf: url) else { return .error("404 Not Found") }
-            guard !data.prefix(8_000).contains(0), let text = String(data: data, encoding: .utf8) else {
-                return .json(["kind": "none", "text": "Il file non è di testo: aprilo sul Mac."])
+            // Its formatting depends on the whole text.
+            let isWhole = ["md", "markdown"].contains(url.pathExtension.lowercased()) && data.count <= 1_000_000
+            guard !data.prefix(8_000).contains(0),
+                  let part = PhoneText.part(of: data, from: from == "end" ? nil : Int(from) ?? 0, length: isWhole ? .max / 2 : PhoneText.partLength) else {
+                return none("Il file non è di testo: aprilo sul Mac.")
             }
-            return .json(["kind": "text", "text": text])
+            return .json(["kind": "text", "text": part.text, "firstLine": part.firstLine, "continuesLine": part.continuesLine, "start": part.start,
+                          "next": part.next ?? NSNull(), "size": data.count, "version": version] as JSONObject)
         }.value
     }
 
@@ -212,7 +295,7 @@ final class PhoneContent {
 
     /// A store of its own for each request, so that nothing changes in the Git view of the Mac.
     private func git(_ project: Project, _ v: [String: String]) async -> Answer {
-        guard let defaults = UserDefaults(suiteName: "local.claudeprojects.phone-git") else { return Self.notFound }
+        guard let defaults = UserDefaults(suiteName: Self.gitDefaults) else { return Self.notFound }
         let store = GitStore(defaults: defaults), bridge = GitBridge(store: store) { _, _ in }
         store.showsAllBranches = v["all"] != "0"
         store.show(project.path)
@@ -234,12 +317,24 @@ final class PhoneContent {
             return .json(bridge.snapshot(rows: 0))
         }
         if let change = v["change"] {
-            guard store.status?.changes.contains(where: { $0.id == change }) == true else { return Self.notFound }
+            guard let found = store.status?.changes.first(where: { $0.id == change }), !Self.isSecret(found.path, isUntracked: found.isUntracked) else { return Self.notFound }
             store.selectedChange = change
             await wait { store.changeContent.map { $0 != .loading } ?? false }
-            return .json(bridge.snapshot(rows: 0))
+            return .json(Self.withoutSecrets(bridge.snapshot(rows: 0)))
         }
         for file in store.changesByGroup.flatMap(\.files).filter(\.isUntracked).prefix(100) { await store.countLines(of: file) }
-        return .json(bridge.snapshot(rows: min(max(v["rows"].flatMap(Int.init) ?? 200, 1), 10_000)))
+        return .json(Self.withoutSecrets(bridge.snapshot(rows: min(max(v["rows"].flatMap(Int.init) ?? 200, 1), 10_000))))
+    }
+
+    /// Hidden files that nobody has given to Git, for example those with passwords. The others are part of the repository.
+    private static func isSecret(_ path: String, isUntracked: Bool) -> Bool { isUntracked && path.split(separator: "/").contains { $0.hasPrefix(".") } }
+
+    /// For `git.snapshot` and `git.changed`.
+    static func withoutSecrets(_ message: JSONObject) -> JSONObject {
+        guard var fields = message["fields"] as? JSONObject, let changes = fields["changes"] as? [JSONObject] else { return message }
+        let shown = changes.filter { !isSecret($0["path"] as? String ?? "", isUntracked: $0["group"] as? String == GitChange.Group.unstaged.rawValue && $0["kind"] as? String == "added") }
+        fields["changes"] = shown
+        fields["fileCount"] = (fields["fileCount"] as? Int ?? 0) - (changes.count - shown.count)
+        return message.merging(["fields": fields]) { $1 }
     }
 }

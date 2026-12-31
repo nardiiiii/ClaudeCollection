@@ -24,9 +24,35 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; si aggiorna da sola quando i file cambiano sul disco e la ricerca per nome risponde a ogni lettera; i file nascosti si mostrano dalle Impostazioni. Le stesse azioni sono nel menu del tasto destro dei progetti nella barra laterale; le cartelle scelte nelle Impostazioni, e quelle che le contengono, non si possono rinominare né cestinare da lì
 - Apre la cartella del progetto nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)
 - Vista **Git**: grafo dei branch e dei commit, che parte dalle modifiche non committate, con i file e il diff di ogni commit; due pulsanti fanno push e pull (il pull solo se è fast-forward)
-- **Consulta dal telefono** (solo Mac): collegando un telefono con un codice QR, si leggono da lì progetti, chat, file e stato Git, senza poterli modificare. È spento finché non lo attivi; il collegamento non è cifrato, quindi va usato sulla rete di casa o con una VPN
+- **Consulta dal telefono** (solo Mac): collegando un telefono con un codice QR, si seguono da lì chat, file e stato Git in tempo reale, e si può anche scrivere a Claude e rispondere ai suoi consensi. Vedi [Dal telefono](#dal-telefono)
 - **Raggiungibile da iPhone** (solo Mac): permette di aprire dall'app Claude dell'iPhone chat che lavorano in un progetto di questo Mac
 - Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera, che si cambiano nelle Impostazioni
+
+## Dal telefono
+
+Con **Consulta dal telefono** il Mac mostra un codice QR da inquadrare con la fotocamera dell'iPhone. Il codice vale una volta sola, per 10 minuti. Il portale è spento finché non lo attivi.
+
+Dal telefono si vede, in tempo reale:
+
+- la risposta di Claude mentre viene scritta, per le chat aperte nell'app del Mac; per quelle condotte nel Terminale, ogni messaggio appena viene salvato
+- agenti e comandi in background, con l'output che cresce
+- consensi e domande di Claude, per intero, comprese le differenze dei file
+- messaggi in coda, modalità, modello e spazio occupato nel contesto
+- progetti, chat, file (anche quelli di testo molto grandi, letti a parti), cronologia Git, modifiche non ancora in un commit e differenze
+- i limiti dell'abbonamento
+
+Dal telefono si può:
+
+- scrivere a Claude, mettere in coda o inviare subito, interrompere, dare o negare un consenso, rispondere a una domanda
+- iniziare una chat o riprenderne una salvata, rinominarla, cambiare modello e modalità di consenso (quella automatica sì, l'accesso completo no)
+- creare, rinominare, duplicare, spostare e mettere nel Cestino file e cartelle del progetto
+- fare push e pull, dopo una conferma
+
+Ogni telefono collegato può scrivere da subito, anche quelli collegati prima di questa versione: il Mac lo segnala una volta. Dal Mac si toglie la scrittura a un singolo telefono, o lo si revoca, dallo stesso pannello dove lo si collega; l'effetto è immediato, anche a pagina aperta.
+
+L'indirizzo del portale risponde solo sulla rete di casa, mai da internet. Da fuori casa si passa da [WireGuard](https://www.wireguard.com), che cifra il collegamento: l'app non ne aggiunge una propria. Dentro casa il collegamento non è cifrato, quindi chi è già su quella rete potrebbe intercettarlo; per evitarlo si tiene WireGuard acceso anche lì.
+
+Restano solo sul Mac: l'accesso completo, la fiducia verso una cartella (una chat in una cartella non ancora approvata si apre dal Mac), il terminale incorporato, gli allegati, le anteprime HTML e i file nascosti. Eliminare un file va sempre nel Cestino, anche dal telefono.
 
 ## Requisiti
 
@@ -69,7 +95,7 @@ Le funzioni sono le stesse, con l'aspetto e le abitudini di ciascun sistema. Su 
 - nella casella della chat i pulsanti non hanno un riquadro finché non ci si passa sopra, e il bordo si evidenzia mentre si scrive
 - le richieste di Claude (permessi e domande) restano fisse sopra il campo di testo invece di scorrere con i messaggi, perché la pagina dei messaggi non può approvare nulla; finché ce n'è una, Clawd poggia lì
 - i progetti e le chat dentro WSL non compaiono
-- mancano per ora "Consulta dal telefono" e "Raggiungibile da iPhone", presenti solo sul Mac
+- "Consulta dal telefono", sia per leggere sia per scrivere, e "Raggiungibile da iPhone" restano solo sul Mac: è una differenza voluta
 
 ## Compilare ed eseguire
 
@@ -99,6 +125,7 @@ Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è 
 | `Sources/FolderWatcher.swift` | avvisi del sistema quando i file di un progetto cambiano |
 | `Sources/ProjectFiles.swift` | le stesse operazioni sui progetti della barra laterale |
 | `Sources/Git/` | vista Git: lettura del repository, modifiche, cronologia e grafo |
+| `Sources/Phone/` | portale per il telefono: collegamento, novità in tempo reale, azioni |
 | `Sources/Updates.swift` | controllo e installazione degli aggiornamenti |
 | `Resources/web/` | pagina e librerie che disegnano formule e diagrammi, copiate nell'app dagli script |
 | `Sources/Engine/` | la stessa logica senza interfaccia, usata dall'app per Windows |

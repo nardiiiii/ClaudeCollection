@@ -176,6 +176,9 @@ final class GitStore: ObservableObject {
         }
     }
 
+    /// Until the last refresh is over, however it ends.
+    func refreshed() async { await refreshTask?.value }
+
     private nonisolated static func load(_ git: GitCommand, _ repository: GitRepository, prefix: String) async throws
         -> (status: GitStatus, references: [GitReference]) {
         async let statusData = git.run(["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--ignore-submodules=dirty"])

@@ -127,6 +127,23 @@ enum FileOps {
         return u
     }
 
+    /// Throws the reason, written for the user.
+    static func check(name: String) throws {
+        func refuse(_ why: String) -> EngineError { EngineError(code: "invalidName", message: why) }
+        guard !name.isEmpty, name != ".", name != ".." else { throw refuse("Scrivi un nome.") }
+        #if os(Windows)
+        guard !name.unicodeScalars.contains(where: { "<>:\"/\\|?*".unicodeScalars.contains($0) || $0.value < 32 }) else {
+            throw refuse("Windows non accetta questi caratteri nei nomi: < > : \" / \\ | ? *")
+        }
+        guard name.last != ".", name.last != " " else { throw refuse("Windows non accetta nomi che finiscono con un punto o uno spazio.") }
+        let base = name.split(separator: ".").first.map { $0.uppercased() } ?? ""
+        let reserved = ["CON", "PRN", "AUX", "NUL"] + (1...9).flatMap { ["COM\($0)", "LPT\($0)"] }
+        guard !reserved.contains(base) else { throw refuse("“\(name)” è un nome riservato a Windows.") }
+        #else
+        guard !name.contains("/"), !name.contains("\0") else { throw refuse("Il nome non può contenere “/”.") }
+        #endif
+    }
+
     static func rename(_ url: URL, to newName: String) throws -> URL {
         let dest = url.deletingLastPathComponent().appendingPathComponent(newName)
         try fm.moveItem(at: url, to: dest)

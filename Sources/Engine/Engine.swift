@@ -253,7 +253,7 @@ final class Engine {
 
     private func createProject(_ p: Params) throws -> JSONObject {
         let name = try p.string("name").trimmingCharacters(in: .whitespaces)
-        try FileRequests.check(name: name)
+        try FileOps.check(name: name)
         let url = URL(fileURLWithPath: try p.string("root")).appendingPathComponent(name)
         guard !FileManager.default.fileExists(atPath: url.path) else {
             throw EngineError(code: "nameTaken", message: "Esiste già una cartella con questo nome.")
@@ -282,18 +282,8 @@ final class Engine {
 
     // MARK: Chats
 
-    /// Open or not: only an open chat may have no file yet.
     private func renameChat(_ p: Params) throws -> JSONObject {
-        let id = try p.string("session")
-        guard let title = ChatTitle.clean(try p.string("title")) else { throw EngineError.invalid("title") }
-        if let open = chats.chat(id: id) {
-            try open.rename(title)
-        } else if let file = TranscriptReader.url(session: id, project: try p.string("path")) {
-            try ChatTitle.save(title, session: id, to: file)
-        } else {
-            throw EngineError(code: "unknownChat", message: "La chat non esiste più.")
-        }
-        return ["title": title]
+        ["title": try ChatRequests.rename(try p.string("session"), project: p.optional("path") ?? "", to: try p.string("title"), chats: chats)]
     }
 
     private func chat(_ p: Params) throws -> LiveChat {
@@ -308,25 +298,9 @@ final class Engine {
         return bridge
     }
 
-    /// Why a chat cannot start, before asking Claude for anything.
     private func readyInstallation(_ path: String, _ p: Params) async throws -> ClaudeInstallation {
-        let installation = await chats.installation()
-        switch chats.obstacle(path: path, installation: installation) {
-        case nil: break
-        case .folderMissing:
-            throw EngineError(code: "folderMissing", message: "La cartella del progetto non è disponibile. Potrebbe essere stata spostata, rinominata o eliminata.")
-        case .claudeMissing:
-            throw EngineError(code: "claudeMissing", message: "Installa Claude Code da claude.com/claude-code e controlla che il comando “claude” funzioni nel terminale, poi riprova.")
-        case .invalidOptions(let reason): throw EngineError(code: "invalidOptions", message: reason)
-        case .untrusted:
-            throw EngineError(code: "untrusted", message: "I file di un progetto possono eseguire codice sul tuo computer quando Claude si avvia. Continua solo se conosci chi li ha creati.")
-        }
-        guard let installation else { throw EngineError(code: "claudeMissing", message: "Claude Code non è installato.") }
         if p.bool("acceptOutdated") == true { acceptsOutdated = true }
-        if installation.isOutdated, !acceptsOutdated {
-            throw EngineError(code: "claudeOutdated", message: "È installata la versione \(installation.version ?? ""). Le chat nell'app sono state provate dalla \(ClaudeInstallation.minimumVersion) in poi e potrebbero non funzionare.\n\nPer aggiornare, esegui nel terminale: claude update")
-        }
-        return installation
+        return try await ChatRequests.installation(for: path, chats: chats, acceptsOutdated: acceptsOutdated)
     }
 
     private func openChat(_ p: Params) async throws -> JSONObject {
@@ -364,22 +338,6 @@ final class Engine {
             }
             chats.close(c)
         case "chat.prepare": c.prepare()
-        case "chat.send":
-            guard c.canSend || c.canQueue else { throw EngineError(code: "busy", message: "La chat non può ricevere messaggi in questo momento.") }
-            let text = try p.string("text")
-            if let command = SlashSearch.exactMatch(c.commands ?? [], in: text), command.isTerminalOnly {
-                throw EngineError(code: "terminalOnly", message: "Nel terminale incorporato prosegue questa stessa conversazione: lì potrai scrivere /\(command.name).")
-            }
-            c.sendOrQueue(MessageAttachments.compose(text: text, files: (p.values["files"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }))
-        case "chat.unqueue": c.removeQueued(try p.string("message"))
-        case "chat.sendQueued": c.sendQueued(try p.string("message"))
-        case "chat.interrupt": c.interrupt()
-        case "chat.answer": try answerRequest(c, p)
-        case "chat.setMode": c.setMode(PermissionMode(rawValue: try p.string("mode")))
-        case "chat.setModel":
-            let value = try p.string("model")
-            guard let model = c.models.first(where: { $0.value == value }) else { throw EngineError.invalid("model") }
-            c.setModel(model)
         case "chat.loadOlder": c.loadOlderItems()
         case "chat.perform":
             let action: ChatNotice.Action = switch try p.string("action") {
@@ -389,55 +347,17 @@ final class Engine {
             default: throw EngineError.invalid("action")
             }
             c.perform(action)
-        case "chat.stopTask":
-            let item = try tool(p, in: c)
-            guard await c.stopTask(item) else { throw EngineError(code: "failed", message: "Claude Code non ha interrotto il comando.") }
-        case "chat.agent": return try await agent(try tool(p, in: c), p, in: c)
-        case "chat.shellOutput": return try await shellOutput(try tool(p, in: c), p, in: c)
+        case "chat.agent": return try await BackgroundRequests.agent(try ChatRequests.tool(p, in: c), p, in: c)
+        case "chat.shellOutput": return try await BackgroundRequests.shellOutput(try ChatRequests.tool(p, in: c), p, in: c)
         case "chat.openTerminal":
             guard !c.isBusy || p.bool("confirmed") == true else { throw EngineError(code: "busy", message: "Passando al terminale il lavoro in corso verrà interrotto; la conversazione resta salvata.") }
             c.switchToTerminal()
         case "chat.closeTerminal": c.switchToChat()
         case "chat.terminalTitle": (c.terminal as? RemoteTerminal)?.titleChanged(try p.string("title"))
-        default: throw EngineError(code: "unknownMethod", message: "Richiesta sconosciuta: \(method)")
+        default:
+            guard try await ChatRequests.perform(method, p, in: c) else { throw EngineError(code: "unknownMethod", message: "Richiesta sconosciuta: \(method)") }
         }
         return [:]
-    }
-
-    /// Only for a request still waiting: an old button must never approve something else.
-    private func answerRequest(_ c: LiveChat, _ p: Params) throws {
-        let id = try p.string("request")
-        guard let request = c.pending.first(where: { $0.id == id }) else {
-            throw EngineError(code: "staleRequest", message: "Questa richiesta non è più in attesa.")
-        }
-        let decision: RequestDecision
-        switch try p.string("decision") {
-        case "allow": decision = .allow
-        case "allowSimilar":
-            guard request.similar != nil else { throw EngineError.invalid("decision") }
-            decision = .allowSimilar
-        case "answer":
-            guard let answers = p.values["answers"] as? [String: String] else { throw EngineError.invalid("answers") }
-            decision = .answer(answers)
-        case "deny":
-            let why = switch request.kind {
-            case .permission: "L'utente ha rifiutato questa azione."
-            case .plan: "L'utente vuole continuare a pianificare. Chiedi che cosa cambiare nel piano."
-            case .question: "L'utente preferisce non rispondere."
-            }
-            decision = .deny(why)
-        default: throw EngineError.invalid("decision")
-        }
-        // The user must have seen the whole change before approving it.
-        if request.isDiffPending, case .allow = decision { throw EngineError(code: "busy", message: "Preparo le differenze…") }
-        if request.isDiffPending, case .allowSimilar = decision { throw EngineError(code: "busy", message: "Preparo le differenze…") }
-        c.respond(to: request, decision)
-    }
-
-    private func tool(_ p: Params, in c: LiveChat) throws -> ToolCall {
-        let id = try p.string("item")
-        guard let item = c.items.last(where: { $0.id == id }), case .tool(let call) = item.content else { throw EngineError.invalid("item") }
-        return call
     }
 
     // MARK: Changes

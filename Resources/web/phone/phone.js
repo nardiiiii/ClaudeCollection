@@ -1,4 +1,5 @@
 "use strict";
+// The page of the phone: sidebar, navigation and chats. files.js and git.js add their own pages; live.js brings the news.
 // ---- Access. The key stays in the address too: an icon on the Home Screen has a storage of its own and only keeps the address. ----
 let key = new URLSearchParams(location.search).get("k") || localStorage.getItem("key") || "";
 function keep(k) {
@@ -10,7 +11,7 @@ function keep(k) {
 const side = document.getElementById("side"), detail = document.getElementById("detail");
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const known = new Map(); // answers already received, shown at once when going back
-let view = { page: "home" }, turn = 0, overview = null, filter = "", tip = "";
+let view = { page: "home" }, page = null, turn = 0, overview = null, filter = "", tip = "";
 let collapsed = new Set(JSON.parse(localStorage.getItem("collapsed") || "[]"));
 
 async function request(path, options = {}) {
@@ -19,7 +20,7 @@ async function request(path, options = {}) {
     answer = await fetch(path, { ...options, headers: { Authorization: `Bearer ${key}` } });
   } catch { throw new Error("Il Mac non risponde. Controlla che ClaudeCollection sia aperta e che tu sia sulla rete di casa o con WireGuard attivo."); }
   if (answer.status === 401) throw new Error("Questo telefono non è collegato. Sul Mac premi il pulsante QR, poi “Collega un telefono”, e inquadra il codice.");
-  if (!answer.ok) throw new Error("Contenuto non trovato. Torna indietro e aggiorna.");
+  if (!answer.ok) throw Object.assign(new Error("Contenuto non trovato. Torna indietro e aggiorna."), { status: answer.status });
   return answer;
 }
 const address = (path, values) => `/api/${path}?${new URLSearchParams(values)}`;
@@ -31,8 +32,15 @@ async function ask(path, values = {}, fromMemory = false) {
   known.set(a, value);
   return value;
 }
+/// As a data address: the frames are isolated and cannot use what belongs to this page.
 async function picture(project, path) {
-  return URL.createObjectURL(await (await request(address("picture", { project, path }))).blob());
+  const blob = await (await request(address("picture", { project, path }))).blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Immagine non disponibile."));
+    reader.readAsDataURL(blob);
+  });
 }
 
 // ---- Helpers ----
@@ -164,37 +172,134 @@ function drawSide() {
   if (!side.contains(document.activeElement) || document.activeElement.tagName !== "INPUT") {
     side.replaceChildren(
       ...(tip ? [el("div", "tip", tip)] : []),
-      el("div", "bar", el("span", "grow cut", "\u00a0ClaudeCollection"), iconTap("arrow.clockwise", "Aggiorna", () => loadSide())),
+      el("div", "bar", el("span", "grow cut", "\u00a0ClaudeCollection"), iconTap("arrow.clockwise", "Aggiorna", () => reload())), links[0],
       limitsPanel(overview.limits), searchField("Cerca", filter, v => { filter = v; drawList(list); }), list);
     drawList(list);
     list.scrollTop = top;
   } else if (old) { drawList(old); }
 }
 
+function takeOverview(value) {
+  overview = value;
+  if (/^#[0-9a-f]{6}$/.test(overview.accent)) document.documentElement.style.setProperty("--accent", overview.accent);
+  drawSide();
+}
 async function loadSide() {
   try {
-    overview = await ask("overview");
-    if (/^#[0-9a-f]{6}$/.test(overview.accent)) document.documentElement.style.setProperty("--accent", overview.accent);
-    drawSide();
+    takeOverview(await ask("overview"));
     return true;
   } catch (e) {
+    if (overview) throw e; // what is on screen stays, with the state of the link above it
     side.replaceChildren(state("exclamationmark.triangle", "", e.message, tap("more", () => start(), "Riprova")));
     return false;
   }
 }
 
-// ---- Conversation page, the same of the Windows edition, in a frame ----
-let frame = null; // { element, project, ready, waiting, onOlder }
-function conversation(project, onOlder) {
-  const f = { element: el("iframe"), project, isReady: false, waiting: [], onOlder };
-  f.element.title = "Contenuto";
-  f.element.src = "/conversation.html";
-  f.send = message => f.isReady ? f.element.contentWindow.phoneReceive(message) : f.waiting.push(message);
-  frame = f;
+// ---- State of the link: what is on screen may be old, and it is said ----
+const links = [el("div", "link"), el("div", "link")];
+for (const l of links) { l.setAttribute("role", "status"); l.hidden = true; }
+function drawLink() {
+  const s = Live.state, isWatched = s.kind !== "live" || !page || page.isWatched !== false;
+  const at = s.since ? italian(s.since, new Date(s.since).toDateString() === new Date().toDateString() ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  const old = at && ` Dati delle ${at}.`;
+  const text = s.kind === "live" ? (isWatched ? "" : "Questa pagina non si aggiorna da sola: usa Aggiorna.")
+    : s.kind === "retrying" ? (at ? `Riconnessione…${old}` : "")
+    : s.kind === "offline" ? `Non collegato al Mac.${old}` : s.reason;
+  for (const l of links) {
+    l.hidden = !text;
+    l.replaceChildren(...(text ? [s.kind === "retrying" ? el("span", "spin") : sym("exclamationmark.triangle"), el("span", "grow", text),
+      s.kind !== "retrying" && tap("", () => reload(), s.kind === "live" ? "Aggiorna" : "Riprova")].filter(Boolean) : []));
+  }
+}
+
+// ---- News from the Mac ----
+let hasMissed = false; // the link was lost: something may have changed meanwhile
+function receive(name, data) {
+  switch (name) {
+    case "hello":
+      if (page) page.isWatched = data.isWatched;
+      drawLink();
+      drawAccess(); // the permission may have changed meanwhile
+      if (hasMissed && page && page.resume) page.resume();
+      hasMissed = false;
+      return;
+    case "overview":
+      takeOverview(data);
+      if (view.project && !overview.projects[view.project]) { show(view); return; } // renamed or removed on the Mac
+      drawTop();
+      break;
+    case "access": drawAccess(); return;
+    case "gone":
+      if (page && page.element) { page.element.replaceWith(el("div", "scroll", state("exclamationmark.triangle", "Contenuto non disponibile", data.reason))); page.dispose(); page = null; }
+      return;
+  }
+  if (page && page.onEvent) page.onEvent(name, data);
+}
+function linkChanged(s) {
+  if (s.kind !== "live" && s.since) hasMissed = true;
+  drawLink();
+}
+// A hidden page is not followed, and nothing says what it missed.
+document.addEventListener("visibilitychange", () => { if (document.hidden) hasMissed = true; });
+addEventListener("online", () => { hasMissed = true; });
+let shownAccess = null;
+function drawAccess() {
+  if (shownAccess === Live.canWrite) return;
+  shownAccess = Live.canWrite;
+  drawTop();
+  if (page && page.onAccess) page.onAccess();
+}
+/// By hand, also when nothing arrives by itself.
+async function reload() {
+  Live.refresh();
+  try {
+    await loadSide();
+    if (page && page.resume) await page.resume();
+  } catch { /* the state of the link says it */ }
+}
+
+/// Asks the Mac to do something, and says what went wrong. Nil unless it was done.
+async function act(name, params, title = "Azione non riuscita") {
+  const r = await Live.act(name, params);
+  if (r.state === "done") return r.result || {};
+  await Sheet.tell({ title, text: r.state === "refused" ? r.message : r.state === "unknown" ? "La richiesta non è arrivata al Mac: controlla il collegamento e riprova."
+    : "Non so se l'azione è riuscita: controlla prima di riprovare." });
+  return null;
+}
+
+// ---- Conversation page, the same of the Windows edition, in a frame isolated from this page and from the key ----
+let frame = null; // { element, project, isReady, waiting, onOlder, chat, agent }
+function isolated(source, title) {
+  const f = { element: el("iframe"), isReady: false, waiting: [] };
+  f.element.setAttribute("sandbox", "allow-scripts");
+  f.element.title = title;
+  f.element.src = source;
+  f.send = message => f.isReady ? f.element.contentWindow.postMessage(message, "*") : f.waiting.push(message);
+  f.ready = () => { f.isReady = true; f.waiting.splice(0).forEach(f.send); };
   return f;
+}
+function conversation(project, options = {}) {
+  frame = Object.assign(isolated("/conversation.html", "Contenuto"), { project }, options);
+  frame.waiting.push(theme());
+  return frame;
 }
 const theme = () => ({ type: "theme", dark: dark.matches, accent: overview ? overview.accent : "" });
 dark.addEventListener("change", () => frame && frame.send(theme()));
+
+// Diagrams are drawn in a hidden frame of their own, made with the first one.
+let drawer = null, drawings = 0;
+const drawing = new Map();
+function draw(f, m) {
+  if (!drawer) {
+    drawer = isolated("/diagram.html", "Diagrammi");
+    drawer.element.className = "drawer";
+    drawer.element.setAttribute("aria-hidden", "true");
+    document.body.append(drawer.element);
+  }
+  const id = `d${++drawings}`;
+  drawing.set(id, { frame: f, key: m.key });
+  drawer.send({ type: "draw", key: id, source: m.source, dark: m.dark });
+}
 
 /// The path of a file of the project as the page of the files wants it; null if it is elsewhere.
 function inside(project, path) {
@@ -202,6 +307,7 @@ function inside(project, path) {
   if (path.startsWith(root)) return path.slice(root.length);
   return path.startsWith("/") || /^[a-z]+:/i.test(path) ? null : path.replace(/^\.\//, "");
 }
+function decoded(address) { try { return decodeURIComponent(address); } catch { return address; } }
 function copy(text) { // the clipboard API needs an encrypted address
   const area = el("textarea");
   area.value = text;
@@ -211,38 +317,55 @@ function copy(text) { // the clipboard API needs an encrypted address
   document.execCommand("copy");
   area.remove();
 }
-window.phoneHost = {
-  picture: path => frame ? picture(frame.project, path) : Promise.reject(new Error()),
-  async receive(source, m) {
-    const f = frame;
-    if (!f || source !== f.element.contentWindow) return;
-    switch (m.type) {
-      case "ready":
-        f.isReady = true;
-        f.send(theme());
-        f.waiting.splice(0).forEach(f.send);
-        break;
-      case "tokens": {
-        let tokens = [];
-        try { tokens = await (await request("/api/tokens", { method: "POST", body: JSON.stringify({ text: m.text, language: m.language, path: m.path }) })).json(); } catch { /* stays without colours */ }
-        f.send({ type: "tokens", key: m.key, tokens });
-        break;
-      }
-      case "loadOlder": if (f.onOlder) f.onOlder(); break;
-      case "copy": copy(m.text); break;
-      case "link":
-        if (/^https?:/i.test(m.url)) window.open(m.url, "_blank", "noopener,noreferrer");
-        else openFile(f.project, decodeURIComponent(m.url.split("#")[0]));
-        break;
-      case "file": openFile(f.project, m.path); break;
-      case "background": if (m.kind === "agent" && view.page === "chat") go({ page: "agent", project: view.project, chat: view.chat, agent: m.id, title: "Agente", count: 80 }); break;
-      case "localPicture": f.send({ type: "localPicture", url: m.url, path: inside(f.project, decodeURIComponent(m.url)) }); break;
-      case "remotePicture": f.send({ type: "remotePicture", url: m.url }); break;
-      case "draw": f.send({ type: "drawing", key: m.key, svg: null }); break;
-      case "preview": f.send({ type: "previewReady", key: m.key, refused: true }); break;
+addEventListener("message", event => {
+  const m = event.data;
+  if (!m || typeof m !== "object") return;
+  if (drawer && event.source === drawer.element.contentWindow) {
+    if (m.type === "ready") drawer.ready();
+    const d = m.type === "drawing" && drawing.get(m.key);
+    if (d) { drawing.delete(m.key); if (d.frame === frame) frame.send({ type: "drawing", key: d.key, svg: m.svg }); }
+  } else if (frame && event.source === frame.element.contentWindow) { fromFrame(frame, m); }
+});
+/// What the conversation asks for. It shows text written by others, so nothing here writes on the Mac.
+async function fromFrame(f, m) {
+  switch (m.type) {
+    case "ready": f.ready(); break;
+    case "tokens": {
+      let tokens = [];
+      try { tokens = await (await request("/api/tokens", { method: "POST", body: JSON.stringify({ text: m.text, language: m.language, path: m.path }) })).json(); } catch { /* stays without colours */ }
+      f.send({ type: "tokens", key: m.key, tokens });
+      break;
     }
-  },
-};
+    case "picture": f.send({ type: "picture", key: m.key, url: await picture(f.project, m.path).catch(() => null) }); break;
+    case "fullText": {
+      const text = f.chat ? await request(address("text", { project: f.project, chat: f.chat, item: m.id, key: m.key, ...(f.agent && { agent: f.agent }) }))
+        .then(a => a.json()).then(a => a.text).catch(() => null) : null;
+      f.send({ type: "fullText", id: m.id, key: m.key, text });
+      break;
+    }
+    case "loadOlder": if (f.onOlder) f.onOlder(); break;
+    case "copy": copy(m.text); break;
+    case "link":
+      if (/^https?:/i.test(m.url)) window.open(m.url, "_blank", "noopener,noreferrer");
+      else openFile(f.project, decoded(m.url.split("#")[0]));
+      break;
+    case "file": openFile(f.project, m.path); break;
+    case "background": openTask(m.id, m.kind); break;
+    case "localPicture": f.send({ type: "localPicture", url: m.url, path: inside(f.project, decoded(m.url)) }); break;
+    case "remotePicture": // the address can carry data out, so it is shown whole first
+      f.send({ type: "remotePicture", url: m.url, refused: true });
+      if (/^https?:/i.test(m.url) && await Sheet.confirm({ title: "Aprire l'immagine?", text: `Si trova su internet e si aprirà in un'altra scheda. Chi la ospita saprà che l'hai aperta.\n\n${m.url}`, button: "Apri" })) {
+        window.open(m.url, "_blank", "noopener,noreferrer");
+      }
+      break;
+    case "draw": draw(f, m); break;
+    case "preview": f.send({ type: "previewReady", key: m.key, refused: true }); break;
+  }
+}
+function openTask(id, kind) {
+  if (view.page !== "chat" || !view.chat) return;
+  go({ page: kind === "agent" ? "agent" : "shell", project: view.project, chat: view.chat, item: id, count: 80 });
+}
 function openFile(project, path) {
   const p = inside(project, path);
   if (p) go({ page: "file", project, path: p.replace(/:\d+$/, "") });
@@ -254,7 +377,7 @@ function bar(title, subtitle, ...actions) {
   back.setAttribute("aria-label", "Indietro");
   return el("div", "bar", back, el("div", "grow", el("div", "cut", title), subtitle && el("small", "cut", subtitle)), ...actions);
 }
-const refresh = () => iconTap("arrow.clockwise", "Aggiorna", () => show(view));
+const refresh = () => iconTap("arrow.clockwise", "Aggiorna", () => reload());
 const lastPart = path => path.split("/").pop();
 
 function projectHead(v) {
@@ -262,7 +385,7 @@ function projectHead(v) {
   const count = p.chats ? plural(p.chats, "chat", "chat") : "Nessuna chat";
   const meta = [p.isContainer && plural(p.inside, "progetto", "progetti"), count, p.date && `ultima attività ${ago(p.date)}`].filter(Boolean).join(" · ");
   const path = el("div", "path mono", p.path);
-  path.hidden = true;
+  path.hidden = !v.showsPath;
   const star = p.isFavorite && sym("star.fill");
   if (star) star.style.color = "var(--star)";
   const tabs = el("div", "tabs");
@@ -274,7 +397,7 @@ function projectHead(v) {
     tabs.append(b);
   }
   return [
-    el("div", "bar", bar("").firstChild, el("span", "grow"), iconTap("info.circle", "Mostra percorso", () => { path.hidden = !path.hidden; }), refresh()),
+    el("div", "bar", bar("").firstChild, el("span", "grow"), iconTap("info.circle", "Mostra percorso", () => { v.showsPath = path.hidden; path.hidden = !path.hidden; }), refresh()),
     el("div", "header", el("div", "tile", sym(p.isContainer ? "square.grid.2x2.fill" : "folder.fill")),
       el("div", "grow", el("h1", "cut", p.name), el("p", "dim", meta)), star),
     path, tabs, el("div", "rule")];
@@ -291,12 +414,13 @@ function chatGroup(ms) { // the same groups of the Mac
   return s[0].toUpperCase() + s.slice(1);
 }
 
+// Each tab, as each page, gives: `view` to follow, `body` with what to show, `onEvent` for the news, and `resume` to read again
+// after the link was lost. All but `body` are optional. files.js and git.js add theirs.
 const tabs = {
-  async chats(v, box, memory) {
-    const all = await ask("chats", { project: v.project }, memory);
-    if (!all.length) return state("bubble.left.and.bubble.right", "Ancora nessuna chat", "");
-    const groups = el("div"), isToday = ms => chatGroup(ms) === "Oggi";
-    const draw = text => {
+  chats(v, memory) {
+    let all = [], text = v.filter || "";
+    const groups = el("div"), box = el("div"), isToday = ms => chatGroup(ms) === "Oggi", values = { project: v.project };
+    const draw = () => {
       const t = text.trim().toLowerCase(), found = all.filter(c => `${c.title}\n${c.last}`.toLowerCase().includes(t)), byGroup = new Map();
       for (const c of found) { const g = chatGroup(c.date); byGroup.set(g, [...(byGroup.get(g) || []), c]); }
       groups.replaceChildren(...[...byGroup].map(([name, list]) => el("section", "group", el("h2", "", name), el("div", "card", ...list.map(c =>
@@ -305,132 +429,24 @@ const tabs = {
           el("span", "grow", el("b", "cut", c.title), c.last && c.last !== c.title && el("small", "cut", c.last)),
           activity(c.activity), el("time", "", italian(c.date, isToday(c.date) ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" })))
       )))));
-      if (!found.length) groups.append(state("", "", `Nessuna chat corrisponde a “${text}”.`));
+      if (!all.length) groups.append(state("bubble.left.and.bubble.right", "Ancora nessuna chat", ""));
+      else if (!found.length) groups.append(state("", "", `Nessuna chat corrisponde a “${text}”.`));
+      field.hidden = all.length <= 4 && !text;
+      add.hidden = !Live.canWrite;
     };
-    draw("");
-    return el("div", "", all.length > 4 && searchField("Filtra chat", "", draw), groups);
-  },
-
-  async files(v, box, memory) {
-    v.open = v.open || [];
-    const list = el("div"), results = el("div");
-    results.hidden = true;
-    const fileRow = (f, depth, toggle, isOpen) => {
-      const icon = el("img");
-      icon.alt = "";
-      const ext = /\.([A-Za-z0-9]{1,12})$/.exec(f.name);
-      icon.src = `/filetype/${f.isDirectory ? "folder" : ext ? ext[1].toLowerCase() : "data"}.png`;
-      const row = tap("file", toggle || (() => go({ page: "file", project: v.project, path: f.path })),
-        el("span", `arrow${isOpen ? " open" : ""}`, f.isDirectory && toggle && sym("chevron.right")), icon,
-        el("span", "grow", el("span", "cut", f.name), el("small", "cut", [depth === null && f.path.includes("/") && f.path.slice(0, -f.name.length - 1), f.date && dateTime(f.date), !f.isDirectory && size(f.size)].filter(Boolean).join(" · "))));
-      if (depth) row.style.paddingLeft = `${8 + depth * 18}px`;
-      if (f.isDirectory) row.setAttribute("aria-expanded", Boolean(isOpen));
-      return row;
+    const field = searchField("Filtra chat", text, value => { v.filter = text = value; draw(); });
+    const add = tap("new-chat", () => go({ page: "chat", project: v.project, chat: null, title: "Nuova chat", count: 80 }), sym("square.and.pencil"), "Nuova chat");
+    box.append(add, field, groups);
+    const take = list => { all = list; draw(); };
+    return {
+      view: { view: "project", project: v.project },
+      async body() { take(await ask("chats", values, memory)); return box; },
+      onEvent(name, data) { if (name === "chats") { known.set(address("chats", values), data.chats); take(data.chats); } },
+      async resume() { take(await ask("chats", values)); },
+      onAccess: draw,
     };
-    const rows = async (path, depth) => {
-      const parts = [];
-      for (const f of await ask("files", { project: v.project, path }, memory || depth > 0)) {
-        const isOpen = v.open.includes(f.path);
-        parts.push(fileRow(f, depth, f.isDirectory ? async () => {
-          v.open = isOpen ? v.open.filter(p => p !== f.path) : [...v.open, f.path];
-          try { list.replaceChildren(...await rows("", 0)); } catch (e) { list.replaceChildren(state("", "", e.message)); }
-        } : null, isOpen));
-        if (isOpen) parts.push(...await rows(f.path, depth + 1).catch(() => []));
-      }
-      return parts;
-    };
-    const first = await rows("", 0);
-    list.replaceChildren(...first);
-    let wait = 0, asked = 0;
-    const field = searchField("Cerca file nel progetto", "", text => {
-      clearTimeout(wait);
-      const mine = ++asked;
-      list.hidden = Boolean(text.trim());
-      results.hidden = !list.hidden;
-      if (!text.trim()) return;
-      wait = setTimeout(async () => {
-        try {
-          const found = await ask("search", { project: v.project, text });
-          if (mine === asked) results.replaceChildren(...(found.length ? found.map(f => f.isDirectory
-            ? fileRow(f, null, () => { const names = f.path.split("/"); v.open = [...new Set([...v.open, ...names.map((_, i) => names.slice(0, i + 1).join("/"))])]; show(v); })
-            : fileRow(f, null)) : [state("magnifyingglass", "Nessun risultato", `Nessun file corrisponde a “${text}”.`)]));
-        } catch (e) { results.replaceChildren(state("", "", e.message)); }
-      }, 300);
-    });
-    return el("div", "", field, first.length ? list : state("folder", "Cartella vuota", ""), results);
-  },
-
-  async git(v, box, memory) {
-    v.rows = v.rows || 200;
-    const g = await ask("git", { project: v.project, all: v.onlyCurrent ? "0" : "1", rows: v.rows }, memory), f = g.fields;
-    if (f.phase !== "ready") {
-      return state("arrow.triangle.branch", f.error && f.error.isNoRepository ? "Nessun repository Git" : "Git non disponibile", f.error ? f.error.text : "Git non ha risposto in tempo.");
-    }
-    const info = el("div", "gitbar");
-    if (f.head) info.append(el("span", "", sym("arrow.triangle.branch"), el("b", "", f.head.name || `Detached HEAD su ${f.head.commit.slice(0, 7)}`)));
-    if (f.upstream) {
-      const { ahead, behind } = f.upstream;
-      if (ahead === null || behind === null) info.append(el("span", "dim", "Branch remoto assente"));
-      else if (!ahead && !behind) info.append(el("span", "dim", "Up to date"));
-      if (ahead) info.append(el("span", "", sym("arrow.up"), `${ahead} da inviare`));
-      if (behind) info.append(el("span", "", sym("arrow.down"), `${behind} da ricevere`));
-    }
-    if (f.operation) info.append(el("span", "warn", sym("exclamationmark.triangle"), `${f.operation} in corso`));
-    if (f.isInside && f.repository) info.append(el("span", "dim", sym("folder"), f.repository.name));
-    info.append(tap("", () => { v.onlyCurrent = !v.onlyCurrent; show(v); }, v.onlyCurrent ? "Solo branch corrente" : "Tutti i branch"));
-    const list = g.rows.map(r => commitRow(r, r.id === (f.head && f.head.commit), f.fileCount, () =>
-      go(r.id === "uncommitted" ? { page: "changes", project: v.project } : { page: "commit", project: v.project, commit: r.id, title: r.subject })));
-    if (f.history.problem) list.push(state("exclamationmark.triangle", "Cronologia non disponibile", f.history.problem));
-    else if (!list.length) list.push(state("clock", "Nessun commit", "In questo repository non ci sono ancora commit."));
-    else if (g.rows.length === v.rows) list.push(tap("more", () => { v.rows += 500; show(v); }, "Mostra altri commit"));
-    return el("div", "", info, ...list);
   },
 };
-
-// ---- Git ----
-const lanes = ["#0a84ff", "#ff9f0a", "#30b350", "#bf5af2", "#ff375f", "#40a9b8", "#ac8e68", "#5e5ce6"];
-function graph(r, isCurrent, isHollow) {
-  const most = 8, step = 12, h = 48, x = c => Math.min(c, most - 1) * step + step / 2 + 3;
-  const width = Math.min(r.width, most) * step + 6, s = svg("svg", { width, height: h, viewBox: `0 0 ${width} ${h}`, "aria-hidden": "true" });
-  const lines = (list, top, bottom) => {
-    for (let i = 0; i < list.length; i += 3) {
-      const a = x(list[i]), b = x(list[i + 1]), m = (top + bottom) / 2;
-      s.append(svg("path", { d: `M${a} ${top}C${a} ${m} ${b} ${m} ${b} ${bottom}`, fill: "none", stroke: lanes[list[i + 2] % 8], "stroke-width": 2, opacity: Math.max(list[i], list[i + 1]) >= most ? 0.3 : 1 }));
-    }
-  };
-  lines(r.incoming, 0, h / 2);
-  lines(r.outgoing, h / 2, h);
-  const dot = svg("circle", { cx: x(r.lane), cy: h / 2, r: isCurrent ? 5.5 : 4, "stroke-width": 2 });
-  dot.style.fill = isHollow ? "var(--window)" : lanes[r.color % 8];
-  dot.style.stroke = isHollow ? lanes[r.color % 8] : isCurrent ? "var(--text)" : "none";
-  s.append(dot);
-  return s;
-}
-function commitRow(r, isCurrent, count, open) {
-  if (r.id === "uncommitted") {
-    return tap("commit", open, graph(r, false, true), el("span", "grow", el("span", "dim", "Uncommitted changes"), el("small", "", plural(count, "file modificato", "file modificati"))));
-  }
-  const refs = r.refs.slice(0, 2).map(f => el("span", `ref${f.isCurrent ? " on" : ""}`, sym(f.kind === "branch" ? "arrow.triangle.branch" : f.kind === "tag" ? "tag" : "cloud"), el("span", "cut", f.name)));
-  if (r.refs.length > 2) refs.push(el("small", "dim", `+${r.refs.length - 2}`));
-  return tap("commit", open, graph(r, isCurrent), el("span", "grow", el("span", "top", ...refs, el("span", `cut${isCurrent ? " now" : ""}`, r.subject || "Senza messaggio")),
-    el("small", "", el("span", "cut", r.author), el("span", "cut", dateTime(r.date)), el("span", "mono", r.id.slice(0, 7)))));
-}
-const kinds = { added: ["plus.square", "plus", "Nuovo"], modified: ["pencil", "dim", "Modificato"], deleted: ["minus.square", "minus", "Eliminato"], renamed: ["arrow.right.square", "dim", "Rinominato"],
-  conflicted: ["exclamationmark.triangle", "warn", "In conflitto"], permissions: ["lock.square", "dim", "Solo permessi cambiati"], submodule: ["shippingbox", "dim", "Submodule"], nestedRepository: ["shippingbox", "dim", "Altro repository"] };
-function changeRow(f, open) {
-  const [symbol, color, name] = kinds[f.kind], icon = sym(symbol, color), place = f.oldPath ? `da ${f.oldPath}` : f.folder;
-  icon.removeAttribute("aria-hidden");
-  icon.setAttribute("role", "img");
-  icon.setAttribute("aria-label", name);
-  const count = f.isBinary ? el("span", "count dim", "Binario") : (f.added || f.removed) ? el("span", "count", el("span", "plus", `+${f.added}`), " ", el("span", "minus", `−${f.removed}`)) : null;
-  return tap("change", open, icon, el("span", "grow", el("span", "cut", f.name), place && el("small", "cut", place)), count);
-}
-function diffFrame(v, content) {
-  if (!content || content.kind === "message" || !content.diff) return state("doc", "", content && content.text || "Nessuna differenza da mostrare.");
-  const f = conversation(v.project);
-  f.send({ type: "snapshot", fromTop: true, fields: { emptyText: "" }, items: [{ ...content.diff, id: "diff", kind: "diff" }] });
-  return f.element;
-}
 
 // ---- Limits ----
 function chart(c) {
@@ -467,145 +483,168 @@ function limitsPage(l) {
     }), l.chart && chart(l.chart), el("p", "dim", "I limiti riguardano tutto l'account, anche l'uso fuori da questa app."));
 }
 
-async function codeView(v, text) {
-  const box = el("div", "code"), rows = text.split("\n");
-  if (rows.length > 5000) rows.length = 5000;
-  const spans = rows.map((line, i) => { const s = el("span", "", line); box.append(el("div", "", el("i", "", String(i + 1)), s)); return s; });
-  if (text.length <= 100000) {
-    request("/api/tokens", { method: "POST", body: JSON.stringify({ text, path: v.path }) }).then(a => a.json()).then(tokens => {
-      let start = 0, t = 0;
-      rows.forEach((line, i) => {
-        const end = start + line.length, parts = [];
-        let at = start;
-        while (t < tokens.length && tokens[t][0] + tokens[t][1] <= start) t++;
-        for (let k = t; k < tokens.length && tokens[k][0] < end; k++) {
-          const from = Math.max(at, tokens[k][0]), to = Math.min(end, tokens[k][0] + tokens[k][1]);
-          if (to <= from) continue;
-          parts.push(text.slice(at, from), el("span", `tk-${tokens[k][2]}`, text.slice(from, to)));
-          at = to;
-        }
-        if (parts.length) spans[i].replaceChildren(...parts, text.slice(at, end));
-        start = end + 1;
-      });
-    }).catch(() => {});
+// ---- Chats ----
+/// A chat, or the conversation of an agent. The first news is the whole of it, then only what changes.
+function chatPage(v) {
+  const isAgent = v.page === "agent", name = overview.projects[v.project].name, waiting = spinner(), box = el("div", "fill", waiting);
+  let fields = null, composer = null;
+  const f = conversation(v.project, { chat: v.chat, agent: isAgent ? v.item : null, onOlder: () => { v.count += 160; follow(); } });
+  f.element.hidden = true;
+  box.append(f.element);
+  const view = () => v.chat ? { view: isAgent ? "agent" : "chat", project: v.project, chat: v.chat, count: v.count, ...(isAgent && { item: v.item }) } : { view: "none" };
+  const follow = () => Live.follow(view());
+  // What stays in the frame. Requests, queue and activity are outside it: only there they can be answered.
+  const shown = () => ({ hasOlder: fields.hasOlder && v.count < 20000, isBusy: fields.isBusy, latestChecklist: fields.latestChecklist, isLoadingHistory: fields.isLoadingHistory,
+    emptyText: fields.isLoadingHistory ? "" : "Nessun messaggio da mostrare" });
+  const update = () => {
+    if (composer) composer.update(fields, Live.canWrite);
+    if (fields && fields.title && fields.title !== v.title) { v.title = fields.title; history.replaceState({ ...history.state, title: v.title }, ""); drawTop(); }
+  };
+  if (!isAgent) {
+    composer = Compose.make({ act: Live.act, project: v.project, chat: v.chat, title: "Scrivi a Claude", toBottom: () => {} });
+    composer.element.addEventListener("task", e => openTask(e.detail.id, e.detail.kind));
+    composer.element.addEventListener("opened", e => go({ page: "chat", project: v.project, chat: e.detail.chat, title: v.title, count: 80 }, true));
+    box.append(composer.element);
   }
-  return el("div", "", box, rows.length === 5000 && state("", "", "Il file continua sul Mac."));
+  if (!v.chat) { waiting.replaceWith(el("div", "scroll", state("bubble.left.and.text.bubble.right", "Nuova chat", `Scrivi il primo messaggio: Claude lavorerà in ${name}.`))); update(); }
+  return {
+    view: view(),
+    top: () => [bar(v.title || (isAgent ? "Agente" : "Chat"), name, !isAgent && v.chat && Live.canWrite && iconTap("pencil", "Rinomina", rename), refresh())],
+    async body() { return box; },
+    onEvent(name, data) {
+      if (name === "chat.snapshot") {
+        fields = data.fields;
+        waiting.remove();
+        f.element.hidden = false;
+        f.send({ type: "snapshot", keeps: true, fields: shown(), items: data.items });
+      } else if (!fields) { return; }
+      else if (name === "chat.text") f.send({ type: "text", id: data.id, text: data.text });
+      else if (name === "chat.items") f.send({ type: "items", set: data.set, removed: data.removed, order: data.order });
+      else if (name === "chat.changed") {
+        Object.assign(fields, data.fields);
+        f.send({ type: "fields", fields: shown() });
+      } else { return; }
+      update();
+    },
+    onAccess: update,
+    dispose() { if (composer) composer.dispose(); },
+  };
+  async function rename() {
+    const title = await Sheet.prompt({ title: "Rinomina la chat", value: v.title, button: "Rinomina" });
+    if (!title || title === v.title) return;
+    const done = await act("chat.rename", { project: v.project, chat: v.chat, title });
+    if (done && page && page.v === v) { v.title = done.title || title; if (fields) fields.title = v.title; history.replaceState({ ...history.state, title: v.title }, ""); drawTop(); }
+  }
 }
 
-// Each page gives what stays on top and what is below; `isFrame` has its own scrolling.
+/// Text for a terminal: without colours, and with only the last state of what is written over itself.
+function plain(text) {
+  return text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][A-Z0-9]|\x1b[=>]/g, "").replace(/\r+\n/g, "\n").replace(/[^\n]*\r/g, "");
+}
+/// What a command in the background writes.
+function shellPage(v) {
+  const most = 2000000, output = el("pre", "shell"), text = document.createTextNode(""), scroll = el("div", "scroll", output), info = el("div", "gitbar");
+  const older = tap("more", readOlder, "Mostra l'inizio"), body = el("div", "fill", info, scroll);
+  let raw = "", start = 0, last = null;
+  output.append(text);
+  scroll.prepend(older);
+  older.hidden = true;
+  const draw = () => {
+    const atEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40;
+    text.data = plain(raw) || (last && last.isMissing ? "L'output non è più disponibile." : last && last.outcome === "running" ? "Ancora nessun output." : "Nessun output.");
+    older.hidden = !start;
+    if (atEnd) scroll.scrollTop = scroll.scrollHeight;
+  };
+  const drawInfo = () => {
+    if (!last) return;
+    info.replaceChildren(el("span", "", last.outcome === "running" ? el("span", "spin") : sym("terminal"), last.status), el("span", "dim mono cut", last.command),
+      ...(last.canStop && Live.canWrite ? [tap("", stop, "Interrompi")] : []));
+  };
+  async function readOlder() {
+    older.disabled = true;
+    try {
+      const part = await (await request(address("shell", { project: v.project, chat: v.chat, item: v.item, before: start }))).json();
+      const height = scroll.scrollHeight;
+      raw = part.text + raw;
+      start = part.start;
+      text.data = plain(raw);
+      older.hidden = !start || raw.length > most;
+      scroll.scrollTop += scroll.scrollHeight - height;
+    } catch (e) { Sheet.tell({ title: "Output non disponibile", text: e.message }); }
+    older.disabled = false;
+  }
+  async function stop() {
+    if (await Sheet.confirm({ title: "Interrompere il comando?", text: last.command, button: "Interrompi", isDestructive: true })) {
+      await act("chat.stopTask", { project: v.project, chat: v.chat, item: v.item });
+    }
+  }
+  return {
+    view: { view: "shell", project: v.project, chat: v.chat, item: v.item },
+    top: () => [bar(last ? last.title : "Comando", overview.projects[v.project].name, refresh())],
+    async body() { return body; },
+    onEvent(name, data) {
+      if (name !== "shell.output") return;
+      last = { ...last, ...data };
+      if (typeof data.text === "string") {
+        if (data.isAppend) raw += data.text; else { raw = data.text; start = data.start; }
+        if (raw.length > most * 1.5) { start += new TextEncoder().encode(raw.slice(0, raw.length - most)).length; raw = raw.slice(-most); }
+        draw();
+      }
+      drawInfo();
+      drawTop();
+    },
+    onAccess: drawInfo,
+  };
+}
+
+// Each page is as a tab, plus `top` with what stays above. A `body` of class "fill" has its own scrolling.
 const pages = {
-  async project(v, memory) { return { top: projectHead(v), body: async () => tabs[v.tab](v, null, memory) }; },
-  async limits() { return { top: [bar("Limiti di Claude", "", refresh())], body: async () => { await loadSide(); return limitsPage(overview.limits); } }; },
-  async chat(v) {
-    const name = overview.projects[v.project].name;
-    return { top: [bar(v.title, name, refresh())], body: async () => {
-      let shown = new Map(), stamp = "";
-      const values = () => ({ project: v.project, chat: v.chat, count: v.count, ...(v.agent && { agent: v.agent }), ...(stamp && { stamp }) });
-      const fields = p => ({ hasOlder: p.hasOlder, isBusy: p.isBusy, latestChecklist: p.latestChecklist, emptyText: "Nessun messaggio da mostrare" });
-      const read = async () => (await request(address("messages", values()))).json();
-      const first = await read();
-      stamp = first.stamp;
-      shown = new Map(first.items.map(i => [i.id, JSON.stringify(i)]));
-      const update = async () => {
-        const p = await read();
-        if (p.isSame || frame !== f) return;
-        stamp = p.stamp;
-        const next = new Map(p.items.map(i => [i.id, JSON.stringify(i)]));
-        f.send({ type: "fields", fields: fields(p) });
-        f.send({ type: "items", set: p.items.filter(i => shown.get(i.id) !== next.get(i.id)), removed: [...shown.keys()].filter(id => !next.has(id)), order: [...next.keys()] });
-        shown = next;
-      };
-      const f = conversation(v.project, () => { v.count += 160; update().catch(() => {}); });
-      f.update = update;
-      f.send({ type: "snapshot", fields: fields(first), items: first.items });
-      return f.element;
-    } };
+  project(v, memory) { return { top: () => projectHead(v), ...tabs[v.tab](v, memory) }; },
+  limits() {
+    const box = el("div"), draw = () => { box.replaceChildren(limitsPage(overview.limits)); return box; };
+    return { top: () => [bar("Limiti di Claude", "", refresh())], async body() { return draw(); }, onEvent(name) { if (name === "overview") draw(); } };
   },
-  agent(v) { return pages.chat(v); },
-  async file(v) {
-    return { top: [bar(lastPart(v.path), v.path.includes("/") ? v.path.slice(0, v.path.lastIndexOf("/")) : overview.projects[v.project].name, refresh())], body: async () => {
-      const c = await ask("file", { project: v.project, path: v.path });
-      if (c.kind === "picture") { const i = el("img", "picture"); i.alt = lastPart(v.path); i.src = await picture(v.project, v.path); return i; }
-      if (c.kind === "none") return state("doc", "", c.text);
-      if (/\.(md|markdown)$/i.test(v.path)) {
-        const f = conversation(v.project);
-        f.send({ type: "snapshot", fromTop: true, fields: { emptyText: "Il file è vuoto", isBusy: true }, items: c.text.trim() ? [{ id: "file", kind: "assistant", text: c.text }] : [] });
-        return f.element;
-      }
-      return c.text ? codeView(v, c.text) : state("doc", "", "Il file è vuoto.");
-    } };
-  },
-  async changes(v, memory) {
-    return { top: [bar("Uncommitted changes", overview.projects[v.project].name, refresh())], body: async () => {
-      const f = (await ask("git", { project: v.project, all: "0", rows: 1 }, memory)).fields, names = { conflicted: "Conflitti", staged: "Staged", unstaged: "Unstaged" }, parts = [];
-      const groups = [...new Set((f.changes || []).map(c => c.group))];
-      for (const g of groups) {
-        const files = f.changes.filter(c => c.group === g);
-        parts.push(el("div", "section", `${names[g] || g} (${files.length})`), ...files.map(c => changeRow(c, () => go({ page: "diff", project: v.project, change: c.id, path: c.path }))));
-      }
-      return parts.length ? el("div", "", ...parts) : state("checkmark.circle", "", "Nessuna modifica da mostrare.");
-    } };
-  },
-  async commit(v, memory) {
-    return { top: [bar(v.title || "Senza messaggio", v.commit.slice(0, 7), refresh())], body: async () => {
-      const f = (await ask("git", { project: v.project, commit: v.commit }, memory)).fields, c = f.commit;
-      if (!c) return state("exclamationmark.triangle", "Commit non leggibile", f.commitProblem || "");
-      return el("div", "", el("div", "about", el("p", "", c.message || "Senza messaggio"),
-        c.isMerge && el("p", "dim", `Merge commit: il diff è rispetto al primo parent (${c.parents[0].slice(0, 7)}).`),
-        el("p", "dim", `${c.author} <${c.email}>, ${dateTime(c.date)}`), el("p", "dim mono", c.id)),
-      el("div", "section", c.files.length ? `File cambiati (${c.files.length})` : "Nessun file cambiato"),
-      ...c.files.map(x => changeRow(x, () => go({ page: "diff", project: v.project, commit: v.commit, file: x.id, path: x.path }))));
-    } };
-  },
-  async diff(v) {
-    return { top: [bar(lastPart(v.path), v.path, refresh())], body: async () => {
-      const f = (await ask("git", { project: v.project, ...(v.commit ? { commit: v.commit, file: v.file } : { change: v.change }) })).fields;
-      return diffFrame(v, v.commit ? f.fileContent : f.changeContent);
-    } };
-  },
+  chat: chatPage, agent: chatPage, shell: shellPage,
 };
+
+const topBox = el("div", "top");
+function drawTop() { if (page && page.top) topBox.replaceChildren(...page.top().filter(Boolean)); }
 
 async function show(v, memory = false) {
   const mine = ++turn;
-  view = v;
-  frame = null;
+  if (page && page.dispose) page.dispose();
+  [view, page, frame] = [v, null, null];
   document.body.dataset.page = v.page;
   drawSide();
-  if (v.page === "home" || (v.project && !overview.projects[v.project])) {
+  if (v.page === "home" || !pages[v.page] || (v.project && !overview.projects[v.project])) {
     if (v.page !== "home") { view = { page: "home" }; document.body.dataset.page = "home"; }
-    detail.replaceChildren(state("sidebar.left", "Nessun progetto selezionato", "Scegli un progetto per vedere le sue chat."));
+    detail.replaceChildren(links[1], state("sidebar.left", "Nessun progetto selezionato", "Scegli un progetto per vedere le sue chat."));
+    Live.follow({ view: "none" });
     return;
   }
-  const { top, body } = await pages[v.page](v, memory);
-  const waiting = el("div", "scroll", spinner());
-  detail.replaceChildren(...top, waiting);
+  const made = pages[v.page](v, memory);
+  page = Object.assign(made, { v, dispose: made.dispose || (() => {}), element: el("div", "scroll", spinner()) });
+  drawTop();
+  detail.replaceChildren(topBox, links[1], page.element);
+  Live.follow(page.view || { view: "none" });
+  drawLink();
   let content;
-  try { content = await body(); } catch (e) { content = state("exclamationmark.triangle", "", e.message); }
-  if (mine !== turn) return; // another page was opened meanwhile
-  if (content.tagName === "IFRAME") waiting.replaceWith(content);
-  else { waiting.replaceChildren(content); waiting.scrollTop = memory ? v.scroll || 0 : 0; }
+  try { content = await page.body(); } catch (e) { content = state("exclamationmark.triangle", "", e.message); }
+  if (mine !== turn || page !== made) return; // another page was opened meanwhile
+  if (content.classList.contains("fill")) { made.element.replaceWith(content); made.element = content; }
+  else { made.element.replaceChildren(content); made.element.scrollTop = memory ? v.scroll || 0 : 0; }
 }
 
 function go(v, replaces = false) {
   if (replaces) history.replaceState(v, "");
   else {
-    const box = detail.querySelector(".scroll");
-    history.replaceState({ ...view, scroll: box ? box.scrollTop : 0 }, "");
+    const box = detail.querySelector(".scroll"), { ...left } = view;
+    history.replaceState({ ...left, scroll: box ? box.scrollTop : 0 }, "");
     history.pushState(v, "");
   }
   show(v);
 }
 addEventListener("popstate", e => { if (overview) show(e.state || { page: "home" }, true); });
-
-// An open chat follows what happens on the Mac.
-let isUpdating = false;
-setInterval(async () => {
-  if (document.hidden || isUpdating || !frame || !frame.update) return;
-  isUpdating = true;
-  try { await frame.update(); } catch { /* the next time, or with Aggiorna */ }
-  isUpdating = false;
-}, 4000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && overview && view.page === "home") loadSide(); });
 
 async function start() {
   const code = location.hash.slice(1);
@@ -624,4 +663,8 @@ async function start() {
   side.replaceChildren(spinner());
   if (await loadSide()) show(history.state && history.state.page ? history.state : view);
 }
-start();
+// The other scripts add their pages first.
+addEventListener("DOMContentLoaded", () => {
+  Live.start({ key: () => key, onEvent: receive, onState: linkChanged });
+  start();
+});

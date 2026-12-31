@@ -10,6 +10,13 @@ struct GitRepository: Equatable, Sendable {
     /// The history stops before the first commit.
     let isShallow: Bool
 
+    /// Where the branches are: a linked working copy keeps there only what is its own.
+    var commonDirectory: String {
+        guard let text = try? String(contentsOfFile: gitDirectory + "/commondir", encoding: .utf8) else { return gitDirectory }
+        let path = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return path.hasPrefix("/") ? path : URL(fileURLWithPath: gitDirectory).appendingPathComponent(path).standardizedFileURL.path
+    }
+
     var name: String { URL(fileURLWithPath: root).lastPathComponent }
 }
 

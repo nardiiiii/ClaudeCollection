@@ -20,13 +20,16 @@ final class FolderWatcher: @unchecked Sendable {
     private let folder: String
     /// The system reports paths without symbolic links.
     private let realFolder: String
+    /// Which changes count, by path relative to the folder.
+    private let matters: @Sendable (_ path: String, _ namesChanged: Bool) -> Bool
     private let queue = DispatchQueue(label: "folder-watcher")
     /// Only used on `queue`.
     private var pending = FolderChange()
     private var stream: FSEventStreamRef?
 
-    init(_ folder: String) {
+    init(_ folder: String, matters: @escaping @Sendable (String, Bool) -> Bool = { FileIndex.matters($0, namesChanged: $1) }) {
         self.folder = folder
+        self.matters = matters
         let real = realpath(folder, nil)
         realFolder = real.map { String(cString: $0) } ?? folder
         free(real)
@@ -97,7 +100,7 @@ final class FolderWatcher: @unchecked Sendable {
                 continue
             } else if let relative = Paths.relative(path, to: realFolder) {
                 let isName = flags & named != 0
-                guard FileIndex.matters(relative, namesChanged: isName) else { continue }
+                guard matters(relative, isName) else { continue }
                 pending.folders.insert((Paths.join(folder, relative) as NSString).deletingLastPathComponent)
                 if isName { pending.names = true }
             } else {

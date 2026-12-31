@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Portale del telefono in tempo reale
+# Specification Quality Checklist: Portale del telefono completo, in tempo reale e in scrittura
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-31
@@ -31,5 +31,8 @@
 
 ## Notes
 
-- WebSocket è citato solo come preferenza dell'utente, nell'input e nelle assunzioni: la scelta spetta al piano.
-- I requisiti trasversali (FR-006, FR-009, FR-011, FR-016, FR-019) si verificano con i casi limite e con SC-006 e SC-007.
+- WebSocket e SSE compaiono solo nell'input e nelle assunzioni, perché li ha indicati l'utente: la scelta spetta al piano. FR-018 ne riporta l'effetto, senza nominarli.
+- FR-004 non ha uno scenario proprio, tranne la coda (storia 1, scenario 4): si verifica confrontando i due schermi nella prova della storia 1.
+- I requisiti trasversali (FR-008, FR-015, FR-017, FR-023, FR-025, FR-026, FR-028, FR-029, FR-030, FR-034) si verificano con i casi limite e con SC-006, SC-007, SC-008, SC-012 e SC-013.
+- Rivista il 2026-12-31 dopo la richiesta di aggiungere la scrittura: tutti i punti ricontrollati.
+- Decisioni dell'utente del 2026-12-31: scrittura attiva per impostazione predefinita, cifratura affidata a WireGuard, dal telefono auto mode sì e accesso completo no.

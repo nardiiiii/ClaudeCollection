@@ -1,5 +1,6 @@
-/* The conversation page of the Windows edition, adapted to the phone: icons from the Mac, pictures asked for with the key,
- * no drawing of diagrams and no previews of HTML. host.js takes the place of WebView2.
+/* The conversation page of the Windows edition, adapted to the phone: icons from the Mac, pictures asked for with the key.
+ * Diagrams are drawn by the host (diagram.html) and shown as pictures; HTML previews are refused and shown as code.
+ * This page is isolated: it talks to the page around it only with messages, through host.js (the WebView2 stand-in).
  * Chat text is never parsed as HTML: only Markdown goes through markdown-it
  * and then DOMPurify. */
 (function () {
@@ -42,6 +43,8 @@
   const SCROLL_SLACK = 40;
   const TEXT_LINES = 12;
   const TEXT_CHARS = 20000; // more than this is cut, as on the Mac
+  const PIECE_CHARS = 100000; // a whole text is built in pieces this long, so that the page stays responsive
+  const PICTURE_CACHE = 60; // pictures kept by path; the oldest is forgotten first
   const DIFF_LINES = 20;
   const SOURCES_SHOWN = 5;
   const IMAGES_SHOWN = 6;
@@ -61,11 +64,12 @@
   const PREVIEW_ORIGIN = 'https://preview.local/';
   const PREVIEW_WAIT_MS = 5000;
   const PREVIEW_MAX_HEIGHT = 10000; // whatever a page reports, it is clamped to this
-  const PREVIEW_UNAVAILABLE = "L'anteprima non è disponibile.";
+  const PREVIEW_REFUSED = "Per sicurezza l'anteprima si apre solo sul Mac.";
   const WIDGET_START = 200;
   const WIDGET_MAX = 480;
 
   const entries = new Map(); // id -> { item, node, ui }
+  const itemJSON = new Map(); // id -> the item as last received; a snapshot that keeps the conversation redraws only what differs
   let order = [];
   let fields = {};
   let olderAsked = false; // a request for older messages is waiting for its answer
@@ -312,6 +316,44 @@
     return control;
   }
 
+  // ---- Pictures of the project: the app reads each file and answers with a data address; this page never asks for files ----
+
+  let pictureSeq = 0;
+  const pictureUrls = new Map(); // path -> data address, or null when the file is missing
+  const pictureAsks = new Map(); // path -> callbacks waiting for the answer
+  const pictureKeys = new Map(); // key of a request -> path
+
+  // Every picture of the conversation goes through here: the promise gives a data address, or null.
+  function pictureAddress(path) {
+    return new Promise((resolve) => {
+      if (pictureUrls.has(path)) {
+        resolve(pictureUrls.get(path));
+        return;
+      }
+      if (pictureAsks.has(path)) {
+        pictureAsks.get(path).push(resolve);
+        return;
+      }
+      const key = 'i' + (++pictureSeq);
+      pictureAsks.set(path, [resolve]);
+      pictureKeys.set(key, path);
+      post({ type: 'picture', key, path });
+    });
+  }
+
+  function applyPicture(message) {
+    const path = pictureKeys.get(message.key);
+    if (path === undefined) return;
+    pictureKeys.delete(message.key);
+    // Only data addresses: a blob address belongs to the page around, which this page cannot use.
+    const url = typeof message.url === 'string' && /^data:/i.test(message.url) ? message.url : null;
+    const callbacks = pictureAsks.get(path) || [];
+    pictureAsks.delete(path);
+    if (pictureUrls.size >= PICTURE_CACHE) pictureUrls.delete(pictureUrls.keys().next().value);
+    pictureUrls.set(path, url);
+    for (const done of callbacks) done(url);
+  }
+
   // Pictures: a thumbnail that opens in the zoom dialog. size: "large" (attachments), "single", "grid".
   function pictureThumb(path, size) {
     const img = el('img', 'thumb ' + size);
@@ -321,7 +363,7 @@
     img.addEventListener('click', () => openZoom(img));
     const missing = () => img.replaceWith(el('span', 'note', 'Immagine non disponibile'));
     img.addEventListener('error', missing);
-    window.parent.phoneHost.picture(path).then((address) => { img.src = address; }, missing);
+    pictureAddress(path).then((address) => { if (address) img.src = address; else missing(); });
     return withMenu(img, path);
   }
 
@@ -764,7 +806,9 @@
     block.append(head, body);
 
     let drawing = null;
-    if (!streaming && language === 'svg') {
+    // Mermaid is drawn by the host, up to DRAWING_LIMIT; a longer one stays code.
+    const drawable = language === 'svg' || (language === 'mermaid' && String(source).length <= DRAWING_LIMIT);
+    if (!streaming && drawable) {
       drawing = {
         block, body, label, language, source, mermaid: language === 'mermaid', picture: null, showsCode: false,
         dark: null, visible: false, token: 0, pre: null, code: null,
@@ -880,6 +924,19 @@
     if (event.key === 'Escape' && !zoom.open && !previewDialog.open) post({ type: 'escape' });
   });
 
+  // What the phone shows instead of a preview: the code of the page, with the reason above it.
+  function refusedPreview(html) {
+    const built = codeBlock('html', html, false);
+    const code = el('code', 'language-html', html);
+    const pre = el('pre');
+    pre.append(code);
+    built.body.append(pre);
+    colorCode(code);
+    const wrap = el('div', 'widget');
+    wrap.append(el('p', 'note', PREVIEW_REFUSED), built.block);
+    return wrap;
+  }
+
   // A widget is as high as its page, up to WIDGET_MAX; a taller one opens in full in the dialog.
   function widgetBlock(html, ui) {
     const area = el('div', 'widget-area');
@@ -892,7 +949,7 @@
       keepPreview(html, ui, (key) => {
         if (!box.isConnected) return;
         if (!key) {
-          area.replaceChildren(el('p', 'note', PREVIEW_UNAVAILABLE));
+          box.replaceWith(refusedPreview(html));
           return;
         }
         const frame = previewIframe(key);
@@ -915,7 +972,7 @@
     withScroll(() => previewDialog.showModal());
     keepPreview(html, holder, (key) => {
       if (ticket !== dialogTicket || !previewDialog.open) return;
-      dialogFrame = key ? previewIframe(key) : el('p', 'note', PREVIEW_UNAVAILABLE);
+      dialogFrame = key ? previewIframe(key) : refusedPreview(html);
       previewDialog.append(dialogFrame);
     });
   }
@@ -1174,33 +1231,109 @@
     return { text: cut > 0 ? head.slice(0, cut) : head, isCut: true };
   }
 
-  // Text of any length: its first lines, then all of it on request. ui.full remembers the expansion across rebuilds.
-  // options: language or path (colours by the host), ansi (terminal colours), firstLine, wraps, prose.
+  // ---- Whole texts: a cut text of a tool item can be asked to the app, which sends it whole ----
+
+  // item id -> key ('result', 'details', 'code') -> { source, text }. text is undefined while the app answers, null when
+  // it has no more. source is the cut text that was asked for: a text that has changed is not that one any more.
+  const fullTexts = new Map();
+
+  function wholeText(id, key, text) {
+    const slot = fullTexts.get(id);
+    const entry = slot && slot.get(key);
+    return entry && entry.source === text ? entry.text : undefined;
+  }
+
+  // Only the three texts of a tool item can change without the item being new.
+  function codeText(item) {
+    return item.code ? item.code.text : undefined;
+  }
+
+  function textsChanged(previous, next) {
+    return previous.result !== next.result || previous.details !== next.details || codeText(previous) !== codeText(next);
+  }
+
+  // "Mostra tutto" after a cut text: asks the app for the whole text, which then redraws the item.
+  function fullButton(id, key, text) {
+    const slot = fullTexts.get(id);
+    const entry = slot && slot.get(key);
+    const asked = !!entry && entry.source === text;
+    if (asked && entry.text === null) return el('p', 'note', 'Il testo completo non è più disponibile.');
+    const more = button(asked ? 'Carico…' : 'Mostra tutto', 'more-btn', () => {
+      if (!fullTexts.has(id)) fullTexts.set(id, new Map());
+      fullTexts.get(id).set(key, { source: text, text: undefined });
+      more.textContent = 'Carico…';
+      more.disabled = true;
+      post({ type: 'fullText', id, key });
+    });
+    more.disabled = asked;
+    return more;
+  }
+
+  function applyFullText(message) {
+    const slot = fullTexts.get(message.id);
+    const entry = slot && slot.get(message.key);
+    if (!entry) return; // the item went away or its text changed meanwhile
+    entry.text = typeof message.text === 'string' ? message.text : null;
+    withScroll(() => rerender(message.id));
+  }
+
+  // Text of any length: its first lines, then the rest on request. The rest is built the first time it is opened,
+  // in pieces of PIECE_CHARS, each in a node of its own. ui.full remembers the expansion across rebuilds.
+  // options: id (tool items: their whole text can be asked), language or path (colours by the host), ansi (terminal colours),
+  // firstLine, wraps, prose.
   function textBlock(text, key, ui, options = {}) {
-    const clipped = clipText(text || '');
+    const whole = options.id ? wholeText(options.id, key, text) : undefined;
+    const clipped = typeof whole === 'string' ? { text: whole.replace(/\r?\n$/, ''), isCut: false } : clipText(text || '');
     const language = options.language || null;
     const path = options.path || null;
     const useAnsi = !!options.ansi && !language && !path && hasAnsi(clipped.text);
-    const targets = [];
     const firstLine = options.firstLine ?? null;
-    const rows = useAnsi ? ansiRows(clipped.text, firstLine) : codeLines(clipped.text, firstLine, targets);
-    if (targets.length && (language || path)) requestTokens(targets, language, path, clipped.text);
+    const lines = clipped.text.split('\n');
+    const total = lines.length;
+
+    // The rows of the lines from..to, coloured by the host as one text.
+    const rowsOf = (from, to) => {
+      const piece = lines.slice(from, to).join('\n');
+      const number = firstLine === null ? null : firstLine + from;
+      const targets = [];
+      const rows = useAnsi ? ansiRows(piece, number) : codeLines(piece, number, targets);
+      if (targets.length && (language || path)) requestTokens(targets, language, path, piece);
+      return rows;
+    };
+
+    // The lines after the first ones, grouped as [from, to) ranges of at most PIECE_CHARS characters (a longer line goes alone).
+    const pieces = [];
+    for (let from = TEXT_LINES; from < total;) {
+      let to = from;
+      let size = 0;
+      while (to < total && (to === from || size + lines[to].length <= PIECE_CHARS)) {
+        size += lines[to].length + 1;
+        to++;
+      }
+      pieces.push([from, to]);
+      from = to;
+    }
 
     const wrap = el('div', 'textwrap');
     const box = el('div', 'longtext' + (options.wraps ? ' wraps' : '') + (options.prose ? ' prose' : ''));
-    const total = rows.length;
     wrap.append(box);
-    if (total <= TEXT_LINES) {
-      appendAll(box, rows);
-    } else {
-      appendAll(box, rows.slice(0, TEXT_LINES));
+    appendAll(box, rowsOf(0, Math.min(total, TEXT_LINES)));
+    if (total > TEXT_LINES) {
       const rest = el('div', 'longtext-rest');
-      appendAll(rest, rows.slice(TEXT_LINES));
       box.append(rest);
+      let built = false;
       const more = button('', 'more-btn', () => setOpen(!ui.full.has(key)));
       const setOpen = (open) => {
         if (open) ui.full.add(key);
         else ui.full.delete(key);
+        if (open && !built) {
+          built = true;
+          for (const [from, to] of pieces) {
+            const piece = el('div', 'piece');
+            appendAll(piece, rowsOf(from, to));
+            rest.append(piece);
+          }
+        }
         rest.hidden = !open;
         more.textContent = open ? 'Mostra meno' : options.wraps ? 'Mostra tutto' : 'Mostra tutte le ' + total + ' righe';
       };
@@ -1208,12 +1341,13 @@
       wrap.append(more);
     }
     if (clipped.isCut) wrap.append(el('p', 'note', CUT_NOTE));
+    if (clipped.isCut && options.id) wrap.append(fullButton(options.id, key, text));
     return wrap;
   }
 
   // Code of a file, with its line numbers, coloured by the language of its path.
-  function numberedCode(code, ui) {
-    return textBlock(code.text || '', 'code', ui, { firstLine: code.firstLine ?? 1, path: code.path || null });
+  function numberedCode(code, ui, id) {
+    return textBlock(code.text || '', 'code', ui, { id, firstLine: code.firstLine ?? 1, path: code.path || null });
   }
 
   // Reasoning and instructions: folded away until they are opened.
@@ -1475,7 +1609,7 @@
     const box = el('div', 'tool-body');
     if (item.checklist && fields.latestChecklist !== item.id) box.append(checklistNode(item.checklist));
     if (item.code) {
-      box.append(numberedCode(item.code, ui));
+      box.append(numberedCode(item.code, ui, item.id));
       return box;
     }
     const isExitPlan = item.tool === 'ExitPlanMode';
@@ -1484,6 +1618,7 @@
         box.append(richBlock(item.details, false));
       } else {
         box.append(textBlock(item.details, 'details', ui, {
+          id: item.id,
           language: detailLanguage(item.tool),
           path: item.tool === 'Write' ? item.summary || null : null,
           ansi: true,
@@ -1499,6 +1634,7 @@
       } else {
         const language = resultLanguage(item);
         box.append(textBlock(item.result, 'result', ui, {
+          id: item.id,
           language,
           wraps: !language && !HAS_COLUMNS.includes(item.tool),
           ansi: true,
@@ -1643,7 +1779,14 @@
   }
 
   function applySnapshot(message) {
+    // A snapshot that keeps the conversation shown, as the app sends after a refresh, changes only what differs.
+    if (message.keeps === true && entries.size && !message.fromTop) {
+      applyKeepingSnapshot(message);
+      return;
+    }
     entries.clear();
+    itemJSON.clear();
+    fullTexts.clear();
     dirtyIds.clear();
     order = [];
     olderAsked = false;
@@ -1653,6 +1796,7 @@
       const ui = newUi();
       const node = buildItem(item, ui);
       entries.set(item.id, { item, node, ui });
+      itemJSON.set(item.id, JSON.stringify(item));
       order.push(item.id);
       fragment.append(node);
     }
@@ -1667,6 +1811,28 @@
     updateCopies();
     updateEmpty();
     updateToBottom();
+    maybeLoadOlder();
+  }
+
+  // Only the items that differ are redrawn: open sections, scroll and whole texts stay as they are.
+  function applyKeepingSnapshot(message) {
+    const items = message.items || [];
+    const received = new Set(items.map((item) => item.id));
+    const removed = [...entries.keys()].filter((id) => !received.has(id));
+    const set = items.filter((item) => itemJSON.get(item.id) !== JSON.stringify(item));
+    // The fields come first: the items that are redrawn read them.
+    const previous = fields;
+    fields = Object.assign({}, message.fields || {});
+    applyItems({ set, removed, order: items.map((item) => item.id) });
+    withScroll(() => {
+      applyChrome();
+      for (const key of ['actionableNotice', 'latestChecklist']) {
+        if (previous[key] === fields[key]) continue;
+        if (previous[key]) rerender(previous[key]);
+        if (fields[key]) rerender(fields[key]);
+      }
+      updateCopies();
+    });
     maybeLoadOlder();
   }
 
@@ -1705,12 +1871,16 @@
         if (!entry) continue;
         entry.node.remove();
         entries.delete(id);
+        itemJSON.delete(id);
+        fullTexts.delete(id);
       }
       if (removed.length) order = order.filter((id) => entries.has(id));
 
       for (const item of message.set || []) {
         const entry = entries.get(item.id);
+        itemJSON.set(item.id, JSON.stringify(item));
         if (entry) {
+          if (textsChanged(entry.item, item)) fullTexts.delete(item.id);
           entry.item = item;
           const next = buildItem(item, entry.ui);
           entry.node.replaceWith(next);
@@ -1735,6 +1905,7 @@
     const entry = entries.get(message.id);
     if (!entry || entry.item.kind !== 'assistant') return;
     entry.item.text = (entry.item.text || '') + (message.text || '');
+    itemJSON.set(message.id, JSON.stringify(entry.item));
     scheduleMarkdown(message.id);
   }
 
@@ -1775,6 +1946,8 @@
       case 'drawing': applyDrawing(message); break;
       case 'remotePicture': applyRemotePicture(message); break;
       case 'localPicture': applyLocalPicture(message); break;
+      case 'picture': applyPicture(message); break;
+      case 'fullText': applyFullText(message); break;
       case 'previewReady': applyPreviewReady(message); break;
       default: break;
     }

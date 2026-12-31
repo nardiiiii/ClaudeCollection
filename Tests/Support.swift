@@ -59,6 +59,8 @@ final class FakeWorld {
     var transports: [FakeTransport] = []
     var terminals: [FakeTerminal] = []
     var starts: [(arguments: [String], mode: PermissionMode?, model: String?)] = []
+    /// Options that the last chat received.
+    var extra: [String] = []
     var transcript: URL?
     var terminalFails = false
 

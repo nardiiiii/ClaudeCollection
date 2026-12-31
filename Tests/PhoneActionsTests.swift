@@ -1,0 +1,209 @@
+import Foundation
+import Testing
+@testable import ClaudeCollection
+
+@MainActor
+@Suite struct PhoneActionsTests {
+    private final class Permission { var canWrite = true }
+    private let world = FakeWorld()
+    private let defaults = temporaryDefaults()
+    private let permission = Permission()
+    private let folder = URL(fileURLWithPath: realPath(temporaryFolder().path))
+    private let trash = temporaryFolder()
+    private let manager: ChatManager
+    private let content: PhoneContent
+    private let actions: PhoneActions
+
+    init() {
+        let world = world, project = Project(name: "Prova", path: folder.path, root: "/", location: "", isContainer: false, chats: []), trash = trash
+        manager = ChatManager(defaults: defaults, locate: { ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358") },
+                              makeBackend: { _, _, _, extra in world.extra = extra; return world.backend })
+        FolderTrust.trust(folder.path, defaults: defaults)
+        var source = PhoneSource(projects: { [project] }, manager: manager, listChats: { _ in [ChatFile(url: URL(fileURLWithPath: "/c/salvata.jsonl"), modified: .now, sizeBytes: 1)] })
+        source.trash = { try FileManager.default.moveItem(at: $0, to: trash.appendingPathComponent($0.lastPathComponent)) }
+        content = PhoneContent(source: source)
+        actions = PhoneActions(content: content, defaults: defaults)
+    }
+
+    private func id(_ n: Int) -> String { String(format: "%032x", n) }
+
+    @discardableResult
+    private func act(_ name: String, _ params: JSONObject = [:], id: String? = nil, device: String = "d1", with other: PhoneActions? = nil) async throws -> JSONObject {
+        let body: JSONObject = ["id": id ?? self.id(.random(in: 1000..<1_000_000_000)), "name": name, "params": params.merging(["project": PhoneContent.id(folder.path)]) { a, _ in a }]
+        let answer = await (other ?? actions).perform(try JSONSerialization.data(withJSONObject: body), device: device) { [permission] in permission.canWrite }
+        return (try? JSONSerialization.jsonObject(with: answer.body)) as? JSONObject ?? ["state": answer.status]
+    }
+    private func outcome(_ id: String, device: String = "d1") throws -> String {
+        let answer = actions.outcome(id, device: device)
+        return ((try? JSONSerialization.jsonObject(with: answer.body)) as? JSONObject)?["state"] as? String ?? answer.status
+    }
+    private func write(_ name: String, _ text: String = "x") throws {
+        let url = folder.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+    private func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) }
+    private func version(_ name: String) -> String { PhoneText.version(of: folder.appendingPathComponent(name)) ?? "" }
+
+    // MARK: At most once
+
+    @Test func theSameActionTwiceHappensOnce() async throws {
+        let first = try await act("file.create", ["folder": "", "name": "a.txt"], id: id(1)), second = try await act("file.create", ["folder": "", "name": "a.txt"], id: id(1))
+        #expect(first["state"] as? String == "done" && second["state"] as? String == "done")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["a.txt"])
+        let later = PhoneActions(content: content, defaults: defaults) // the app opened again
+        try await act("file.create", ["folder": "", "name": "a.txt"], id: id(1), with: later)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["a.txt"])
+        #expect(try outcome(id(1), device: "d2").hasPrefix("404"))
+    }
+
+    /// The phone was told that it had not arrived, and the user may have done something else since.
+    @Test func aLateCopyDoesNothing() async throws {
+        #expect(try outcome(id(2)) == "unknown")
+        #expect(try await act("file.create", ["folder": "", "name": "a.txt"], id: id(2))["state"] as? String == "unknown")
+        #expect(!exists("a.txt"))
+    }
+
+    @Test func nothingOfWhatWasAskedIsSaved() async throws {
+        try await act("file.create", ["folder": "", "name": "segreto.txt"])
+        let saved = try #require(defaults.data(forKey: "phoneActions"))
+        #expect(!String(decoding: saved, as: UTF8.self).contains("segreto"))
+    }
+
+    @Test func thePermissionIsAskedAgainRightBeforeActing() async throws {
+        let answers = [true, false]
+        var asked = 0
+        let body = try JSONSerialization.data(withJSONObject: ["id": id(3), "name": "chat.open", "params": ["project": PhoneContent.id(folder.path)]] as JSONObject)
+        let answer = await actions.perform(body, device: "d1") { defer { asked += 1 }; return answers[min(asked, 1)] }
+        #expect(String(decoding: answer.body, as: UTF8.self).contains("readOnly"))
+        #expect(manager.chats.isEmpty)
+    }
+
+    // MARK: Chats
+
+    @Test func fullAccessNeverStartsFromAPhone() async throws {
+        defaults.set("--dangerously-skip-permissions --permission-mode bypassPermissions --verbose", forKey: "extraFlags")
+        let answer = try await act("chat.open")
+        let chat = try #require((answer["result"] as? JSONObject)?["chat"] as? String)
+        #expect(world.extra == ["--verbose"])
+        #expect(world.starts.last?.mode == .auto)
+        world.transports[0].becomeReady(mode: "auto")
+        #expect(try await act("chat.setMode", ["chat": chat, "mode": "bypassPermissions"])["code"] as? String == "modeNotAllowed")
+        #expect(manager.chat(id: chat)?.shownMode == .auto)
+        #expect(try await act("chat.setMode", ["chat": chat, "mode": "plan"])["state"] as? String == "done")
+    }
+
+    @Test func aChatOpenedFromAPhoneLeavesTheScreenOfTheMacAsItIs() async throws {
+        let shown = manager.open(path: folder.path, session: nil, installation: ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358"))
+        try await act("chat.open")
+        #expect(manager.chats.count == 2 && manager.visible[folder.path] == shown.id)
+    }
+
+    /// Two programs on the same conversation would each ignore what the other writes.
+    @Test func aChatInUseElsewhereAsksFirst() async throws {
+        #expect(try await act("chat.send", ["chat": "salvata", "text": "ciao"])["code"] as? String == "inUse")
+        #expect(manager.chats.isEmpty)
+        #expect(try await act("chat.send", ["chat": "salvata", "text": "ciao", "confirmed": true])["state"] as? String == "done")
+        #expect(manager.chat(id: "salvata") != nil)
+    }
+
+    @Test func aFolderNotTrustedIsRefused() async throws {
+        defaults.removeObject(forKey: "trustedFolders")
+        for key in defaults.dictionaryRepresentation().keys where key.lowercased().contains("trust") { defaults.removeObject(forKey: key) }
+        #expect(try await act("chat.open")["code"] as? String == "untrusted")
+        #expect(manager.chats.isEmpty)
+    }
+
+    @Test func anExpiredConsentApprovesNothingElse() async throws {
+        let chat = manager.open(path: folder.path, session: nil, installation: ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358"))
+        world.transports[0].becomeReady()
+        chat.send("vai")
+        for event in try fixture("comando-con-consenso") where chat.pending.isEmpty { world.transports[0].onEvents([event]) }
+        #expect(chat.pending.count == 1)
+        #expect(try await act("chat.answer", ["chat": chat.id, "request": "vecchia", "decision": "allow"])["code"] as? String == "staleRequest")
+        #expect(chat.pending.count == 1)
+    }
+
+    /// Whatever files a phone names, they would be read by Claude.
+    @Test func aPhoneCannotAttachFiles() async throws {
+        let chat = manager.open(path: folder.path, session: nil, installation: ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358"))
+        world.transports[0].becomeReady()
+        try await act("chat.send", ["chat": chat.id, "text": "ciao", "files": ["/etc/passwd"]])
+        #expect(world.transports[0].messages == ["ciao"])
+    }
+
+    // MARK: Files
+
+    @Test func onlyVisibleElementsInsideTheProjectChange() async throws {
+        try write("a.txt")
+        try write(".env")
+        try write("../fuori-\(folder.lastPathComponent).txt")
+        let outside = "../fuori-\(folder.lastPathComponent).txt"
+        for path in ["", "/", ".env", outside, "./"] {
+            for (name, more) in [("file.trash", ["confirmed": true] as JSONObject), ("file.rename", ["name": "b.txt"]), ("file.move", ["folder": ""]), ("file.duplicate", [:])] {
+                let answer = try await act(name, more.merging(["path": path, "version": version(path)]) { $1 })
+                #expect(answer["state"] as? String == "refused", "\(name) \(path)")
+            }
+        }
+        for (key, value) in [("name", ".nascosto"), ("name", "../b.txt"), ("name", "c/b.txt"), ("folder", ".."), ("folder", "/tmp")] {
+            #expect(try await act("file.create", (["folder": "", "name": "b.txt"] as JSONObject).merging([key: value]) { $1 })["state"] as? String == "refused", "\(value)")
+        }
+        #expect(try await act("file.rename", ["path": "a.txt", "name": ".b", "version": version("a.txt")])["code"] as? String == "notAllowed")
+        #expect(exists("a.txt") && exists(".env") && exists(outside))
+    }
+
+    @Test func aFileThatChangedIsLeftAlone() async throws {
+        try write("a.txt", "prima")
+        let seen = version("a.txt")
+        try write("a.txt", "dopo, più lungo")
+        for (name, more) in [("file.trash", ["confirmed": true] as JSONObject), ("file.rename", ["name": "b.txt"])] {
+            #expect(try await act(name, more.merging(["path": "a.txt", "version": seen]) { $1 })["code"] as? String == "changed")
+        }
+        #expect(exists("a.txt"))
+    }
+
+    @Test func nothingIsOverwritten() async throws {
+        try write("a.txt", "a")
+        try write("b.txt", "b")
+        try write("c/a.txt", "c")
+        #expect(try await act("file.rename", ["path": "a.txt", "name": "b.txt", "version": version("a.txt")])["code"] as? String == "nameTaken")
+        #expect((try await act("file.move", ["path": "a.txt", "folder": "c", "version": version("a.txt")])["result"] as? JSONObject)?["path"] as? String == "c/a 2.txt")
+        #expect((try await act("file.create", ["folder": "", "name": "b.txt"])["result"] as? JSONObject)?["path"] as? String == "b 2.txt")
+        #expect(try String(contentsOf: folder.appendingPathComponent("b.txt"), encoding: .utf8) == "b")
+        #expect(try String(contentsOf: folder.appendingPathComponent("c/a.txt"), encoding: .utf8) == "c")
+        #expect(try await act("file.rename", ["path": "b.txt", "name": "B.txt", "version": version("b.txt")])["state"] as? String == "done")
+    }
+
+    @Test func aFolderWhereClaudeWorksStays() async throws {
+        try write("c/a.txt")
+        manager.open(path: folder.appendingPathComponent("c").path, session: nil, installation: ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358"))
+        #expect(try await act("file.trash", ["path": "c", "version": version("c"), "confirmed": true])["code"] as? String == "busy")
+        #expect(exists("c/a.txt"))
+    }
+
+    @Test func deletingAsksAndGoesToTheTrash() async throws {
+        try write("a.txt")
+        #expect(try await act("file.trash", ["path": "a.txt", "version": version("a.txt")])["code"] as? String == "needsConfirmation")
+        #expect(exists("a.txt"))
+        #expect(try await act("file.trash", ["path": "a.txt", "version": version("a.txt"), "confirmed": true])["state"] as? String == "done")
+        #expect(FileManager.default.fileExists(atPath: trash.appendingPathComponent("a.txt").path))
+    }
+
+    // MARK: Git
+
+    @Test func onlyTheConfirmedBranchIsPushed() async throws {
+        let repo = try TemporaryRepository(), other = try TemporaryRepository()
+        try other.git("config", "receive.denyCurrentBranch", "ignore")
+        try repo.commit("uno")
+        try repo.git("remote", "add", "origin", other.path)
+        try repo.git("push", "-q", "-u", "origin", "main")
+        try repo.commit("due")
+        let project = Project(name: "R", path: repo.path, root: "/", location: "", isContainer: false, chats: [])
+        let content = PhoneContent(source: PhoneSource(projects: { [project] })), actions = PhoneActions(content: content, defaults: defaults)
+        func push(_ branch: String) async throws -> JSONObject { try await act("git.push", ["project": PhoneContent.id(repo.path), "branch": branch, "confirmed": true], with: actions) }
+        #expect(try await push("altro")["code"] as? String == "changed")
+        #expect(try await push("main")["state"] as? String == "done")
+        for _ in 0..<500 where !content.transfers.all.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(try other.git("log", "--format=%s", "main") == "due\nuno")
+    }
+}

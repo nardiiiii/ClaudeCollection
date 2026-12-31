@@ -43,9 +43,10 @@ struct PhoneSheet: View {
 
     private var explanation: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Progetti e chat salvate si potranno leggere, non modificare, dai telefoni che colleghi. Resta attivo anche quando riapri l'app.")
-            Label("Attivalo solo sulla rete di casa: il collegamento non è cifrato. Da fuori usa una VPN, come WireGuard.", systemImage: "wifi")
-            Label("Chi usa un telefono collegato può leggere tutte le chat finché non lo revochi.", systemImage: "iphone")
+            Text("Dai telefoni che colleghi potrai seguire dal vivo chat, file e Git, scrivere a Claude e rispondergli. Resta attivo anche quando riapri l'app.")
+            Label("L'indirizzo funziona solo sulla rete in cui lo attivi. Da fuori casa usa WireGuard, che cifra il collegamento.", systemImage: "wifi")
+            Label("Dentro la rete di casa il collegamento non è cifrato: chi la controlla potrebbe leggerlo, o agire al posto tuo. Non attivarlo su reti pubbliche.", systemImage: "lock.open")
+            Label("Chi usa un telefono collegato può leggere e scrivere nei progetti, e far lavorare Claude su questo Mac. Puoi togliergli la scrittura, o revocarlo, da qui.", systemImage: "iphone")
             if case .failed(let reason) = phone.state { Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -74,6 +75,11 @@ struct PhoneSheet: View {
                         Text("Collegato il \(device.added.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Toggle("Può scrivere", isOn: Binding { device.canWrite } set: { phone.setWriting($0, for: device) })
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .help("Scrivere a Claude e rispondergli, gestire i file, inviare e ricevere commit. Vale subito.")
+                        .accessibilityLabel("\(device.name) può scrivere")
                     Button("Revoca", role: .destructive) { phone.revoke(device) }
                         .accessibilityLabel("Revoca \(device.name)")
                 }
@@ -101,5 +107,22 @@ struct PhoneSheet: View {
         filter.message = Data(text.utf8)
         guard let output = filter.outputImage, let image = CIContext().createCGImage(output, from: output.extent) else { return nil }
         return NSImage(cgImage: image, size: output.extent.size)
+    }
+}
+
+/// Said once, to who linked a phone when it could only read.
+struct PhoneWriteNotice: ViewModifier {
+    @EnvironmentObject private var phone: PhoneServer
+
+    func body(content: Content) -> some View {
+        content.alert("I telefoni collegati ora possono scrivere", isPresented: Binding { phone.needsWriteNotice } set: { if !$0 { phone.dismissWriteNotice() } }) {
+            Button("Ho capito") { phone.dismissWriteNotice() }
+            Button("Lascia solo la lettura") {
+                phone.devices.forEach { phone.setWriting(false, for: $0) }
+                phone.dismissWriteNotice()
+            }
+        } message: {
+            Text("Dal telefono si può scrivere a Claude, rispondere alle sue richieste, gestire i file e inviare o ricevere commit. Puoi cambiare idea per ogni telefono con il pulsante QR in alto a destra.")
+        }
     }
 }
