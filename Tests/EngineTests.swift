@@ -208,7 +208,7 @@ import Testing
 
     /// The preview of an agent must tell who writes to it, and must not send the whole conversation again every second.
     @MainActor @Test func anAgentIsReadAgainOnlyWhenItWritesMore() async throws {
-        let world = FakeWorld(), engine = engine(world) { _ in }, folder = temporaryFolder()
+        let world = FakeWorld(), folder = temporaryFolder()
         let agents = folder.appendingPathComponent("s/subagents")
         try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
         try Data(#"{"toolUseId":"ag1"}"#.utf8).write(to: agents.appendingPathComponent("agent-a.meta.json"))
@@ -219,13 +219,13 @@ import Testing
             """.utf8).write(to: agents.appendingPathComponent("agent-a.jsonl"))
         world.transcript = folder.appendingPathComponent("s.jsonl")
         let call = ToolCall(id: "ag1", name: "Agent", input: ["prompt": "controlla"]), chat = world.chat()
-        let first = try await engine.agent(call, Params([:]), in: chat)
+        let first = try await BackgroundRequests.agent(call, Params([:]), in: chat)
         #expect((first["items"] as? [JSONObject])?.map { $0["kind"] as? String } == ["instructions", "assistant"])
-        let again = try await engine.agent(call, Params(["size": try #require(first["size"])]), in: chat)
+        let again = try await BackgroundRequests.agent(call, Params(["size": try #require(first["size"])]), in: chat)
         #expect(again["unchanged"] as? Bool == true && again["items"] == nil)
         // Claude Code may not have written the file yet.
         world.transcript = nil
-        let missing = try await engine.agent(call, Params([:]), in: chat)
+        let missing = try await BackgroundRequests.agent(call, Params([:]), in: chat)
         #expect((missing["items"] as? [JSONObject])?.map { $0["text"] as? String } == ["controlla"])
     }
 
