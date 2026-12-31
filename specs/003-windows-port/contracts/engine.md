@@ -26,7 +26,7 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 
 | Metodo | Parametri → risultato |
 |--------|-----------------------|
-| `hello` | → `version`, `system`, `home`, `separator` |
+| `hello` | → `version`, `system`, `home`, `separator`, `generatedFolders` (nomi delle cartelle il cui contenuto non si cerca e non aggiorna la vista File) |
 | `configure` | `extraFlags`, `displayedChat` (o `null`), `foreground`, `limits: true` per avviare le letture dei limiti, `timeZone` (nome IANA, "Europe/Rome"), perché Foundation non riconosce il fuso di un Windows non in inglese; solo i campi da cambiare |
 | `claude.status` | → `installed`, `path`, `version`, `outdated`, `minimum` |
 | `projects.scan` | `roots` → `count`, `latest`, `missingRoots`; una nuova richiesta annulla la precedente (`cancelled`) |
@@ -53,7 +53,7 @@ Un oggetto JSON per riga, UTF-8, senza BOM. Richieste su stdin, risposte ed even
 | `limits.read` | nuova lettura; `availableAt` ("14:35") se è troppo presto, altrimenti nullo |
 | `limits.state` | stato dei limiti, sotto; `limits.changed` porta lo stesso oggetto |
 | `limits.setHours` | `days` (1 = domenica … 7), `start`, `end` in minuti dalla mezzanotte: le ore attive |
-| `files.*` | `list`, `search` (al massimo 500 risultati), `newFolder`, `newFile`, `rename`, `copy`, `move`; `delete` è definitiva e chiede `confirmed: true` |
+| `files.*` | `list`, `search` (al massimo 500 risultati, da un elenco dei nomi in memoria; `reread: false` se nessun nome è cambiato dall'ultima ricerca, altrimenti l'elenco si rilegge), `newFolder`, `newFile`, `rename`, `copy`, `move`; `delete` è definitiva e chiede `confirmed: true` |
 
 Le conversioni di percorso per WSL (`paths.*`) si aggiungono con la fase 5.
 

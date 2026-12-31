@@ -58,6 +58,15 @@ struct FileBrowser: View {
     @State private var search = ""
     @State private var searchResults: [FileNode] = []
     @State private var searching = false
+    @State private var fileSearch = FileSearch()
+    /// Names may have changed since the last search.
+    @State private var isStale = true
+    /// Without a watcher every search reads the disk.
+    @State private var isWatched = false
+    /// Until the project has been read once.
+    @State private var isLoading = true
+    @State private var reloading: Task<Void, Never>?
+    @State private var searchTask: Task<Void, Never>?
     @State private var previewURL: URL?
     @State private var renaming: FileNode?
     @State private var newName = ""
@@ -80,9 +89,15 @@ struct FileBrowser: View {
             }
         }
         .focusedSceneValue(\.newFileItem, NewFileItem(folder: targetFolder, create: create))
-        .onAppear(perform: reload)
+        .task(id: rootPath) { await watch() }
         .onChange(of: showHidden) { reload() }
-        .onChange(of: rootPath) { selection = []; search = ""; reload() }
+        .onChange(of: rootPath) {
+            reloading?.cancel()
+            nodes = []
+            isLoading = true
+            selection = []
+            search = ""
+        }
         .onChange(of: search) { runSearch() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in reload() }
         .onReceive(NotificationCenter.default.publisher(for: FileOps.didChange)) { _ in reload() }
@@ -263,6 +278,8 @@ struct FileBrowser: View {
             } else {
                 ContentUnavailableView.search(text: search)
             }
+        } else if isLoading {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ContentUnavailableView {
                 Label("Cartella vuota", systemImage: "folder")
@@ -320,26 +337,70 @@ struct FileBrowser: View {
         return rel.isEmpty ? "/" : rel
     }
 
-    private func reload() {
-        nodes = FileNode.list(root, showHidden: showHidden)
+    /// Reads the project and follows its changes for as long as it is on screen.
+    private func watch() async {
+        let watcher = FolderWatcher(rootPath)
+        // Before reading, so that nothing is missed in between.
+        isWatched = watcher.start()
+        defer { watcher.stop() }
+        reload()
+        // The next changes wait for the reload to end, and then arrive together.
+        for await _ in watcher.signals {
+            let change = watcher.take()
+            if change.names || change.everything { isStale = true }
+            let shown = readFolders.union([rootPath])
+            // A new file also changes the date of its folder, shown in the one above.
+            let isShown = change.folders.contains { shown.contains($0) || shown.contains(($0 as NSString).deletingLastPathComponent) }
+            guard change.everything || !search.isEmpty || isShown else { continue }
+            reload(names: isStale)
+            await reloading?.value
+        }
+    }
+
+    /// The folders whose content is in the tree.
+    private var readFolders: Set<String> {
+        var found = Set<String>()
+        func walk(_ list: [FileNode]) {
+            for n in list {
+                guard let kids = n.loadedChildren else { continue }
+                found.insert(n.id)
+                walk(kids)
+            }
+        }
+        walk(nodes)
+        return found
+    }
+
+    /// `names` is false when only the content of files changed.
+    private func reload(names: Bool = true) {
+        if names { isStale = true }
         canPaste = !FileOps.pasteboardURLs().isEmpty
-        selection = selection.filter { FileManager.default.fileExists(atPath: $0) }
-        if !search.isEmpty { runSearch() }
+        reloading?.cancel()
+        let folder = root, hidden = showHidden, open = readFolders
+        reloading = Task {
+            let reading = Task.detached(priority: .userInitiated) { FileNode.tree(folder, showHidden: hidden, open: open) }
+            let found = await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
+            guard !Task.isCancelled else { return }
+            nodes = found
+            isLoading = false
+            selection = selection.filter { FileManager.default.fileExists(atPath: $0) }
+            if !search.isEmpty { runSearch() }
+        }
     }
 
     private func runSearch() {
+        searchTask?.cancel()
         let q = search.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { searchResults = []; return }
+        guard !q.isEmpty else { searchResults = []; searching = false; return }
         searching = true
-        let rootURL = root, hidden = showHidden
-        Task.detached(priority: .userInitiated) {
-            let results = FileNode.search(q, in: rootURL, showHidden: hidden)
-            await MainActor.run {
-                if self.search.trimmingCharacters(in: .whitespaces) == q {
-                    self.searchResults = results
-                    self.searching = false
-                }
-            }
+        let folder = rootPath, hidden = showHidden, reread = isStale || !isWatched
+        // Before asking: what changes from now on needs another reading.
+        isStale = false
+        searchTask = Task {
+            let results = await fileSearch.results(q, in: folder, showHidden: hidden, reread: reread)
+            guard !Task.isCancelled else { return }
+            searchResults = results
+            searching = false
         }
     }
 

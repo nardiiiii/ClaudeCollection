@@ -157,6 +157,14 @@ sealed partial class MainWindow : Window
         ShowTools(); // or the empty files and Git pages would cover each other until the projects are found
     }
 
+    /// Runs what renames or removes a folder, without the File view holding it.
+    public async Task<T> Releasing<T>(string folder, Func<Task<T>> work)
+    {
+        files.Release(folder);
+        try { return await work(); }
+        finally { if (files.Visibility == Visibility.Visible && AppWindow.IsVisible) files.Watch(); }
+    }
+
     void ToggleSidebar()
     {
         Store.Preferences.ShowsSidebar = !Store.Preferences.ShowsSidebar;
@@ -247,7 +255,7 @@ sealed partial class MainWindow : Window
         bool isFiles = path != null && tabs.SelectedItem == filesTab, isGit = path != null && tabs.SelectedItem == gitTab;
         files.Visibility = isFiles ? Visibility.Visible : Visibility.Collapsed;
         git.Visibility = isGit ? Visibility.Visible : Visibility.Collapsed;
-        if (isFiles) files.Show(path);
+        if (isFiles && AppWindow.IsVisible) files.Show(path); else files.Unwatch();
         var wanted = isGit ? path : null;
         // The same project again: the engine has already refreshed it, and a new start would lose the position in the list.
         if (Store.Same(wanted, gitPath)) return;
@@ -289,6 +297,7 @@ sealed partial class MainWindow : Window
         // The chats go on; the icon near the clock brings the window back.
         AppWindow.Hide();
         isInFront = false;
+        files.Unwatch();
         Store.SetChatOnScreen(false);
         Store.SetForeground(false);
         if (Store.Preferences.KnowsTray) return;
@@ -358,6 +367,7 @@ sealed partial class MainWindow : Window
         isQuitting = true;
         updater.Stop();
         App.Closing();
+        files.Unwatch();
         AppWindow.Hide();
         tray.Dispose();
         await notifications.Stop();

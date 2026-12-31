@@ -21,7 +21,7 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - Tiene al lavoro **più chat insieme**, con indicatori nell'elenco dei progetti, notifiche e un riquadro in basso nella barra laterale con tutte le chat aperte e il loro stato; le chat aperte compaiono anche sotto il loro progetto nella barra laterale, anche se la cartella è compressa, e un clic le apre
 - Elenca le **chat precedenti** di ogni progetto e le riprende, anche se iniziate nel terminale
 - **Rinomina le chat** dalla matita in alto nella chat, con un doppio clic sul titolo o dal menu del tasto destro nella barra laterale e negli elenchi; il nome vale anche in Claude Code nel terminale
-- Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; i file nascosti si mostrano dalle Impostazioni. Le stesse azioni sono nel menu del tasto destro dei progetti nella barra laterale; le cartelle scelte nelle Impostazioni, e quelle che le contengono, non si possono rinominare né cestinare da lì
+- Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; si aggiorna da sola quando i file cambiano sul disco e la ricerca per nome risponde a ogni lettera; i file nascosti si mostrano dalle Impostazioni. Le stesse azioni sono nel menu del tasto destro dei progetti nella barra laterale; le cartelle scelte nelle Impostazioni, e quelle che le contengono, non si possono rinominare né cestinare da lì
 - Apre la cartella del progetto nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)
 - Vista **Git**: grafo dei branch e dei commit, che parte dalle modifiche non committate, con i file e il diff di ogni commit; due pulsanti fanno push e pull (il pull solo se è fast-forward)
 - Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera, che si cambiano nelle Impostazioni
@@ -61,6 +61,7 @@ Le funzioni sono le stesse, con l'aspetto e le abitudini di ciascun sistema. Su 
 - le scorciatoie usano Ctrl o un tasto funzione invece di ⌘, e si può cambiare anche quella delle Impostazioni, che sul Mac è sempre ⌘,; F5 aggiorna sempre
 - le immagini su internet nelle risposte si caricano dopo una conferma che mostra l'indirizzo completo
 - i file nominati nelle chat e nella vista Git si mostrano in Esplora file, senza aprirli
+- mentre la vista File è aperta, Windows non lascia rinominare da Esplora file le cartelle che contengono il progetto; dall'app si può
 - tornando a una chat da File o Git si ritrova il punto che si stava leggendo; sul Mac la chat riparte dal fondo
 - nella casella della chat i pulsanti non hanno un riquadro finché non ci si passa sopra, e il bordo si evidenzia mentre si scrive
 - le richieste di Claude (permessi e domande) restano fisse sopra il campo di testo invece di scorrere con i messaggi, perché la pagina dei messaggi non può approvare nulla; finché ce n'è una, Clawd poggia lì
@@ -91,6 +92,7 @@ Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è 
 | `Sources/Chat/` | chat dentro l'app: dialogo con Claude Code, conversazione, consensi, terminale incorporato, notifiche |
 | `Sources/Limits/` | limiti dell'abbonamento: letture, previsione, riquadro e grafico |
 | `Sources/Files.swift` | vista File (navigazione e operazioni sui file) |
+| `Sources/FolderWatcher.swift` | avvisi del sistema quando i file di un progetto cambiano |
 | `Sources/ProjectFiles.swift` | le stesse operazioni sui progetti della barra laterale |
 | `Sources/Git/` | vista Git: lettura del repository, modifiche, cronologia e grafo |
 | `Sources/Updates.swift` | controllo e installazione degli aggiornamenti |

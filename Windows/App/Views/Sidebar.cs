@@ -340,7 +340,7 @@ sealed partial class Sidebar : Grid
     {
         if (!await HasNoOpenChats(window, path)) return;
         if (!await window.Dialogs.Confirm($"Spostare “{Path.GetFileName(path)}” nel Cestino?", $"{path}\n\nLa cartella verrà spostata con tutto quello che contiene.", "Sposta nel Cestino")) return;
-        files.Trash([path]);
+        await window.Releasing(path, () => Task.FromResult(files.Trash([path])));
         await window.Store.Reload();
     }
 

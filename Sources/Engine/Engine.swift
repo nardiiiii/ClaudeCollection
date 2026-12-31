@@ -84,7 +84,7 @@ final class Engine {
         switch method {
         case "hello":
             return ["version": EngineMain.version, "system": Self.system, "home": Paths.native(FileManager.default.homeDirectoryForCurrentUser),
-                    "separator": Paths.separator]
+                    "separator": Paths.separator, "generatedFolders": FileIndex.generated.sorted()]
         case "configure":
             configure(p)
             return [:]

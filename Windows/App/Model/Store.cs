@@ -118,9 +118,12 @@ sealed class Store
         }
     }
 
+    /// Folders whose content the File view neither searches nor follows.
+    public IReadOnlyList<string> GeneratedFolders { get; private set; } = [];
+
     async Task Configure()
     {
-        await Engine.Ask("hello");
+        GeneratedFolders = (await Engine.Ask("hello")).Texts("generatedFolders").ToList();
         await Engine.Ask("configure", new JsonObject { ["extraFlags"] = Preferences.ExtraFlags, ["foreground"] = true, ["limits"] = true, ["timeZone"] = TimeZone });
         Limits = await Engine.Ask("limits.state");
         LimitsChanged?.Invoke();

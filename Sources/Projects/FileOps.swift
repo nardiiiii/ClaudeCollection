@@ -53,27 +53,15 @@ final class FileNode: Identifiable, Hashable {
             .map { URL(fileURLWithPath: Paths.join(path, $0.name)) }
     }
 
-    /// Every file of a project with this text in its name, except in folders of generated or downloaded files. Stops at 500.
-    static func search(_ text: String, in root: URL, showHidden: Bool) -> [FileNode] {
-        let skip: Set<String> = ["node_modules", ".git", "build", "DerivedData", ".build", "Pods", ".venv", "__pycache__"]
-        var found: [FileNode] = []
-        let opts: FileManager.DirectoryEnumerationOptions = showHidden ? [.skipsPackageDescendants] : [.skipsHiddenFiles, .skipsPackageDescendants]
-        func add(_ u: URL) {
-            if u.lastPathComponent.localizedCaseInsensitiveContains(text) { found.append(FileNode(url: u, showHidden: showHidden)) }
+    /// The whole tree again after a change, with the content of the `open` folders and of those of the first level already read:
+    /// the list asks for it at once, and would read it on the main thread.
+    static func tree(_ dir: URL, showHidden: Bool, open: Set<String>, isTop: Bool = true) -> [FileNode] {
+        let nodes = list(dir, showHidden: showHidden)
+        for node in nodes where node.isDirectory && (isTop || open.contains(node.id)) {
+            if Task.isCancelled { break }
+            node.cachedChildren = tree(node.url, showHidden: showHidden, open: open, isTop: false)
         }
-        func walk(_ folder: URL) {
-            guard let en = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: opts) else { return }
-            while found.count < 500, let u = en.nextObject() as? URL {
-                if skip.contains(u.lastPathComponent) { en.skipDescendants(); continue }
-                add(u)
-            }
-        }
-        guard Paths.isDrive(root) else { walk(root); return found }
-        for u in driveContent(root, showHidden: showHidden) where found.count < 500 && !skip.contains(u.lastPathComponent) {
-            add(u)
-            if Paths.facts(u)?.isDirectory == true, !Paths.isLink(u) { walk(u) }
-        }
-        return found
+        return nodes
     }
 
     static func == (a: FileNode, b: FileNode) -> Bool { a.url == b.url && a.modified == b.modified }

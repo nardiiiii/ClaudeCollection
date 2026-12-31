@@ -278,7 +278,7 @@ import Testing
     }
 
     /// Foundation ends the whole program when it examines a file of this size.
-    @Test func filesBetweenTwoAndFourGigabytesAreListed() throws {
+    @Test func filesBetweenTwoAndFourGigabytesAreListed() async throws {
         let root = temporaryFolder(), size: UInt64 = 3 << 30
         defer { try? FileManager.default.removeItem(at: root) }
         let project = root.appendingPathComponent("progetto"), big = root.appendingPathComponent("grande.bin")
@@ -290,7 +290,7 @@ import Testing
         try handle.close()
         #expect(ProjectScanner.scan(roots: [root.path]).contains { $0.name == "progetto" })
         #expect(FileNode.list(root, showHidden: false).first { $0.name == "grande.bin" }?.size == Int64(size))
-        #expect(FileNode.search("grande", in: root, showHidden: false).count == 1)
+        #expect(await FileSearch().results("grande", in: root.path, showHidden: false, reread: true).first?.size == Int64(size))
     }
 
     /// Foundation finds nothing in the root of a drive, which can be chosen like any other folder.

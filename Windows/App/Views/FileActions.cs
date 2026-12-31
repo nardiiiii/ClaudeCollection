@@ -104,7 +104,7 @@ sealed class FileActions(MainWindow window)
         if (await window.Dialogs.Show(dialog) != ContentDialogResult.Primary) return null;
         var name = box.Text.Trim();
         if (name == "" || name == item.Name) return null;
-        var renamed = await store.Engine.Ask("files.rename", new JsonObject { ["path"] = item.Path, ["name"] = name });
+        var renamed = await window.Releasing(item.Path, () => store.Engine.Ask("files.rename", new JsonObject { ["path"] = item.Path, ["name"] = name }));
         return renamed.Text("path");
     }
 

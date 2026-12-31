@@ -54,6 +54,14 @@ sealed partial class FilesPage : Grid
     int generation;
     /// Changes with every search: only the last one is shown.
     int searchVersion;
+    FolderWatcher? watcher;
+    /// What the watcher told and the list does not show yet.
+    FolderChange? noticed;
+    bool isRefreshing;
+    /// Names may have changed since the last search: the engine must read them again.
+    bool isStale = true;
+    /// One reload at a time, or an older one could end last and hide what is new.
+    readonly SemaphoreSlim reloads = new(1);
 
     public FilesPage(MainWindow window)
     {
@@ -140,15 +148,69 @@ sealed partial class FilesPage : Grid
             list.ItemsSource = rows;
         }
         header.Visibility = root == null ? Visibility.Collapsed : Visibility.Visible;
-        Run(Reload);
+        Watch(); // before reading, so that nothing is missed in between
+        Run(() => Reload());
         Redraw();
+    }
+
+    // Changes on the disk
+
+    /// Follows the project on screen; if it cannot, the list is brought up to date when the app comes back.
+    public void Watch()
+    {
+        if (watcher != null && Store.Same(watcher.Folder, root)) return;
+        Unwatch();
+        if (root is { } project) watcher = FolderWatcher.Start(project, store.GeneratedFolders, Noticed, () => { Unwatch(); Noticed(new FolderChange { Everything = true }); });
+    }
+
+    public void Unwatch()
+    {
+        watcher?.Dispose();
+        watcher = null;
+        noticed = null;
+        isStale = true;
+    }
+
+    /// Windows does not rename a folder while one inside it is watched.
+    public void Release(string folder)
+    {
+        if (watcher != null && FileActions.Within(folder, watcher.Folder)) Unwatch();
+    }
+
+    async void Noticed(FolderChange change)
+    {
+        if (noticed == null) noticed = change; else noticed.Add(change);
+        if (isRefreshing) return;
+        isRefreshing = true;
+        try
+        {
+            while (noticed is { } next)
+            {
+                noticed = null;
+                if (next.Names || next.Everything) isStale = true;
+                // What is in a closed folder is read when it is opened.
+                if (next.Everything || query != "" || next.Folders.Any(children.ContainsKey)) await Reload(isStale);
+            }
+        }
+        catch (Exception e) { Log.Write(e); } // nobody asked for this reload: no message
+        finally { isRefreshing = false; }
     }
 
     void Run(Func<Task> work) => window.Dialogs.Run(work);
 
     // Tree and search
 
-    async Task Reload()
+    /// `names` is false when only the content of files changed.
+    async Task Reload(bool names = true)
+    {
+        if (names) isStale = true;
+        await reloads.WaitAsync();
+        try { await ReadTree(); }
+        finally { reloads.Release(); }
+        if (query != "") await FetchHits(searchVersion);
+    }
+
+    async Task ReadTree()
     {
         if (root is not { } project) return;
         var mine = generation;
@@ -176,7 +238,6 @@ sealed partial class FilesPage : Grid
             // A folder opened in the meantime was read by who opened it.
             foreach (var folder in expanded) if (!fresh.ContainsKey(folder) && children.TryGetValue(folder, out var entries)) fresh[folder] = entries;
             children = fresh;
-            if (query != "") await FetchHits(searchVersion);
         }
         finally
         {
@@ -207,7 +268,8 @@ sealed partial class FilesPage : Grid
         Redraw();
         Run(async () =>
         {
-            await Task.Delay(250);
+            // Without a watcher every search reads the disk.
+            await Task.Delay(watcher == null ? 250 : 60);
             if (mine == searchVersion) await FetchHits(mine);
         });
     }
@@ -217,14 +279,17 @@ sealed partial class FilesPage : Grid
         if (root is not { } project) return;
         searching = true;
         Redraw();
+        var reread = isStale || watcher == null;
+        isStale = false; // before asking: what changes from now on needs another reading
         try
         {
             var found = await store.Engine.Ask("files.search", new JsonObject
             {
-                ["path"] = project, ["text"] = query, ["showHidden"] = store.Preferences.ShowHiddenFiles,
+                ["path"] = project, ["text"] = query, ["showHidden"] = store.Preferences.ShowHiddenFiles, ["reread"] = reread,
             });
             if (version == searchVersion) hits = found.List("files").Select(FileItem.From).ToList();
         }
+        catch { isStale = true; throw; }
         finally
         {
             if (version == searchVersion)
@@ -290,6 +355,10 @@ sealed partial class FilesPage : Grid
         if (query != "") wanted.AddRange(Sorted(hits).Select(i => new Row(i, 0, null, RelativeFolder(i.Path))));
         else if (root != null) Flatten(root, 0, wanted);
 
+        // Nothing to redraw: the selection and the focus are left alone while the user works.
+        if (rows.SequenceEqual(wanted)) { ShowState(); return; }
+        var focused = XamlRoot == null ? null : ((FocusManager.GetFocusedElement(XamlRoot) as ListViewItem)?.Content as Row)?.Item.Path;
+
         for (var i = 0; i < wanted.Count; i++)
         {
             if (i >= rows.Count) rows.Add(wanted[i]);
@@ -301,6 +370,12 @@ sealed partial class FilesPage : Grid
         list.SelectedItems.Clear();
         foreach (var row in rows) if (keep.Contains(row.Item.Path)) list.SelectedItems.Add(row);
         ShowState();
+        // A replaced row loses the focus too, and the arrows would start again from elsewhere.
+        if (focused != null) DispatcherQueue.TryEnqueue(() =>
+        {
+            if (rows.FirstOrDefault(r => Store.Same(r.Item.Path, focused)) is { } row && list.ContainerFromItem(row) is ListViewItem { FocusState: FocusState.Unfocused } item
+                && FocusManager.GetFocusedElement(XamlRoot) is not (TextBox or ContentDialog)) item.Focus(FocusState.Programmatic);
+        });
     }
 
     string RelativeFolder(string path)

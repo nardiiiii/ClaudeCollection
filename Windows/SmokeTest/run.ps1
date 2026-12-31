@@ -132,6 +132,10 @@ try {
   Select-Tab 'File'
   Find 'prova.txt' Text | Out-Null
   Screenshot '5-file'
+  # Un file creato da un'altra app compare senza toccare la finestra
+  Set-Content "$demo\da-fuori.txt" 'x'
+  Find 'da-fuori.txt' Text | Out-Null
+  Remove-Item "$demo\da-fuori.txt"
   Set-Content "$demo\sorgenti\codice.swift" "let uno = 1`nlet due = 2`nprint(uno + due)"
   Select-Tab 'Git'
   Find 'Unisce il ramo' Text | Out-Null

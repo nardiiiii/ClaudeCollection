@@ -2,7 +2,14 @@ import Foundation
 
 /// Reading and changing the files of a project. The Trash belongs to the interface.
 enum FileRequests {
+    private static let search = FileSearch()
+
     static func answer(_ method: String, _ p: Params) async throws -> JSONObject {
+        if method == "files.search" {
+            let text = try p.string("text").trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { return files([]) }
+            return files(await search.results(text, in: try p.string("path"), showHidden: p.bool("showHidden") ?? false, reread: p.bool("reread") ?? true))
+        }
         do {
             return try await Task.detached { try perform(method, p) }.value
         } catch let error as CocoaError where error.code == .fileWriteNoPermission || error.code == .fileReadNoPermission {
@@ -14,10 +21,6 @@ enum FileRequests {
         switch method {
         case "files.list":
             return files(FileNode.list(url(try p.string("path")), showHidden: p.bool("showHidden") ?? false))
-        case "files.search":
-            let text = try p.string("text").trimmingCharacters(in: .whitespaces)
-            guard !text.isEmpty else { return files([]) }
-            return files(FileNode.search(text, in: url(try p.string("path")), showHidden: p.bool("showHidden") ?? false))
         case "files.newFolder": return ["path": Paths.native(try FileOps.newFolder(in: url(p.string("folder"))))]
         case "files.newFile": return ["path": Paths.native(try FileOps.newFile(in: url(p.string("folder"))))]
         case "files.rename":

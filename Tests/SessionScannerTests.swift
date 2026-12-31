@@ -64,3 +64,45 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: inner.path).isEmpty)
     }
 }
+
+@Suite struct FileSearchTests {
+    private func project(_ files: [String]) throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        for file in files {
+            let url = root.appendingPathComponent(file)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: url)
+        }
+        return root
+    }
+
+    /// The same rules whether the names are in memory or, in a huge project, still on the disk.
+    @Test(arguments: [FileIndex.limit, 2]) func findsNamesButNotInHiddenOrGeneratedFolders(limit: Int) async throws {
+        let root = try project(["a/b/Perche\u{301} Nota.txt", "node_modules/nota.js", ".nascosta/nota.txt", "nota.md", "altro.txt"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let search = FileSearch(limit: limit)
+        #expect(await search.results("NOTA", in: root.path, showHidden: false, reread: true).map(\.name).first == "nota.md")
+        #expect(await search.results("NOTA", in: root.path, showHidden: false, reread: false).count == 2)
+        #expect(await search.results("perch\u{e9}", in: root.path, showHidden: false, reread: false).count == 1)
+        #expect(await search.results("nota", in: root.path, showHidden: true, reread: false).count == 3)
+    }
+
+    /// Reading the disk at each letter is what the index avoids; not reading it after a change would hide new files.
+    @Test func readsTheDiskAgainOnlyWhenAsked() async throws {
+        let root = try project(["uno.txt"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let search = FileSearch()
+        #expect(await search.results("txt", in: root.path, showHidden: false, reread: false).count == 1)
+        try Data().write(to: root.appendingPathComponent("due.txt"))
+        #expect(await search.results("txt", in: root.path, showHidden: false, reread: false).count == 1)
+        #expect(await search.results("txt", in: root.path, showHidden: false, reread: true).count == 2)
+    }
+
+    @Test func aGeneratedFolderMattersOnlyWhenItAppearsOrGoes() {
+        let s = Paths.separator
+        #expect(FileIndex.matters("src\(s)a.txt", namesChanged: false))
+        #expect(FileIndex.matters("web\(s)node_modules", namesChanged: true))
+        #expect(!FileIndex.matters(".git", namesChanged: false))
+        #expect(!FileIndex.matters("web\(s)node_modules\(s)x\(s)a.js", namesChanged: true))
+    }
+}
