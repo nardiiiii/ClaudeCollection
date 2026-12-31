@@ -48,7 +48,9 @@ final class FileNode: Identifiable, Hashable {
     }
 
     private static func driveContent(_ drive: URL, showHidden: Bool) -> [URL] {
-        Paths.children(of: drive).filter { showHidden || (!$0.lastPathComponent.hasPrefix(".") && Paths.facts($0)?.isHidden == false) }
+        let path = Paths.native(drive)
+        return Paths.entries(of: path).filter { showHidden || (!$0.name.hasPrefix(".") && !$0.isHidden) }
+            .map { URL(fileURLWithPath: Paths.join(path, $0.name)) }
     }
 
     /// Every file of a project with this text in its name, except in folders of generated or downloaded files. Stops at 500.

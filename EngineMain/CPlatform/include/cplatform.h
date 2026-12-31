@@ -57,7 +57,9 @@ typedef struct {
 } cc_file_facts;
 // Windows only. 0, or -1 if the file cannot be examined.
 int cc_get_file_facts(const char *path, cc_file_facts *facts);
-// Windows only: the names in a folder, each followed by NUL, then an empty one. Allocated with malloc; NULL on error.
+// Windows only: what a folder holds, each as one byte with its kind, the name and NUL; then an empty one.
+// Asking for the kind of each file separately takes many times longer. Allocated with malloc; NULL on error.
+enum { CC_DIRECTORY = 1, CC_HIDDEN = 2, CC_LINK = 4, CC_ENTRY = 64 };
 char *cc_list_folder(const char *path);
 // Windows only: the PATH saved in the settings of the system and of the user, as it is now. Allocated with malloc; NULL on error.
 char *cc_saved_path(void);

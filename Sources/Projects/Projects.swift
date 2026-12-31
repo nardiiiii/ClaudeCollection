@@ -150,60 +150,68 @@ enum ProjectScanner {
         "package.json", "cargo.toml", "pyproject.toml", "requirements.txt", "go.mod", "package.swift",
         "pom.xml", "build.gradle", "build.gradle.kts", "composer.json", "gemfile",
     ]
-    private static let markerExtensions: Set<String> = ["xcodeproj", "sln"]
-    private static let homeLibrary = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library").standardizedFileURL.path
+    private static let markerExtensions = [".xcodeproj", ".sln"]
+    private static let homeLibrary = Paths.native(FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library").standardizedFileURL)
 
     /// Descends from each root and stops at each marked folder. The folders above a project are listed as containers.
     static func scan(roots: [String]) -> [Project] {
+        var search = Search(roots: Set(roots.map(Paths.key)),
+                            chatFolders: Set(Paths.entries(of: Paths.native(SessionScanner.claudeProjectsDir)).map { $0.name.lowercased() }))
+        for root in roots {
+            let url = URL(fileURLWithPath: root)
+            search.visit(Paths.standardized(url), realPath: realPath(root), name: url.lastPathComponent, root: root, location: nil)
+        }
+        return search.found
+    }
+
+    private struct Search {
+        let roots: Set<String>
+        /// Names of the folders where Claude Code keeps the chats. Read once: looking for one per folder visited is slow.
+        let chatFolders: Set<String>
         var found: [Project] = []
-        for root in roots { visit(URL(fileURLWithPath: root), root: root, location: "", roots: Set(roots.map(Paths.key)), into: &found) }
-        return found
-    }
 
-    private static func visit(_ dir: URL, root: String, location: String, roots: Set<String>, into found: inout [Project]) {
-        guard !Task.isCancelled else { return }
-        let path = Paths.native(dir.standardizedFileURL)
-        let isRoot = Paths.same(path, root)
-        // A root nested in another one is listed only once, as a root.
-        guard isRoot || !roots.contains(Paths.key(path)) else { return }
-        let content = Paths.children(of: dir)
-        let name = dir.lastPathComponent
-        let marked = isProject(content)
-        let before = found.count
-        // The user chose the root as a container, so its own markers don't stop the search.
-        if isRoot || !marked {
-            let inner = isRoot ? "" : location.isEmpty ? name : "\(location)/\(name)"
-            for sub in subfolders(in: content) { visit(sub, root: root, location: inner, roots: roots, into: &found) }
-        }
-        let isContainer = found.count > before
-        let chats = SessionScanner.chats(for: path)
-        if marked || isContainer || !chats.isEmpty {
-            found.append(Project(name: name, path: isRoot ? root : path, root: root, location: location, isContainer: isContainer, chats: chats))
-        }
-    }
-
-    private static func isProject(_ entries: [URL]) -> Bool {
-        entries.contains {
-            markers.contains($0.lastPathComponent.lowercased()) || markerExtensions.contains($0.pathExtension.lowercased())
+        /// `location` is nil for the root itself. Links are not followed, so the real path grows with the path.
+        mutating func visit(_ path: String, realPath: String, name: String, root: String, location: String?) {
+            guard !Task.isCancelled else { return }
+            // A root nested in another one is listed only once, as a root.
+            guard location == nil || !roots.contains(Paths.key(path)) else { return }
+            let content = Paths.entries(of: path)
+            let marked = isProject(content)
+            let before = found.count
+            // The user chose the root as a container, so its own markers don't stop the search.
+            if location == nil || !marked {
+                let inner = location.map { $0.isEmpty ? name : "\($0)/\(name)" } ?? ""
+                for sub in content where isSearched(sub) {
+                    let subpath = Paths.join(path, sub.name)
+                    guard subpath != homeLibrary else { continue }
+                    visit(subpath, realPath: Paths.join(realPath, sub.name), name: sub.name, root: root, location: inner)
+                }
+            }
+            let isContainer = found.count > before
+            let chats = chatFolders.contains(SessionScanner.encode(realPath).lowercased()) ? SessionScanner.chats(for: path) : []
+            if marked || isContainer || !chats.isEmpty {
+                found.append(Project(name: name, path: location == nil ? root : path, root: root, location: location ?? "",
+                                     isContainer: isContainer, chats: chats))
+            }
         }
     }
 
-    #if canImport(Darwin)
-    private static func isSkipped(_ url: URL) -> Bool { false }
-    #else
-    /// Names starting with a dot are hidden everywhere, and junctions look like folders on Windows.
-    private static func isSkipped(_ url: URL) -> Bool { url.lastPathComponent.hasPrefix(".") || Paths.isLink(url) }
-    #endif
-
-    /// Symbolic links are not reported as directories, so they are never followed.
-    private static func subfolders(in entries: [URL]) -> [URL] {
-        entries.filter { url in
-            guard url.lastPathComponent != "node_modules",
-                  let facts = Paths.facts(url) else { return false }
-            return facts.isDirectory && !facts.isPackage && !facts.isHidden
-                && url.standardizedFileURL.path != homeLibrary && !isSkipped(url)
+    private static func isProject(_ entries: [FolderEntry]) -> Bool {
+        entries.contains { entry in
+            let name = entry.name.lowercased()
+            return markers.contains(name) || markerExtensions.contains { name.hasSuffix($0) && name != $0 }
         }
+    }
+
+    /// Links are never followed: they could loop.
+    private static func isSearched(_ entry: FolderEntry) -> Bool {
+        guard entry.isDirectory, !entry.isPackage, !entry.isHidden, !entry.isLink, entry.name != "node_modules" else { return false }
+        #if canImport(Darwin)
+        return true
+        #else
+        return !entry.name.hasPrefix(".") // hidden everywhere, whatever the system says
+        #endif
     }
 }
 

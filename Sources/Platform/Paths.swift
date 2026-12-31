@@ -11,6 +11,15 @@ struct FileFacts {
     let size: Int64?
 }
 
+/// Something in a folder, as its listing describes it.
+struct FolderEntry {
+    let name: String
+    let isDirectory: Bool
+    let isPackage: Bool
+    let isHidden: Bool
+    let isLink: Bool
+}
+
 /// The rules on paths that change from one system to another.
 enum Paths {
     #if os(Windows)
@@ -33,6 +42,9 @@ enum Paths {
         return path
         #endif
     }
+
+    /// Without "." and "..". Foundation makes the root of a drive relative to the current folder.
+    static func standardized(_ url: URL) -> String { native(isDrive(url) ? url : url.standardizedFileURL) }
 
     /// Two paths of the same file have the same key.
     static func key(_ path: String) -> String {
@@ -98,21 +110,27 @@ enum Paths {
     }
 
     /// What a folder holds, hidden files included. Unreadable folders count as empty.
-    static func children(of folder: URL) -> [URL] {
+    static func entries(of folder: String) -> [FolderEntry] {
         #if os(Windows)
-        // Foundation finds nothing in the root of a drive.
-        guard isDrive(folder) else { return (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] }
-        let path = native(folder)
-        guard let names = cc_list_folder(path) else { return [] }
-        defer { free(names) }
-        var found: [URL] = [], next = UnsafePointer(names)
+        // In one pass: Foundation examines each file again, which makes a large folder tree take minutes.
+        guard let list = cc_list_folder(native(folder)) else { return [] }
+        defer { free(list) }
+        var found: [FolderEntry] = [], next = UnsafePointer(list)
         while next.pointee != 0 {
-            found.append(URL(fileURLWithPath: join(path, String(cString: next))))
-            next += strlen(next) + 1
+            let kind = Int(next.pointee), name = next + 1
+            found.append(FolderEntry(name: String(cString: name), isDirectory: kind & CC_DIRECTORY != 0, isPackage: false,
+                                     isHidden: kind & CC_HIDDEN != 0, isLink: kind & CC_LINK != 0))
+            next = name + strlen(name) + 1
         }
         return found
         #else
-        return (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey, .isHiddenKey])) ?? []
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isHiddenKey, .isSymbolicLinkKey]
+        let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: keys)) ?? []
+        return urls.map { url in
+            let v = try? url.resourceValues(forKeys: Set(keys))
+            return FolderEntry(name: url.lastPathComponent, isDirectory: v?.isDirectory == true, isPackage: v?.isPackage == true,
+                               isHidden: v?.isHidden == true, isLink: v?.isSymbolicLink == true)
+        }
         #endif
     }
 

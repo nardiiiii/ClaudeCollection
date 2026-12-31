@@ -161,6 +161,11 @@ char *cc_real_path(const char *path) {
     return result;
 }
 
+static int is_link(const WIN32_FIND_DATAW *data) {
+    return (data->dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        && (data->dwReserved0 == IO_REPARSE_TAG_SYMLINK || data->dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT);
+}
+
 int cc_is_link(const char *path) {
     wchar_t *w = wide(path, -1, NULL);
     if (!w) return 0;
@@ -169,8 +174,7 @@ int cc_is_link(const char *path) {
     free(w);
     if (h == INVALID_HANDLE_VALUE) return 0;
     FindClose(h);
-    return (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
-        && (data.dwReserved0 == IO_REPARSE_TAG_SYMLINK || data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT);
+    return is_link(&data);
 }
 
 // An absolute path with backslashes, plus `tail`. Past MAX_PATH Windows accepts it only with a prefix. The caller frees it.
@@ -199,12 +203,14 @@ char *cc_list_folder(const char *path) {
     char *names = malloc(capacity);
     while (names) {
         if (wcscmp(data.cFileName, L".") && wcscmp(data.cFileName, L"..")) {
-            // A name is at most 260 units, each at most 3 bytes; one more byte ends the list.
-            if (capacity - used < MAX_PATH * 3 + 1) {
+            // A name is at most 260 units, each at most 3 bytes; one byte before it holds the kind, one more ends the list.
+            if (capacity - used < MAX_PATH * 3 + 2) {
                 char *larger = realloc(names, capacity *= 2);
                 if (!larger) { free(names); names = NULL; break; }
                 names = larger;
             }
+            names[used++] = (char)(CC_ENTRY | (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ? CC_DIRECTORY : 0)
+                                   | (data.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN ? CC_HIDDEN : 0) | (is_link(&data) ? CC_LINK : 0));
             used += (size_t)WideCharToMultiByte(CP_UTF8, 0, data.cFileName, -1, names + used, MAX_PATH * 3, NULL, NULL);
         }
         if (!FindNextFileW(h, &data)) break;

@@ -296,8 +296,30 @@ import Testing
     /// Foundation finds nothing in the root of a drive, which can be chosen like any other folder.
     @Test func listsTheRootOfADrive() {
         #expect(FileNode.list(URL(fileURLWithPath: "C:/"), showHidden: false).contains { $0.name.lowercased() == "windows" && $0.isDirectory })
+        #expect(Paths.standardized(URL(fileURLWithPath: #"C:\"#)) == #"C:\"#)
     }
     #endif
+
+    /// A link to a folder above would never end.
+    @Test func linksAndHiddenFoldersAreNotSearched() throws {
+        let root = temporaryFolder(), fm = FileManager.default
+        for path in ["gruppo/vero", "gruppo/.nascosta/a", "gruppo/node_modules/b"] {
+            try fm.createDirectory(at: root.appendingPathComponent(path), withIntermediateDirectories: true)
+            try Data().write(to: root.appendingPathComponent(path + "/README.md"))
+        }
+        let link = root.appendingPathComponent("gruppo/anello")
+        #if os(Windows)
+        let mklink = Process()
+        mklink.executableURL = URL(fileURLWithPath: #"C:\Windows\System32\cmd.exe"#)
+        mklink.arguments = ["/c", "mklink", "/J", Paths.native(link), Paths.native(root)]
+        try mklink.run()
+        mklink.waitUntilExit()
+        #expect(mklink.terminationStatus == 0)
+        #else
+        try fm.createSymbolicLink(at: link, withDestinationURL: root)
+        #endif
+        #expect(Set(ProjectScanner.scan(roots: [Paths.native(root)]).map(\.name)) == [root.lastPathComponent, "gruppo", "vero"])
+    }
 
     /// A folder whose name only starts the same is not inside, and neither are the levels between.
     @MainActor @Test func aContainerCountsOnlyTheProjectsInsideIt() async throws {
