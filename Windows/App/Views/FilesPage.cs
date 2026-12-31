@@ -372,9 +372,13 @@ sealed partial class FilesPage : Grid
         e.Handled = true;
         e.ItemContainer.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         e.ItemContainer.MinHeight = 30;
-        // By position, so that a reused row gets the right stripe.
-        Stripe(e.ItemContainer, e.ItemIndex);
+        // The room at the sides goes inside the cell, so that the stripe is as wide as the row.
+        e.ItemContainer.Padding = new Thickness(0);
+        e.ItemContainer.VerticalContentAlignment = VerticalAlignment.Stretch;
+        cell.Padding = new Thickness(16, 0, 12, 0);
         foreach (var width in Widths) cell.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        // By position, so that a reused row gets the right stripe.
+        if (e.ItemIndex % 2 == 1) cell.Children.Add(Stripe());
         var size = row.Item.Size is { } bytes && !row.Item.IsDirectory ? FileActions.FormatSize(bytes) : "—";
         cell.Children.Add(NameCell(row).At(0, 0));
         cell.Children.Add(Ui.Text(row.Item.Date is { } ms ? FileActions.FormatDate(ms) : "—", 12, secondary: true).At(0, 1));
@@ -382,9 +386,14 @@ sealed partial class FilesPage : Grid
         e.ItemContainer.ContextFlyout = RowMenu(row);
     }
 
-    /// Every other row has a background, as the Mac's alternating rows.
-    static void Stripe(Control container, int index) =>
-        container.Background = index % 2 == 1 ? Ui.Tint(12) : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+    /// Every other row has a background, as the Mac's alternating rows. Not the one of the container: Windows draws that only after
+    /// a hover or a selection, and the row then looks as if the pointer were still on it. Same shape as the hover.
+    static Border Stripe()
+    {
+        var stripe = new Border { Background = Ui.Tint(12), CornerRadius = new CornerRadius(4), Margin = new Thickness(-12, 2, -8, 2), IsHitTestVisible = false };
+        SetColumnSpan(stripe, Widths.Length);
+        return stripe;
+    }
 
     Grid NameCell(Row row)
     {
