@@ -33,6 +33,23 @@ static class Icons
 /// Short ways to build controls: there are no XAML files.
 static class Ui
 {
+    /// Brings the rows of a list to `wanted`, touching only the stretch that differs: the rows before and after it stay as they are,
+    /// with their selection and focus. Its list must have no `ItemContainerTransitions`: Windows would fade and slide every touched row.
+    public static void Update<T>(System.Collections.ObjectModel.ObservableCollection<T> rows, List<T> wanted)
+    {
+        var same = EqualityComparer<T>.Default;
+        var shorter = Math.Min(rows.Count, wanted.Count);
+        int start = 0, tail = 0;
+        while (start < shorter && same.Equals(rows[start], wanted[start])) start++;
+        while (tail < shorter - start && same.Equals(rows[rows.Count - 1 - tail], wanted[wanted.Count - 1 - tail])) tail++;
+        for (var i = start; i < wanted.Count - tail; i++)
+        {
+            if (i >= rows.Count - tail) rows.Insert(i, wanted[i]);
+            else if (!same.Equals(rows[i], wanted[i])) rows[i] = wanted[i];
+        }
+        while (rows.Count > wanted.Count) rows.RemoveAt(rows.Count - tail - 1);
+    }
+
     public static TextBlock Text(string text, double size = 14, bool secondary = false, bool bold = false, bool wrap = false) => new()
     {
         Text = text, FontSize = size, Opacity = secondary ? 0.65 : 1,

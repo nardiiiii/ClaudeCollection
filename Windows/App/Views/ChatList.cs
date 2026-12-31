@@ -54,6 +54,7 @@ sealed partial class ChatList : Grid
 
         list = new ListView
         {
+            ItemContainerTransitions = [], // the whole list is replaced at every change: it would slide in again
             SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true,
             ItemTemplate = (DataTemplate)XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Grid/></DataTemplate>"),
         };

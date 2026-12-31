@@ -105,6 +105,7 @@ sealed partial class FilesPage : Grid
 
         list = new ListView
         {
+            ItemContainerTransitions = [], // see Ui.Update
             ItemsSource = rows, SelectionMode = ListViewSelectionMode.Extended, IsItemClickEnabled = false,
             CanDragItems = true, CanReorderItems = false, ContextFlyout = EmptyMenu(),
             // Only the visible rows are built: a folder can hold thousands of files.
@@ -368,12 +369,8 @@ sealed partial class FilesPage : Grid
         if (rows.SequenceEqual(wanted)) { ShowState(); return; }
         var focused = XamlRoot == null ? null : ((FocusManager.GetFocusedElement(XamlRoot) as ListViewItem)?.Content as Row)?.Item.Path;
 
-        for (var i = 0; i < wanted.Count; i++)
-        {
-            if (i >= rows.Count) rows.Add(wanted[i]);
-            else if (rows[i] != wanted[i]) rows[i] = wanted[i];
-        }
-        while (rows.Count > wanted.Count) rows.RemoveAt(rows.Count - 1);
+        Ui.Update(rows, wanted);
+        PaintStripes();
 
         // Replaced rows lose their selection: it is given back to the same files.
         list.SelectedItems.Clear();
@@ -452,6 +449,7 @@ sealed partial class FilesPage : Grid
         if (e.ItemContainer.ContentTemplateRoot is not Grid cell) return;
         cell.Children.Clear();
         cell.ColumnDefinitions.Clear();
+        cell.Tag = null;
         e.ItemContainer.ContextFlyout = null;
         if (e.InRecycleQueue || e.Item is not Row row) return;
         e.Handled = true;
@@ -463,7 +461,10 @@ sealed partial class FilesPage : Grid
         cell.Padding = new Thickness(16, 0, 12, 0);
         foreach (var width in Widths) cell.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
         // By position, so that a reused row gets the right stripe.
-        if (e.ItemIndex % 2 == 1) cell.Children.Add(Stripe());
+        var stripe = Stripe();
+        ShowStripe(stripe, e.ItemIndex);
+        cell.Tag = stripe;
+        cell.Children.Add(stripe);
         var size = row.Item.Size is { } bytes && !row.Item.IsDirectory ? FileActions.FormatSize(bytes) : "—";
         cell.Children.Add(NameCell(row).At(0, 0));
         cell.Children.Add(Ui.Text(row.Item.Date is { } ms ? FileActions.FormatDate(ms) : "—", 12, secondary: true).At(0, 1));
@@ -478,6 +479,18 @@ sealed partial class FilesPage : Grid
         var stripe = new Border { Background = Ui.Tint(12), CornerRadius = new CornerRadius(4), Margin = new Thickness(-12, 2, -8, 2), IsHitTestVisible = false };
         SetColumnSpan(stripe, Widths.Length);
         return stripe;
+    }
+
+    static void ShowStripe(Border stripe, int index) => stripe.Visibility = index % 2 == 1 ? Visibility.Visible : Visibility.Collapsed;
+
+    /// The rows below an opened or closed folder are not drawn again, but their position changes.
+    void PaintStripes()
+    {
+        if (list.ItemsPanelRoot is not { } panel) return;
+        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < rows.Count; i++) positions[rows[i].Item.Path] = i;
+        foreach (var item in panel.Children.OfType<ListViewItem>())
+            if (item is { Content: Row row, ContentTemplateRoot: Grid { Tag: Border stripe } } && positions.TryGetValue(row.Item.Path, out var index)) ShowStripe(stripe, index);
     }
 
     Grid NameCell(Row row)

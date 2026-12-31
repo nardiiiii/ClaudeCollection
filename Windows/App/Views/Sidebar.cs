@@ -50,6 +50,7 @@ sealed partial class Sidebar : Grid
 
         list = new ListView
         {
+            ItemContainerTransitions = [], // see Ui.Update
             ItemsSource = rows, SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true,
             // Only the visible rows are built: there can be thousands.
             ItemTemplate = (DataTemplate)XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Grid/></DataTemplate>"),
@@ -121,12 +122,7 @@ sealed partial class Sidebar : Grid
 
         isUpdating = true;
         // Changes only the rows that differ, so the list does not lose its position.
-        for (var i = 0; i < wanted.Count; i++)
-        {
-            if (i >= rows.Count) rows.Add(wanted[i]);
-            else if (rows[i] != wanted[i]) rows[i] = wanted[i];
-        }
-        while (rows.Count > wanted.Count) rows.RemoveAt(rows.Count - 1);
+        Ui.Update(rows, wanted);
         isUpdating = false;
         Select();
         MarkCurrent();

@@ -120,7 +120,11 @@ sealed partial class GitPage : Grid
         };
 
         // The mark of the selection would cover the dots of the graph and the icons of the files.
-        foreach (var list in new[] { commits, files }) list.Resources["ListViewItemSelectionIndicatorVisualEnabled"] = false;
+        foreach (var list in new[] { commits, files })
+        {
+            list.Resources["ListViewItemSelectionIndicatorVisualEnabled"] = false;
+            list.ItemContainerTransitions = []; // see Ui.Update
+        }
 
         diffList = new DiffList(window, limit: 400);
         reveal = Ui.IconButton(Icons.Folder, "Mostra in Esplora file", () => { if (fullPath is { } path) Ui.Reveal(path); }, 12);
