@@ -63,6 +63,7 @@ Le funzioni sono le stesse, con l'aspetto e le abitudini di ciascun sistema. Su 
 - i file nominati nelle chat e nella vista Git si mostrano in Esplora file, senza aprirli
 - mentre la vista File è aperta, Windows non lascia rinominare da Esplora file le cartelle che contengono il progetto; dall'app si può
 - tornando a una chat da File o Git si ritrova il punto che si stava leggendo; sul Mac la chat riparte dal fondo
+- aprendo o chiudendo una cartella nella barra laterale le righe compaiono e spariscono subito, senza l'animazione del Mac
 - nella casella della chat i pulsanti non hanno un riquadro finché non ci si passa sopra, e il bordo si evidenzia mentre si scrive
 - le richieste di Claude (permessi e domande) restano fisse sopra il campo di testo invece di scorrere con i messaggi, perché la pagina dei messaggi non può approvare nulla; finché ce n'è una, Clawd poggia lì
 - i progetti e le chat dentro WSL non compaiono
