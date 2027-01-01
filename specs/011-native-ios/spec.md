@@ -16,6 +16,9 @@
 
 - Q: L'app deve collegarsi a un solo Mac alla volta o a più Mac? → A: A più Mac insieme. Ogni Mac compare nell'elenco come una cartella di progetto che si espande; una volta espansa mostra le proprie cartelle, e così via.
 - Q: Quali funzioni deve offrire? → A: Tutto ciò che un client può chiedere al Mac, non solo le funzioni dell'app attuale. Restano i divieti di FR-021.
+- Q: Un progetto creato dal telefono è subito affidabile, così da aprirvi una chat senza tornare al Mac? → A: Sì, ma solo se la cartella è nuova e creata in quel momento dal telefono; per tutte le altre la conferma resta sul Mac.
+- Q: Come avvisa l'app se un'altra chat finisce o aspetta una risposta? → A: Con una notifica nativa di iOS e con il segno nell'elenco. Le notifiche arrivano anche ad app chiusa, con il servizio push di Apple, che richiede un account sviluppatore a pagamento.
+- Q: Chi fornisce l'account a pagamento per le notifiche push? → A: Ognuno il proprio, inserendo una volta la chiave nelle impostazioni del Mac. Con un account gratuito tutto il resto funziona e le notifiche arrivano solo ad app aperta.
 
 ## Contesto
 
@@ -36,7 +39,7 @@ In tutto il documento:
 
 ### Rapporto con le altre specifiche
 
-- `specs/010-ios-app` resta valida per collegamento, ricerca, verifica, cifratura, blocco e installazione, applicati a ciascun Mac. Sono **sostituiti**: FR-004 (un Mac alla volta), da FR-019; FR-026 (pagine incluse nell'app), da FR-001 e FR-002; la parte di FR-039 sulla stessa disposizione tra iPhone e iPad, da FR-006.
+- `specs/010-ios-app` resta valida per collegamento, ricerca, verifica, cifratura, blocco e installazione, applicati a ciascun Mac. Sono **sostituiti**: FR-004 (un Mac alla volta), da FR-019; l'obbligo che tutto funzioni con un account Apple gratuito (FR-032), solo per le notifiche ad app chiusa, da FR-041; FR-026 (pagine incluse nell'app), da FR-001 e FR-002; la parte di FR-039 sulla stessa disposizione tra iPhone e iPad, da FR-006.
 - `specs/009-phone-live` resta valida per ciò che si vede e si fa dal telefono. Dove dice "pagina" o "portale" si intende l'app. Sono **sostituiti**: il divieto di agire sulla cartella stessa del progetto (FR-035) e quello su allegati e creazione di progetti (Assumptions), da FR-034–FR-036; la storia 8, scenario 5, da FR-038.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -114,6 +117,9 @@ Chi lavora su più Mac li trova nello stesso elenco. Ogni Mac è una riga che si
 6. **Given** una richiesta di consenso, **When** l'utente la apre, **Then** vede da quale Mac e progetto arriva prima di rispondere.
 7. **Given** una ricerca, **When** l'utente scrive un nome, **Then** trova i progetti di tutti i Mac collegati, con il Mac indicato.
 8. **Given** più Mac, **When** l'utente ne scollega uno, **Then** spariscono dal telefono solo i suoi dati.
+9. **Given** l'app aperta su una chat, **When** un'altra chat di un qualsiasi Mac aspetta una risposta, finisce o si ferma, **Then** arriva una notifica di iOS che, toccata, apre quella chat.
+10. **Given** l'app chiusa e la chiave per le notifiche inserita sul Mac, **When** accade lo stesso, **Then** la notifica arriva comunque.
+11. **Given** un account Apple gratuito, **When** l'utente apre le impostazioni dell'app, **Then** legge che gli avvisi arrivano solo ad app aperta e perché.
 
 ---
 
@@ -147,7 +153,7 @@ L'utente allega una foto a un messaggio, crea un progetto, usa i comandi con "/"
 
 1. **Given** una chat, **When** l'utente allega una foto, uno scatto o un file del telefono, **Then** ne vede l'anteprima e l'invio, e Claude lo riceve come un allegato aggiunto sul Mac.
 2. **Given** un allegato in invio, **When** cade il collegamento, **Then** il messaggio non parte a metà e resta nel campo con il suo allegato.
-3. **Given** un Mac espanso, **When** l'utente crea un progetto in una delle sue cartelle, **Then** questo compare su telefono e Mac, pronto per una chat appena la cartella è stata confermata come attendibile sul Mac, se serve.
+3. **Given** un Mac espanso, **When** l'utente crea un progetto in una delle sue cartelle, **Then** questo compare su telefono e Mac, e vi si può aprire subito una chat, senza conferme sul Mac.
 4. **Given** il campo di testo, **When** l'utente scrive "/", **Then** vede i comandi disponibili in quella chat; a campo vuoto può inserire il messaggio suggerito da Claude Code e richiamare quelli già inviati.
 5. **Given** una chat in corso, **When** Claude lavora, **Then** Clawd recita la stessa attività che mostra sul Mac, e si può nascondere.
 6. **Given** un file del progetto, **When** l'utente sceglie di condividerlo, **Then** può aprirlo o salvarlo con le altre app del telefono.
@@ -194,6 +200,11 @@ Su iPad l'utente tiene l'elenco dei progetti accanto al contenuto e può usare u
 - **Un solo Mac collegato**: compare comunque come riga, già espansa.
 - **Nessun Mac collegato**: l'app mostra come collegare il primo.
 - **Mac con versioni diverse**: ognuno offre le funzioni che conosce; per le altre l'app dice di aggiornare quel Mac.
+- **Chiave per le notifiche scaduta, revocata o di un account diverso da quello che ha firmato l'app**: il Mac lo segnala nelle impostazioni e l'app torna agli avvisi ad app aperta.
+- **App firmata di nuovo con un altro account**: le notifiche ad app chiusa si fermano finché sul Mac non si inserisce la chiave di quell'account.
+- **Mac senza internet** ma raggiungibile dal telefono: la notifica ad app chiusa non parte; all'apertura resta il segno nell'elenco.
+- **Mac in stop o spento**: Claude non lavora e non arrivano avvisi.
+- **Notifica per una chat che non esiste più o un Mac non raggiungibile**: toccandola, l'app lo dice e mostra l'elenco.
 - **Allegato troppo grande o disco del Mac pieno**: l'app lo dice e conserva il messaggio.
 - **Collegamento caduto durante un'azione**: resta la regola di `specs/009-phone-live`: eseguita al massimo una volta, con l'esito noto.
 - **Mac non raggiungibile con una vista aperta**: gli ultimi dati restano visibili, con l'ora e senza azioni possibili.
@@ -234,7 +245,7 @@ Su iPad l'utente tiene l'elenco dei progetti accanto al contenuto e può usare u
 - **FR-015**: L'app DEVE iniziare lei ogni collegamento, NON DEVE accettarne da altri e DEVE collegarsi solo a Mac verificati, con le regole di `specs/010-ios-app` (FR-013–FR-016).
 - **FR-016**: Permessi, limiti e controlli su ogni azione DEVONO restare sul Mac. Quelli mostrati dall'app servono solo a guidare l'utente.
 - **FR-017**: I contenuti ricevuti dai Mac NON DEVONO restare sul telefono dopo la chiusura dell'app, tranne vista aperta, righe espanse e bozze con i loro allegati, che DEVONO essere protette dal blocco del telefono, escluse dai backup e cancellate quando si scollega il Mac a cui appartengono. Fa eccezione ciò che l'utente sceglie di salvare o condividere (FR-037).
-- **FR-018**: Oltre ai Mac collegati, l'app NON DEVE contattare nessuno, tranne per un'immagine su internet che l'utente sceglie di caricare dopo averne visto l'indirizzo completo.
+- **FR-018**: Oltre ai Mac collegati, l'app NON DEVE contattare nessuno, tranne per un'immagine su internet che l'utente sceglie di caricare dopo averne visto l'indirizzo completo. Il servizio di notifiche di Apple è gestito da iOS e non conta come contatto dell'app.
 
 **Più Mac**
 
@@ -251,19 +262,24 @@ Su iPad l'utente tiene l'elenco dei progetti accanto al contenuto e può usare u
 
 - **FR-020**: L'app DEVE offrire tutte le funzioni dell'app attuale e, in più, quelle di FR-034–FR-039. Ogni azione nuova che cambia qualcosa DEVE seguire le regole delle altre: permesso di scrittura, controlli sul Mac, al massimo una volta.
 - **FR-034**: L'utente DEVE poter allegare a un messaggio foto, scatti e file del telefono, fino a 10 per messaggio e 50 MB ciascuno, e file visibili del progetto. Il Mac DEVE salvare quelli ricevuti nella cartella degli allegati, senza sovrascrivere nulla, e NON DEVE accettare dal telefono riferimenti ad altri file del Mac.
-- **FR-035**: L'utente DEVE poter creare un progetto in una cartella già nell'elenco di un Mac, con le stesse regole del Mac.
+- **FR-035**: L'utente DEVE poter creare un progetto in una cartella già nell'elenco di un Mac, con le stesse regole del Mac. Il Mac DEVE considerare attendibile la cartella solo se l'ha appena creata lui per quella richiesta; se il nome esiste già, la creazione DEVE essere rifiutata senza cambiare la fiducia verso la cartella esistente.
 - **FR-036**: L'utente DEVE poter rinominare, duplicare e mettere nel Cestino la cartella di un progetto e aggiungerla o toglierla dai preferiti, con gli stessi limiti e conferme del Mac. Le cartelle base e quelle che le contengono NON DEVONO potersi rinominare né eliminare.
 - **FR-037**: L'utente DEVE poter vedere in anteprima, condividere e salvare sul telefono un file visibile del progetto. Le copie temporanee DEVONO essere cancellate.
 - **FR-038**: L'utente DEVE poter chiedere al Mac di controllare se sul server remoto di un repository ci sono novità. Senza questa richiesta, seguire la vista Git dal telefono NON DEVE contattare il server.
 - **FR-039**: Nelle chat l'app DEVE offrire l'elenco dei comandi "/", il richiamo dei messaggi inviati, il messaggio suggerito, "Continua ultima chat", la chiusura di una chat, la ripresa dopo un errore e Clawd con il suo guardaroba, che si può nascondere.
-- **FR-021**: Restano vietati dal telefono, anche se il Mac potrebbe farli: l'accesso completo, la conferma di fiducia verso una cartella, i file nascosti, il terminale (che eseguirebbe comandi senza consensi), le impostazioni del Mac e la gestione dei telefoni collegati. L'eliminazione va sempre nel Cestino; le pagine HTML scritte da Claude si vedono solo come codice. Le azioni che aprono qualcosa sullo schermo del Mac, come il Finder, non vengono offerte.
+- **FR-040**: Quando una chat di un qualsiasi Mac collegato aspetta una risposta, finisce o si ferma per un errore, l'utente DEVE ricevere una notifica nativa di iOS, oltre al segno nell'elenco, tranne per la chat che l'utente ha davanti. La notifica DEVE indicare Mac, progetto, titolo della chat e motivo, senza testi di Claude, comandi o nomi di file. Toccarla DEVE aprire quella chat, dopo il riconoscimento se il blocco è attivo; NON DEVE permettere di dare un consenso dalla notifica. Senza il permesso per le notifiche resta il segno nell'elenco.
+- **FR-041**: Le notifiche DEVONO arrivare anche ad app chiusa o telefono bloccato, tramite il servizio push di Apple, inviate dal Mac su cui lavora la chat. Mac, progetto e titolo DEVONO viaggiare cifrati per quel telefono; se il telefono non riesce a leggerli, la notifica resta generica.
+- **FR-042**: Ogni avviso DEVE arrivare una sola volta. Se la chat riceve risposta altrove, la notifica DEVE sparire quando l'app torna a collegarsi. Un telefono revocato NON DEVE più riceverne; l'utente DEVE poterle spegnere, per tutti i Mac o per uno solo.
+- **FR-043**: L'utente DEVE poter inserire, provare e togliere nelle impostazioni di ogni Mac la chiave del proprio account sviluppatore per le notifiche. Il Mac DEVE conservarla nel Portachiavi e NON DEVE inviarla al telefono. Chiavi e credenziali NON DEVONO trovarsi nel progetto, nell'app pubblicata, nella sorgente o nei registri.
+- **FR-044**: Se l'app è firmata con un account gratuito, o sul Mac manca una chiave valida, tutto il resto DEVE funzionare e le notifiche DEVONO essere create dall'app finché resta collegata. Le impostazioni dell'app DEVONO dire, per ogni Mac, se gli avvisi arrivano anche ad app chiusa e, se no, perché.
+- **FR-021**: Restano vietati dal telefono, anche se il Mac potrebbe farli: l'accesso completo, la conferma di fiducia verso una cartella già esistente, i file nascosti, il terminale (che eseguirebbe comandi senza consensi), le impostazioni del Mac e la gestione dei telefoni collegati. L'eliminazione va sempre nel Cestino; le pagine HTML scritte da Claude si vedono solo come codice. Le azioni che aprono qualcosa sullo schermo del Mac, come il Finder, non vengono offerte.
 - **FR-022**: I contenuti scritti da Claude o presenti nei file NON DEVONO poter compiere azioni, imitare i controlli dell'app fuori dalla conversazione o dare un consenso.
 
 **Passaggio**
 
 - **FR-023**: La nuova app DEVE essere un aggiornamento di quella attuale, dalla stessa sorgente, e conservarne collegamento, reti ricordate e blocco.
 - **FR-024**: Il Mac aggiornato DEVE continuare a servire l'app attuale. Se un giorno non fosse più possibile, l'app DEVE dire quale delle due aggiornare. Il Mac già collegato DEVE diventare la prima riga dell'elenco.
-- **FR-025**: La nuova app NON DEVE essere pubblicata finché non offre tutte le funzioni dell'app attuale e l'elenco con più Mac. Le funzioni di FR-034–FR-039 POSSONO arrivare con gli aggiornamenti successivi, ma questa specifica è completa solo quando ci sono tutte.
+- **FR-025**: La nuova app NON DEVE essere pubblicata finché non offre tutte le funzioni dell'app attuale e l'elenco con più Mac. Le funzioni di FR-034–FR-039 e le notifiche ad app chiusa (FR-041–FR-043) POSSONO arrivare con gli aggiornamenti successivi, ma questa specifica è completa solo quando ci sono tutte.
 - **FR-026**: `README.md` DEVE descrivere la nuova app e le differenze volute tra le edizioni.
 
 ### Key Entities
@@ -294,6 +310,7 @@ Su iPad l'utente tiene l'elenco dei progetti accanto al contenuto e può usare u
 - **SC-012**: Da app aperta, l'utente raggiunge una chat di un qualsiasi Mac collegato in meno di 15 secondi.
 - **SC-013**: In nessuna prova con più Mac un'azione, una chiave o un dato arriva al Mac sbagliato.
 - **SC-014**: Sul Wi-Fi di casa una foto di 5 MB allegata a un messaggio arriva a Claude entro 5 secondi dall'invio, nel 95% dei casi.
+- **SC-015**: Con Mac e telefono connessi a internet e la chiave per le notifiche configurata, il 95% delle notifiche arriva entro 10 secondi dall'evento, anche ad app chiusa.
 
 ## Assumptions
 
@@ -301,11 +318,12 @@ Su iPad l'utente tiene l'elenco dei progetti accanto al contenuto e può usare u
 - **"Solo da client"** significa che la logica condivisa sul telefono interpreta e presenta ciò che il Mac invia. Quale parte del calcolo stia sul telefono e quale sul Mac si decide nel piano, entro FR-010 e FR-014.
 - **Solo Mac come destinazione**: la richiesta parla di connessioni ai Mac. Collegarsi a un PC con Windows è fuori; la differenza resta nel `README.md`.
 - **Collegamento, ricerca e blocco** sono già nativi: si conservano e si adattano solo nell'aspetto.
-- **Stessi requisiti di oggi**: iOS 26 o successivo, app in italiano, sideload con un account Apple gratuito, Mac acceso con ClaudeCollection aperta.
-- **Ordine dei lavori**: prima la logica condivisa, l'elenco con più Mac e una chat in sola lettura, da confrontare con il Mac; poi scrittura e consensi; poi file, Git e limiti; a quel punto si tolgono le pagine e si pubblica. Seguono le funzioni della storia 6, una alla volta, e la disposizione per iPad. Fino alla pubblicazione resta disponibile l'app attuale.
+- **Stessi requisiti di oggi**: iOS 26 o successivo, app in italiano, sideload, Mac acceso con ClaudeCollection aperta.
+- **Ordine dei lavori**: prima la logica condivisa, l'elenco con più Mac e una chat in sola lettura, da confrontare con il Mac; poi scrittura e consensi; poi file, Git e limiti; a quel punto si tolgono le pagine e si pubblica. Seguono le funzioni della storia 6, una alla volta, le notifiche ad app chiusa e la disposizione per iPad. Fino alla pubblicazione resta disponibile l'app attuale.
 - **Collegarsi a più Mac** non li collega tra loro: nessuna copia, sincronizzazione o ricerca nei contenuti da un Mac all'altro. Ogni Mac si collega con il proprio codice QR.
 - **I limiti dell'abbonamento** si mostrano per ciascun Mac, perché ogni Mac può usare un account diverso. Se l'account è lo stesso, i valori si ripetono.
 - **Fuori casa**, un Mac si raggiunge solo se WireGuard dà accesso alla rete in cui si trova. Mac in case o uffici diversi possono quindi non essere raggiungibili insieme.
+- **Notifiche ad app chiusa**: servono l'Apple Developer Program (circa 99 $ l'anno) e un'app firmata con quell'account. Se i programmi di sideload conservano questa funzione quando firmano l'app va provato su un iPhone vero prima di costruirla. Non c'è alcun server del progetto: ogni Mac parla direttamente con Apple.
 - **Allegati**: i limiti di numero e dimensione sono una scelta iniziale; come sul Mac, le copie non vengono eliminate da sole.
 - **Prove su un iPhone vero** necessarie per scorrimento, tastiera, Face ID e rete locale: le fa l'utente, con Xcode.
-- **Fuori da questa specifica**: notifiche ad app chiusa, uso senza rete, widget, Apple Watch, Android, App Store e TestFlight.
+- **Fuori da questa specifica**: uso senza rete, widget, Apple Watch, Android, App Store e TestFlight.
