@@ -13,7 +13,10 @@ final class AppModel {
     private(set) var detail: Place?
     /// What was opened from there.
     var path: [Place] = [] { didSet { if path != oldValue { follow() } } }
-    var column = NavigationSplitViewColumn.sidebar { didSet { if column != oldValue { follow() } } }
+    /// Only to go there: after a step back from a chat the system calls it the list, while the chats of the project are on screen.
+    var column = NavigationSplitViewColumn.sidebar
+    /// On a narrow screen, as the list itself says when it comes and goes.
+    var isListShown = true { didSet { if isListShown != oldValue { follow() } } }
     /// False while the list and what is open stand side by side.
     var isCompact = true { didSet { if isCompact != oldValue { follow() } } }
 
@@ -67,16 +70,18 @@ final class AppModel {
             path = [place]
         }
         column = .detail
+        isListShown = false
         follow()
     }
 
     /// The view in front.
-    var front: Place? { isCompact && column == .sidebar ? nil : path.last ?? detail }
+    var front: Place? { isCompact && isListShown ? nil : opened }
+    /// What the Mac is asked for. It never depends on what the system says is on screen, or a view could wait forever for news nobody asked.
+    private var opened: Place? { path.last ?? detail }
 
     private func follow() {
-        let front = front
         local.view = front
-        list.show(front?.view, on: front.flatMap { list.session($0.mac) })
+        list.show(opened?.view, on: opened.flatMap { list.session($0.mac) })
     }
 
     func unlink(_ session: MacSession) {

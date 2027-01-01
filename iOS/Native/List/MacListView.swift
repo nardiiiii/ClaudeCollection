@@ -22,6 +22,8 @@ struct MacListView: View {
             }
         }
         .listStyle(.sidebar)
+        .onAppear { model.isListShown = true }
+        .onDisappear { model.isListShown = false }
         .navigationTitle("ClaudeCollection")
         .searchable(text: $text, prompt: "Cerca un progetto")
         .overlay {
