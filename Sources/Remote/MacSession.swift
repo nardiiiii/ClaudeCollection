@@ -77,7 +77,11 @@ final class MacSession: Identifiable {
 
     /// How much of a long view is wanted.
     private var count: Int?
+    /// The last conversations seen, newest first: coming back shows them at once, and the next snapshot brings them up to date.
+    @ObservationIgnored private var recent: [(view: RemoteView, chat: RemoteChat, count: Int)] = []
     private var following: Task<Void, Never>?
+    /// The stream is there or on its way: the address of the Mac is known.
+    private var isFollowing = false
     private var patience: Task<Void, Never>?
     private var isActive = false
     private var attempts = 0
@@ -89,7 +93,7 @@ final class MacSession: Identifiable {
 
     nonisolated let id: String
 
-    private static let chatCount = 80, gitCount = 200
+    private static let chatCount = 30, gitCount = 200
 
     init(_ mac: KnownMac) {
         self.mac = mac
@@ -123,6 +127,7 @@ final class MacSession: Identifiable {
     private func stop() {
         following?.cancel()
         following = nil
+        isFollowing = false
         patience?.cancel()
         patience = nil
     }
@@ -207,6 +212,7 @@ final class MacSession: Identifiable {
         patience?.cancel()
         self.state = state
         overview = nil
+        recent = []
         clearView()
     }
 
@@ -244,11 +250,16 @@ final class MacSession: Identifiable {
     /// Opens a view in place of the one before. Nil leaves only the lists, as for the Macs that are not in front.
     func show(_ view: RemoteView?) {
         guard view != self.view else { return }
+        if let old = self.view, let chat, chat.isLoaded, let count, goneReason == nil {
+            recent = [(old, chat, count)] + recent.prefix(7)
+        }
         self.view = view
         clearView()
         switch view {
         case .project: break
-        case .chat, .agent: (chat, count) = (RemoteChat(), Self.chatCount)
+        case .chat, .agent:
+            let seen = recent.firstIndex { $0.view == view }.map { recent.remove(at: $0) }
+            (chat, count) = (seen?.chat ?? RemoteChat(), seen?.count ?? Self.chatCount)
         case .shell: shell = RemoteShell()
         case .git: (git, count) = (RemoteGit(), Self.gitCount)
         case .files, .file, nil: break
@@ -275,7 +286,8 @@ final class MacSession: Identifiable {
     }
 
     private func reopen() {
-        guard state == .linked, isActive else { return } // otherwise it opens by itself once the Mac is back
+        // While the Mac is being looked for it opens by itself once it is back. A stream on its way would bring the view before.
+        guard isActive, state == .linked || state == .reconnecting && isFollowing else { return }
         following?.cancel()
         following = Task { [weak self] in await self?.follow() }
     }
@@ -295,6 +307,7 @@ final class MacSession: Identifiable {
 
     /// One stream at a time, opened again when it falls.
     private func follow() async {
+        isFollowing = true
         while !Task.isCancelled, state == .linked || state == .reconnecting {
             var farewell: String?
             do {

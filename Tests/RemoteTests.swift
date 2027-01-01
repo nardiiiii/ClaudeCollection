@@ -184,5 +184,10 @@ import Testing
         chat.send("ancora")
         for _ in 0..<500 where session.overview?.openChats.first?.attention != nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(session.overview?.openChats.first?.attention == nil)
+        // Coming back does not wait for the Mac.
+        let view = session.view
+        session.show(nil)
+        session.show(view)
+        #expect(session.chat?.isLoaded == true)
     }
 }
