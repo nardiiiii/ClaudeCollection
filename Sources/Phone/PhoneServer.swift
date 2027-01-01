@@ -10,10 +10,13 @@ struct PhoneDevice: Codable, Identifiable, Equatable {
     /// Missing in the phones linked before they could write: they can.
     var isReadOnly: Bool?
     var canWrite: Bool { isReadOnly != true }
+    /// Linked with the iPhone app. Its key is good only on the encrypted port, and the others only on the portal: theirs travel in the clear.
+    var isApp: Bool?
 }
 
 /// Shows projects, chats, files and Git to the phones linked with a QR code, as they change, and carries out what they ask through `PhoneActions`.
-/// The connection is plain HTTP, so it is meant for the home network, reached from outside through WireGuard, which encrypts it.
+/// Through two doors: the portal is plain HTTP, meant for the home network and reached from outside through WireGuard, which encrypts it;
+/// the port of the iPhone app is always encrypted and open on every network. See `specs/010-ios-app/contracts/phone-link.md`.
 @MainActor
 final class PhoneServer: ObservableObject {
     enum State: Equatable {
@@ -22,6 +25,18 @@ final class PhoneServer: ObservableObject {
         case waiting(expected: String)
     }
 
+    enum AppState: Equatable { case off, starting, on, failed(String) }
+
+    /// Until the app can be installed by everyone, only development builds offer its port.
+    #if DEBUG
+    nonisolated static let offersApp = true
+    #else
+    nonisolated static let offersApp = false
+    #endif
+
+    @Published private(set) var appState = AppState.off
+    /// What the QR code for the app holds, while a new phone can be linked.
+    @Published private(set) var appPairing: LinkCode?
     @Published private(set) var state = State.off
     @Published private(set) var devices: [PhoneDevice]
     /// What the QR code holds, while a new phone can be linked.
@@ -29,7 +44,7 @@ final class PhoneServer: ObservableObject {
 
     /// Always the same, so that the address saved on the phone stays valid.
     nonisolated static let standardPort: UInt16 = 47615
-    private static let enabledKey = "phoneEnabled", addressKey = "phoneAddress", devicesKey = "phoneDevices", noticeKey = "phoneWriteNoticeShown"
+    private static let enabledKey = "phoneEnabled", addressKey = "phoneAddress", devicesKey = "phoneDevices", appKey = "phoneAppEnabled", noticeKey = "phoneWriteNoticeShown"
 
     /// The phones linked when they could only read can now write: said once.
     @Published private(set) var needsWriteNotice: Bool
@@ -51,7 +66,23 @@ final class PhoneServer: ObservableObject {
     private var pairingCode: String?
     private var pairingEnd: Task<Void, Never>?
 
+    private let identityFile: URL
+    private let appPort: UInt16
+    private let networks: () -> [LocalNetwork]
+    private var appListener: PhoneListener?
+    private var appMonitor: NWPathMonitor?
+    private var macKey: MacKey?
+    /// The port really in use: the tests let the system choose.
+    private var openAppPort: UInt16 = 0
+    /// Of phones that have shown their key.
+    private var appConnections: [ObjectIdentifier: NWConnection] = [:]
+    /// Still to show who they are, from the oldest. They have places of their own, so that no crowd can keep the linked phones out.
+    private var strangers: [NWConnection] = []
+    private var appPairingEnd: Task<Void, Never>?
+    private var wrongCodes = 0
+
     private static let maxConnections = 32, maxStreams = 8
+    private static let maxStrangers = 16, maxWrongCodes = 5
     private static let maxHead = 16 * 1024, maxBody = 400 * 1024
     /// The only files served, by name, so that no path can lead elsewhere. Those of the second list are in the folder above.
     private static let pages: Set = ["index.html", "phone.css", "phone.js", "icon.png", "conversation.html", "conversation.css", "conversation.js",
@@ -61,7 +92,12 @@ final class PhoneServer: ObservableObject {
     private static let types = ["html": "text/html", "css": "text/css", "js": "text/javascript", "png": "image/png", "woff2": "font/woff2"]
 
     init(webFolder: URL? = Bundle.main.resourceURL?.appendingPathComponent("web/phone"), defaults: UserDefaults = .standard, port: UInt16 = standardPort,
-         address: @escaping () -> String? = { PhoneServer.localAddress() }, source: PhoneSource) {
+         address: @escaping () -> String? = { PhoneServer.localAddress() },
+         identityFile: URL = .applicationSupportDirectory.appendingPathComponent(Paths.dataFolderName).appendingPathComponent("phone-identity"),
+         appPort: UInt16 = PhoneListener.standardPort, networks: @escaping () -> [LocalNetwork] = { LocalNetwork.ofThisDevice() }, source: PhoneSource) {
+        self.identityFile = identityFile
+        self.appPort = appPort
+        self.networks = networks
         self.webFolder = webFolder
         self.defaults = defaults
         self.port = port
@@ -70,7 +106,7 @@ final class PhoneServer: ObservableObject {
         actions = PhoneActions(content: content, defaults: defaults)
         let devices = defaults.data(forKey: Self.devicesKey).flatMap { try? JSONDecoder().decode([PhoneDevice].self, from: $0) } ?? []
         self.devices = devices
-        needsWriteNotice = !devices.isEmpty && !defaults.bool(forKey: Self.noticeKey)
+        needsWriteNotice = devices.contains { $0.isApp != true } && !defaults.bool(forKey: Self.noticeKey)
     }
 
     var isEnabled: Bool { defaults.bool(forKey: Self.enabledKey) }
@@ -119,13 +155,7 @@ final class PhoneServer: ObservableObject {
 
     private func listen(on address: String) {
         guard let ip = IPv4Address(address), let port = NWEndpoint.Port(rawValue: port) else { return }
-        let tcp = NWProtocolTCP.Options()
-        tcp.noDelay = true
-        // Notices a phone that went away without saying it.
-        tcp.enableKeepalive = true
-        (tcp.keepaliveIdle, tcp.keepaliveInterval, tcp.keepaliveCount) = (10, 5, 3)
-        tcp.connectionDropTime = 20
-        let parameters = NWParameters(tls: nil, tcp: tcp)
+        let parameters = NWParameters(tls: nil, tcp: PhoneListener.tcp())
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(ip), port: port)
         parameters.allowLocalEndpointReuse = true
         guard let listener = try? NWListener(using: parameters) else { failed("Impossibile avviare il collegamento."); return }
@@ -137,7 +167,7 @@ final class PhoneServer: ObservableObject {
                 switch new {
                 case .ready:
                     if let port = listener.port, let url = URL(string: "http://\(address):\(port.rawValue)/") { self.state = .on(url) }
-                    if self.devices.isEmpty { self.startPairing() }
+                    if !self.devices.contains(where: { $0.isApp != true }) { self.startPairing() }
                 case .failed(let error), .waiting(let error): self.failed(error.localizedDescription)
                 default: break
                 }
@@ -160,12 +190,181 @@ final class PhoneServer: ObservableObject {
     private func closeListener(reason: String? = nil) {
         listener?.cancel()
         listener = nil
-        connections.filter { reason == nil || streams[$0.key] == nil }.values.forEach { $0.cancel() }
+        close(connections, reason: reason)
         connections = [:]
-        for stream in Array(streams.values) { if let reason { stream.end(reason) } else { stream.close() } }
-        streams = [:]
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
+    }
+
+    /// The streams say why before they end.
+    private func close(_ connections: [ObjectIdentifier: NWConnection], reason: String?) {
+        for (id, c) in connections {
+            guard let stream = streams.removeValue(forKey: id) else { c.cancel(); continue }
+            if let reason { stream.end(reason) } else { stream.close() }
+        }
+    }
+
+    // MARK: The port of the app
+
+    var isAppEnabled: Bool { Self.offersApp && defaults.bool(forKey: Self.appKey) }
+
+    func enableApp() {
+        guard Self.offersApp else { return }
+        defaults.set(true, forKey: Self.appKey)
+        closeApp()
+        resumeApp()
+    }
+
+    func disableApp() {
+        defaults.set(false, forKey: Self.appKey)
+        closeApp(reason: "disabled")
+        appMonitor?.cancel()
+        appMonitor = nil
+        appState = .off
+    }
+
+    /// At launch too. Unlike the portal it follows the Mac on every network: phones know it by its identity.
+    func resumeApp() {
+        guard isAppEnabled, appListener == nil else { return }
+        appState = .starting
+        do {
+            let (key, isNew) = try MacKey.load(from: identityFile)
+            macKey = key
+            if isNew, devices.contains(where: { $0.isApp == true }) {
+                devices.filter { $0.isApp == true }.forEach { actions.forget($0.id) }
+                devices.removeAll { $0.isApp == true }
+                saveDevices()
+            }
+            appListener = PhoneListener(key: key, port: appPort, onReady: { [weak self] in self?.appIsReady($0) },
+                                        onFailure: { [weak self] in self?.appFailed($0) }, onConnection: { [weak self] in self?.acceptStranger($0) })
+        } catch { appState = .failed("Non riesco a leggere l'identità di questo Mac: \(error.localizedDescription)"); return }
+        if appListener == nil { appFailed("Impossibile avviare il collegamento.") }
+        guard appMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] _ in MainActor.assumeIsolated { self?.appNetworkChanged() } }
+        monitor.start(queue: .main)
+        appMonitor = monitor
+    }
+
+    private func appIsReady(_ port: UInt16) {
+        openAppPort = port
+        appState = .on
+    }
+
+    private func appFailed(_ reason: String) {
+        closeApp()
+        appState = .failed(reason)
+        // The port may still be held by the copy of the app that has just quit.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.resumeApp() }
+    }
+
+    private func closeApp(reason: String? = nil) {
+        endAppPairing()
+        appListener?.close()
+        appListener = nil
+        close(appConnections, reason: reason)
+        appConnections = [:]
+        strangers.forEach { $0.cancel() }
+        strangers = []
+    }
+
+    /// The code on the screen holds the address, so a new address needs a new code.
+    private func appNetworkChanged() {
+        if let shown = appPairing, networks().first?.address != shown.address { startAppPairing() }
+    }
+
+    /// Without a local network there is no address to put in the code.
+    func startAppPairing() {
+        endAppPairing()
+        guard appState == .on, let key = macKey, let network = networks().first else { return }
+        appPairing = LinkCode(identity: key.fingerprint, address: network.address, prefix: network.prefix, port: openAppPort, code: Self.randomKey())
+        appPairingEnd = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(600))
+            if !Task.isCancelled { self?.endAppPairing() }
+        }
+    }
+
+    func endAppPairing() {
+        appPairingEnd?.cancel()
+        appPairingEnd = nil
+        appPairing = nil
+        wrongCodes = 0
+    }
+
+    private func acceptStranger(_ c: NWConnection) {
+        if strangers.count >= Self.maxStrangers { strangers.removeFirst().cancel() }
+        strangers.append(c)
+        let id = ObjectIdentifier(c)
+        c.stateUpdateHandler = { [weak self, weak c] s in
+            MainActor.assumeIsolated {
+                switch s {
+                case .failed, .cancelled:
+                    self?.appConnections[id] = nil
+                    self?.strangers.removeAll { $0 === c }
+                    self?.streams[id]?.close()
+                case .waiting: c?.cancel()
+                default: break
+                }
+            }
+        }
+        c.start(queue: .main)
+        read(c, Data(), isApp: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self, weak c] in
+            if let c, self?.strangers.contains(where: { $0 === c }) == true { c.cancel() }
+        }
+    }
+
+    /// Before the body is read: whoever has no key gets the same answer whatever it asks. Nil if the request may go on.
+    private func refusal(_ request: Request, on c: NWConnection) -> Answer? {
+        guard request.header("host") == "mac" else { return .error("421 Misdirected Request") }
+        let isPairing = request.method == "POST" && request.target == "/api/pair"
+        if isPairing {
+            guard let code = appPairing?.code, Self.digest(Self.key(request)) == Self.digest(code) else {
+                wrongCodes += 1
+                if wrongCodes >= Self.maxWrongCodes { endAppPairing() }
+                return .error("401 Unauthorized")
+            }
+        } else if device(request, isApp: true) == nil { return .error("401 Unauthorized") }
+        guard let version = Int(request.header(LinkProtocol.header.lowercased())), version >= LinkProtocol.minimum else {
+            var answer = json(["protocol": LinkProtocol.current, "minimum": LinkProtocol.minimum])
+            answer.status = "426 Upgrade Required"
+            return answer
+        }
+        if !isPairing, strangers.contains(where: { $0 === c }) {
+            guard appConnections.count < Self.maxConnections else { return .error("503 Service Unavailable") }
+            strangers.removeAll { $0 === c }
+            appConnections[ObjectIdentifier(c)] = c
+            // A request that stops halfway must not keep a place forever; a stream may.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self, weak c] in
+                if let c, self?.streams[ObjectIdentifier(c)] == nil { c.cancel() }
+            }
+        }
+        return nil
+    }
+
+    private func answerApp(_ request: Request) async -> Answer {
+        guard let url = URLComponents(string: request.target) else { return .error("400 Bad Request") }
+        if request.method == "POST", url.path == "/api/pair" { return pairApp(request) }
+        guard let device = device(request, isApp: true) else { return .error("401 Unauthorized") } // revoked while the body arrived
+        if request.method == "GET", url.path == "/api/mac" { return json(aboutMac()) }
+        return await answer(request, url, device: device)
+    }
+
+    private func pairApp(_ request: Request) -> Answer {
+        guard let code = appPairing?.code, Self.digest(Self.key(request)) == Self.digest(code) else { return .error("401 Unauthorized") }
+        endAppPairing()
+        let given = (try? JSONSerialization.jsonObject(with: request.body) as? [String: Any])?["name"] as? String ?? ""
+        let name = String(String.UnicodeScalarView(given.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }).prefix(40)).trimmingCharacters(in: .whitespaces)
+        let key = Self.randomKey()
+        devices.append(PhoneDevice(id: UUID().uuidString, name: name.isEmpty ? "iPhone" : name, added: .now, keyDigest: Self.digest(key), isApp: true))
+        saveDevices()
+        return json(aboutMac().merging(["key": key]) { $1 })
+    }
+
+    private func aboutMac() -> [String: Any] {
+        ["protocol": LinkProtocol.current, "minimum": LinkProtocol.minimum,
+         "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+         "networks": networks().map { ["address": $0.address.description, "prefix": $0.prefix] as [String: Any] }]
     }
 
     // MARK: Phones
@@ -256,23 +455,26 @@ final class PhoneServer: ObservableObject {
         }
     }
 
-    private func read(_ c: NWConnection, _ received: Data) {
+    private func read(_ c: NWConnection, _ received: Data, isApp: Bool = false) {
         c.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let all = received + (data ?? Data())
                 if let end = all.range(of: Data("\r\n\r\n".utf8)), end.lowerBound <= Self.maxHead {
                     let request = Request(head: String(decoding: all[..<end.lowerBound], as: UTF8.self), body: Data(all[end.upperBound...]))
+                    if isApp, received.range(of: Data("\r\n\r\n".utf8)) == nil, let refusal = self.refusal(request, on: c) { self.send(refusal, on: c); return }
                     let length = Int(request.header("content-length")) ?? 0
                     guard (0...Self.maxBody).contains(length) else { self.send(.error("413 Content Too Large"), on: c); return }
                     if request.body.count >= length {
                         Task {
-                            if let device = self.opensStream(request) { self.open(request, device: device, on: c) } else { self.send(await self.answer(request), on: c) }
+                            if let device = self.opensStream(request, isApp: isApp) { self.open(request, device: device, on: c) }
+                            else if isApp { self.send(await self.answerApp(request), on: c) }
+                            else { self.send(await self.answer(request), on: c) }
                         }
                         return
                     }
                 } else if all.count > Self.maxHead { c.cancel(); return }
-                if isComplete || error != nil { c.cancel() } else { self.read(c, all) }
+                if isComplete || error != nil { c.cancel() } else { self.read(c, all, isApp: isApp) }
             }
         }
     }
@@ -322,11 +524,19 @@ final class PhoneServer: ObservableObject {
         guard isForUs(request) else { return .error("421 Misdirected Request") }
         let given = Self.key(request)
         if request.method == "POST", url.path == "/api/pair" { return pair(code: given, agent: request.header("user-agent")) }
+        guard request.method == "GET" || Self.posts.contains(url.path) else { return .error("405 Method Not Allowed") }
+        if request.method == "GET", let page = page(url.path) { return page }
+        guard let device = device(request) else { return .error("401 Unauthorized") }
+        return await answer(request, url, device: device)
+    }
+
+    private static let posts: Set = ["/api/tokens", "/api/action"]
+
+    /// What a linked phone may ask, whatever door it came from.
+    private func answer(_ request: Request, _ url: URLComponents, device: String) async -> Answer {
         // Code to colour is too long for an address.
         let isColouring = request.method == "POST" && url.path == "/api/tokens", isActing = request.method == "POST" && url.path == "/api/action"
         guard request.method == "GET" || isColouring || isActing else { return .error("405 Method Not Allowed") }
-        if request.method == "GET", let page = page(url.path) { return page }
-        guard let device = device(request) else { return .error("401 Unauthorized") }
         if isColouring { return await content.tokens(request.body) }
         if isActing {
             guard request.header("content-type").lowercased().hasPrefix("application/json") else { return .error("415 Unsupported Media Type") }
@@ -341,9 +551,9 @@ final class PhoneServer: ObservableObject {
 
     private static func values(_ url: URLComponents) -> [String: String] { Dictionary((url.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { $1 } }
 
-    private func device(_ request: Request) -> String? {
+    private func device(_ request: Request, isApp: Bool = false) -> String? {
         let digest = Self.digest(Self.key(request))
-        return devices.first { $0.keyDigest == digest }?.id
+        return devices.first { $0.keyDigest == digest && ($0.isApp == true) == isApp }?.id
     }
 
     /// A site can give its own name the address of this Mac, and its pages would then be taken for ours.
@@ -355,9 +565,9 @@ final class PhoneServer: ObservableObject {
     // MARK: Streams
 
     /// The phone that asks for the news, if that is what the request is; every other one gets a plain answer, refusals included.
-    private func opensStream(_ request: Request) -> String? {
-        guard request.method == "GET", URLComponents(string: request.target)?.path == "/api/live", isForUs(request) else { return nil }
-        return device(request)
+    private func opensStream(_ request: Request, isApp: Bool) -> String? {
+        guard request.method == "GET", URLComponents(string: request.target)?.path == "/api/live", isApp || isForUs(request) else { return nil }
+        return device(request, isApp: isApp)
     }
 
     private func open(_ request: Request, device: String, on c: NWConnection) {
@@ -379,7 +589,8 @@ final class PhoneServer: ObservableObject {
             })
         }, onClose: { [weak self, weak c] in
             c?.cancel()
-            if self?.connections[id] == nil || self?.connections[id] === c { self?.streams[id] = nil }
+            let current = self?.connections[id] ?? self?.appConnections[id]
+            if current == nil || current === c { self?.streams[id] = nil }
         })
         streams[id] = stream
         // The page says nothing more: whatever arrives, or the end, only tells that it left.

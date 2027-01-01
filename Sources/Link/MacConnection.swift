@@ -1,0 +1,209 @@
+import Foundation
+import Network
+import Security
+
+/// Where a Mac may be, and the identity it must prove to have.
+struct MacHost: Equatable {
+    var address: IPv4
+    var port: UInt16
+    var identity: Data
+}
+
+enum LinkFailure: Error, Equatable {
+    /// Someone answered, but not the user's Mac. Nothing was sent.
+    case stranger
+    /// Nobody answered in time.
+    case silent
+    /// iOS does not let the app reach the local network.
+    case denied
+    /// The link fell after the Mac had been recognised.
+    case broken
+}
+
+struct MacRequest {
+    var method = "GET"
+    /// Path and query, already encoded.
+    var target: String
+    /// Of the phone, or the code while linking.
+    var key: String
+    var headers: [String: String] = [:]
+    var body = Data()
+    var version = LinkProtocol.current
+}
+
+/// One request to the Mac. Whoever answers must first prove to be that Mac: until then not a byte of the request leaves.
+/// The only way the app talks to anyone, so there is no road around the check.
+final class MacConnection: @unchecked Sendable {
+    struct Head { let status: Int; let type: String }
+
+    private let connection: NWConnection
+    /// Everything below is touched only here.
+    private let queue = DispatchQueue(label: "mac-connection")
+    private var opening: CheckedContinuation<Void, Error>?
+    private var isOver = false
+    private var received = Data()
+    /// Nil if the answer lasts until the Mac closes, as the stream of the news does.
+    private var remaining: Int?
+
+    init(_ host: MacHost) {
+        let tls = NWProtocolTLS.Options(), options = tls.securityProtocolOptions
+        let seen = Verdict()
+        verdict = seen
+        sec_protocol_options_set_min_tls_protocol_version(options, .TLSv13)
+        // A resumed session shows no certificate: every link proves who it is.
+        sec_protocol_options_set_tls_resumption_enabled(options, false)
+        sec_protocol_options_set_verify_block(options, { _, trust, answer in
+            let chain = SecTrustCopyCertificateChain(sec_trust_copy_ref(trust).takeRetainedValue()) as? [SecCertificate]
+            let isMac = chain?.first.flatMap(MacIdentity.fingerprint(of:)) == host.identity
+            if !isMac { seen.isStranger = true }
+            answer(isMac)
+        }, queue)
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        tcp.enableKeepalive = true
+        (tcp.keepaliveIdle, tcp.keepaliveInterval, tcp.keepaliveCount) = (10, 5, 3)
+        let port = NWEndpoint.Port(rawValue: host.port) ?? 1
+        connection = NWConnection(host: NWEndpoint.Host(host.address.description), port: port, using: NWParameters(tls: tls, tcp: tcp))
+    }
+
+    /// Written by the check of the certificate, which cannot reach `self` while it is being made. Same queue.
+    private final class Verdict: @unchecked Sendable { var isStranger = false }
+    private let verdict: Verdict
+
+    deinit { connection.cancel() }
+
+    func cancel() {
+        queue.async { [self] in
+            settle(.silent)
+            isOver = true
+            connection.cancel()
+        }
+    }
+
+    /// Returns only once the other side has proved to be the Mac.
+    func open(within seconds: TimeInterval) async throws {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                queue.async { [self] in
+                    guard !isOver else { c.resume(throwing: LinkFailure.silent); return }
+                    opening = c
+                    connection.stateUpdateHandler = { [weak self] in self?.changed($0) }
+                    connection.start(queue: queue)
+                    queue.asyncAfter(deadline: .now() + seconds) { [weak self] in self?.settle(.silent) }
+                }
+            }
+        } onCancel: { cancel() }
+    }
+
+    private func changed(_ state: NWConnection.State) {
+        switch state {
+        case .ready: settle(nil)
+        case .waiting(let error), .failed(let error):
+            if connection.currentPath?.unsatisfiedReason == .localNetworkDenied { settle(.denied) }
+            else if verdict.isStranger { settle(.stranger) }
+            else if case .tls = error { settle(.stranger) }
+            // Without a network the system waits for one: the finder decides when to try again.
+            else { settle(.silent) }
+        case .cancelled: settle(.silent)
+        default: break
+        }
+    }
+
+    /// The first outcome counts.
+    private func settle(_ failure: LinkFailure?) {
+        guard let c = opening else { return }
+        opening = nil
+        if let failure {
+            isOver = true
+            connection.cancel()
+            c.resume(throwing: failure)
+        } else { c.resume() }
+    }
+
+    func send(_ r: MacRequest) async throws -> Head {
+        var lines = ["\(r.method) \(r.target) HTTP/1.1", "Host: mac", "Connection: close", "Authorization: Bearer \(r.key)", "\(LinkProtocol.header): \(r.version)"]
+        lines += r.headers.map { "\($0.key): \($0.value)" }
+        if !r.body.isEmpty || r.method == "POST" { lines.append("Content-Length: \(r.body.count)") }
+        // A line break in a value would add lines of its own.
+        guard lines.allSatisfy({ !$0.unicodeScalars.contains { $0.value < 32 || $0.value == 127 } }), !r.target.contains(" ") else { throw LinkFailure.broken }
+        let data = Data((lines.joined(separator: "\r\n") + "\r\n\r\n").utf8) + r.body
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                connection.send(content: data, completion: .contentProcessed { if $0 == nil { c.resume() } else { c.resume(throwing: LinkFailure.broken) } })
+            }
+        } onCancel: { cancel() }
+        return try await head()
+    }
+
+    private func head() async throws -> Head {
+        while true {
+            if let end = received.range(of: Data("\r\n\r\n".utf8)) {
+                let lines = String(decoding: received[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+                received = Data(received[end.upperBound...])
+                let first = lines[0].split(separator: " ")
+                guard first.count >= 2, first[0].hasPrefix("HTTP/1."), let status = Int(first[1]) else { throw LinkFailure.broken }
+                func value(_ name: String) -> String? {
+                    lines.dropFirst().first { $0.lowercased().hasPrefix(name + ":") }.map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) }
+                }
+                remaining = value("content-length").flatMap(Int.init)
+                return Head(status: status, type: value("content-type") ?? "application/octet-stream")
+            }
+            guard received.count < 32 * 1024, let more = try await receive() else { throw LinkFailure.broken }
+            received += more
+        }
+    }
+
+    /// The next piece of the answer as soon as it arrives; nil at the end.
+    func next() async throws -> Data? {
+        if remaining == 0 { return nil }
+        var piece = received
+        received = Data()
+        if piece.isEmpty {
+            guard let more = try await receive() else {
+                if remaining == nil { return nil }
+                throw LinkFailure.broken // less than announced
+            }
+            piece = more
+        }
+        if let left = remaining {
+            piece = piece.prefix(left)
+            remaining = left - piece.count
+        }
+        return piece
+    }
+
+    private func receive() async throws -> Data? {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Data?, Error>) in
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, isComplete, _ in
+                    if let data, !data.isEmpty { c.resume(returning: data) }
+                    else if isComplete { c.resume(returning: nil) }
+                    else { c.resume(throwing: LinkFailure.broken) }
+                }
+            }
+        } onCancel: { cancel() }
+    }
+
+    /// A short question with its whole answer.
+    static func ask(_ host: MacHost, _ request: MacRequest, within seconds: TimeInterval) async throws -> (status: Int, body: Data) {
+        let c = MacConnection(host)
+        defer { c.cancel() }
+        try await c.open(within: seconds)
+        let limit = Task { try await Task.sleep(for: .seconds(10)); c.cancel() } // the Mac may stop answering halfway
+        defer { limit.cancel() }
+        let head = try await c.send(request)
+        var body = Data()
+        while let piece = try await c.next() {
+            body += piece
+            guard body.count <= 1 << 20 else { throw LinkFailure.broken }
+        }
+        return (head.status, body)
+    }
+
+    /// Whether the Mac is at that address. Nothing is sent: proving who it is is enough.
+    static func probe(_ host: MacHost, within seconds: TimeInterval) async -> LinkFailure? {
+        let c = MacConnection(host)
+        defer { c.cancel() }
+        do { try await c.open(within: seconds); return nil } catch { return error as? LinkFailure ?? .silent }
+    }
+}

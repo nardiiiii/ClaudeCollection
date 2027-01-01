@@ -106,6 +106,7 @@ final class Store: ObservableObject {
         chats.onLimits = { [weak self] in self?.limits.receive($0, account: $1) }
         limits.start()
         phone.resume()
+        phone.resumeApp()
     }
 
     var shortcuts: ShortcutKeys {

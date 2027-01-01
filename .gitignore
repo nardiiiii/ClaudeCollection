@@ -17,3 +17,10 @@ AppIcon.iconset/
 .build-engine/
 Windows/**/bin/
 Windows/**/obj/
+
+# iPhone app
+xcuserdata/
+DerivedData/
+*.ipa
+iOS/build/
+iOS/Local.xcconfig
