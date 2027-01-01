@@ -1215,3 +1215,13 @@ final class LiveChat: ObservableObject, Identifiable {
         actions.forEach { $0() }
     }
 }
+
+extension [ChatItem] {
+    /// The action with the current list of things to do: each one replaces those before it.
+    var latestChecklistID: String? {
+        last {
+            guard case .tool(let t) = $0.content, t.outcome == .running || t.outcome == .succeeded else { return false }
+            return ChecklistItem.list(tool: t.name, input: t.input) != nil
+        }?.id
+    }
+}

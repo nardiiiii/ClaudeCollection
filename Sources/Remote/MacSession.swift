@@ -1,0 +1,374 @@
+import Foundation
+import Observation
+
+enum NotFoundReason: Equatable { case offline, denied, noMac(isTooLarge: Bool) }
+
+/// What the phone shows of a Mac, besides its lists.
+enum RemoteView: Codable, Equatable, Hashable {
+    case project(String)
+    case chat(project: String, id: String)
+    case agent(project: String, chat: String, item: String)
+    case shell(project: String, chat: String, item: String)
+    case files(project: String)
+    case file(project: String, path: String)
+    case git(project: String, allBranches: Bool)
+
+    var project: String {
+        switch self {
+        case .project(let p), .chat(let p, _), .agent(let p, _, _), .shell(let p, _, _), .files(let p), .file(let p, _), .git(let p, _): p
+        }
+    }
+
+    /// `count` is how many items of a conversation, or rows of the history.
+    func values(count: Int?) -> [(String, String)] {
+        let all: [(String, String?)] = switch self {
+        case .project: [("view", "project")]
+        case .chat(_, let id): [("view", "chat"), ("chat", id), ("count", count.map(String.init))]
+        case .agent(_, let chat, let item): [("view", "agent"), ("chat", chat), ("item", item), ("count", count.map(String.init))]
+        case .shell(_, let chat, let item): [("view", "shell"), ("chat", chat), ("item", item)]
+        case .files: [("view", "files")]
+        case .file(_, let path): [("view", "file"), ("path", path)]
+        case .git(_, let allBranches): [("view", "git"), ("all", allBranches ? "1" : "0"), ("rows", count.map(String.init))]
+        }
+        return [("project", project)] + all.compactMap { name, value in value.map { (name, $0) } }
+    }
+}
+
+/// One linked Mac: how the link is, its lists and the view open on it. Nothing here knows about the other Macs.
+@MainActor
+@Observable
+final class MacSession: Identifiable {
+    enum State: Equatable {
+        /// The first moments: most times the Mac answers at once, and a search would only flash.
+        case opening
+        case searching
+        case linked
+        /// It was linked a moment ago: what is on screen stays.
+        case reconnecting
+        case notFound(NotFoundReason)
+        /// Said by the Mac itself, after it proved who it is.
+        case revoked
+        case incompatible(isAppOld: Bool)
+    }
+
+    private(set) var state = State.opening
+    private(set) var mac: KnownMac
+    private(set) var overview: RemoteOverview?
+    private(set) var canWrite = false
+    /// Changes when the app of the Mac is opened again: the outcomes it knew are gone.
+    private(set) var boot: String?
+    private(set) var features: Set<String> = []
+    private(set) var version = ""
+    /// When the Mac was last heard, to say how old is what is on screen.
+    private(set) var lastData: Date?
+
+    // The open view. Only the one that fits `view` is there.
+    private(set) var view: RemoteView?
+    private(set) var chat: RemoteChat?
+    private(set) var shell: RemoteShell?
+    private(set) var git: RemoteGit?
+    private(set) var chats: [RemoteChatSummary]?
+    /// Why the open view is no more, in the words of the Mac.
+    private(set) var goneReason: String?
+    /// The folders to read again, and a number that goes up with each change.
+    private(set) var changedFolders: (folders: [String], isAll: Bool, number: Int) = ([], false, 0)
+    /// The open file: its new version, nil if it is no more. The number goes up with each change.
+    private(set) var changedFile: (version: String?, number: Int) = (nil, 0)
+
+    /// How much of a long view is wanted.
+    private var count: Int?
+    private var following: Task<Void, Never>?
+    private var patience: Task<Void, Never>?
+    private var isActive = false
+    private var attempts = 0
+
+    /// Called when the Mac must be looked for; `found` or `notFound` answers.
+    @ObservationIgnored var onLost: (MacSession) -> Void = { _ in }
+    /// What is remembered of the Mac has changed.
+    @ObservationIgnored var onRemember: (KnownMac) -> Void = { _ in }
+
+    nonisolated let id: String
+
+    private static let chatCount = 80, gitCount = 200
+
+    init(_ mac: KnownMac) {
+        self.mac = mac
+        id = mac.id
+    }
+
+    var name: String { mac.shownName }
+    var host: MacHost { MacHost(address: mac.address, port: mac.port, identity: mac.identity) }
+    var isLinked: Bool { state == .linked }
+
+    // MARK: Life
+
+    /// The app is in front: the Mac may have moved meanwhile.
+    func activate() {
+        guard !isActive else { return }
+        isActive = true
+        look()
+    }
+
+    /// Nothing goes on in the background.
+    func deactivate() {
+        isActive = false
+        stop()
+    }
+
+    func retry() {
+        guard isActive else { return }
+        look()
+    }
+
+    private func stop() {
+        following?.cancel()
+        following = nil
+        patience?.cancel()
+        patience = nil
+    }
+
+    /// Asks for a search. Most times the Mac is where it was: nothing is said unless that takes longer than a moment.
+    private func look() {
+        stop()
+        switch state {
+        case .linked: state = .reconnecting
+        case .reconnecting: break
+        default: state = .opening
+        }
+        patience = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled, let self, state == .opening || state == .reconnecting else { return }
+            state = .searching
+        }
+        onLost(self)
+    }
+
+    func found(at address: IPv4) {
+        guard isActive else { return }
+        stop()
+        following = Task { [weak self] in await self?.run(at: address) }
+    }
+
+    func notFound(_ reason: NotFoundReason) {
+        guard isActive, state != .linked else { return }
+        stop()
+        state = .notFound(reason)
+    }
+
+    // MARK: Link
+
+    /// What `/api/mac` and `/api/pair` say.
+    struct About: Decodable {
+        struct Network: Decodable { let address: String, prefix: Int }
+        let `protocol`: Int, minimum: Int
+        var version: String?, networks: [Network]?, key: String?, name: String?, features: [String]?
+        var known: [LocalNetwork] { (networks ?? []).compactMap { n in IPv4(n.address).map { LocalNetwork(address: $0, prefix: n.prefix) } } }
+        /// Without these the Mac is older than this app can use.
+        var isEnough: Bool { Set(features ?? []).isSuperset(of: ["openChats", "attention"]) }
+    }
+
+    private func run(at address: IPv4) async {
+        if let failure = await greet(at: address) {
+            guard !Task.isCancelled else { return }
+            // Found a moment ago, but it does not answer: nothing more can be said.
+            state = .notFound(failure == .denied ? .denied : .noMac(isTooLarge: false))
+            return
+        }
+        guard !Task.isCancelled, state == .linked else { return }
+        attempts = 0
+        await follow()
+    }
+
+    /// Shows the key to the Mac there and learns what it can do. The failure of the link, if any; what the Mac answered is in `state`.
+    private func greet(at address: IPv4) async -> LinkFailure? {
+        do {
+            let host = MacHost(address: address, port: mac.port, identity: mac.identity), key = mac.key
+            let (status, body) = try await MacConnection.ask(host, MacRequest(target: "/api/mac", key: key), within: 5)
+            guard !Task.isCancelled, mac.key == key else { return nil }
+            switch status {
+            case 200:
+                guard let about = try? JSONDecoder().decode(About.self, from: body) else { return .broken }
+                version = about.version ?? ""
+                features = Set(about.features ?? [])
+                guard about.protocol >= LinkProtocol.minimum, about.isEnough else { end(.incompatible(isAppOld: false)); return nil }
+                remember(address, about)
+                patience?.cancel()
+                state = .linked
+            case 401: end(.revoked)
+            case 426: end(.incompatible(isAppOld: true))
+            default: return .broken
+            }
+            return nil
+        } catch { return error as? LinkFailure ?? .broken }
+    }
+
+    /// Nothing more comes until the user does something about it.
+    private func end(_ state: State) {
+        patience?.cancel()
+        self.state = state
+        overview = nil
+        clearView()
+    }
+
+    private func remember(_ address: IPv4, _ about: About) {
+        var new = mac
+        new.address = address
+        if let name = about.name, !name.isEmpty { new.name = name }
+        if let network = about.known.first(where: { $0.contains(address) }) {
+            new.networks = LocalNetwork.remembering(LocalNetwork(address: address, prefix: network.prefix), in: new.networks)
+        } else if let network = about.known.first { new.networks = LocalNetwork.remembering(network, in: new.networks) }
+        update(new)
+    }
+
+    /// For the key renewed by a new code, a name or a place in the list.
+    func update(_ mac: KnownMac) {
+        guard mac != self.mac, mac.identity == self.mac.identity else { return }
+        let isRenewed = mac.key != self.mac.key
+        self.mac = mac
+        onRemember(mac)
+        if isRenewed, isActive {
+            state = .opening
+            look()
+        }
+    }
+
+    /// An address written by hand, checked like all others. Nil if the Mac is there.
+    func connect(to address: IPv4) async -> LinkFailure? {
+        let failure = await MacConnection.probe(MacHost(address: address, port: mac.port, identity: mac.identity), within: 5)
+        if failure == nil { found(at: address) }
+        return failure
+    }
+
+    // MARK: News
+
+    /// Opens a view in place of the one before. Nil leaves only the lists, as for the Macs that are not in front.
+    func show(_ view: RemoteView?) {
+        guard view != self.view else { return }
+        self.view = view
+        clearView()
+        switch view {
+        case .project: break
+        case .chat, .agent: (chat, count) = (RemoteChat(), Self.chatCount)
+        case .shell: shell = RemoteShell()
+        case .git: (git, count) = (RemoteGit(), Self.gitCount)
+        case .files, .file, nil: break
+        }
+        reopen()
+    }
+
+    private func clearView() { (chat, shell, git, chats, goneReason, count) = (nil, nil, nil, nil, nil, nil) }
+
+    /// Messages before the first one, or older commits. What is on screen stays until they arrive.
+    func showOlder() {
+        guard let count else { return }
+        let most = chat != nil ? 20_000 : 10_000
+        guard count < most else { return }
+        self.count = min(count * (chat != nil ? 4 : 3), most)
+        reopen()
+    }
+    var canShowOlder: Bool { count.map { $0 < (chat != nil ? 20_000 : 10_000) } ?? false }
+
+    /// The view could not be found any more, and the user tries again.
+    func reload() {
+        goneReason = nil
+        reopen()
+    }
+
+    private func reopen() {
+        guard state == .linked, isActive else { return } // otherwise it opens by itself once the Mac is back
+        following?.cancel()
+        following = Task { [weak self] in await self?.follow() }
+    }
+
+    private func target() -> String {
+        var values = goneReason == nil ? view?.values(count: count) ?? [("view", "none")] : [("view", "none")]
+        if let known = overview?.version { values.append(("overview", known)) }
+        return Self.target("/api/live", values)
+    }
+
+    static func target(_ path: String, _ values: [(String, String)]) -> String {
+        var url = URLComponents()
+        url.path = path
+        url.queryItems = values.map { URLQueryItem(name: $0.0, value: $0.1) }
+        return url.string?.replacingOccurrences(of: "+", with: "%2B") ?? path
+    }
+
+    /// One stream at a time, opened again when it falls.
+    private func follow() async {
+        while !Task.isCancelled, state == .linked || state == .reconnecting {
+            var farewell: String?
+            do {
+                for try await event in LiveFeed.events(from: host, key: mac.key, target: target()) {
+                    guard !Task.isCancelled else { return }
+                    lastData = .now
+                    attempts = 0
+                    if state == .reconnecting { patience?.cancel(); state = .linked }
+                    if event.name == "bye" { farewell = event.data.text("reason") } else { apply(event) }
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                if case LiveFeed.Failure.status(let status) = error {
+                    if status == 404, view != nil, goneReason == nil { goneReason = "Non è più disponibile sul Mac."; continue }
+                    if status == 401 { farewell = "revoked" }
+                }
+            }
+            guard !Task.isCancelled else { return }
+            attempts += 1
+            if farewell == "revoked" {
+                // Only the Mac, asked directly, is believed.
+                _ = await greet(at: mac.address)
+                guard !Task.isCancelled, state == .linked else { return }
+            }
+            // Two quick tries where it was, then it is looked for.
+            guard attempts <= 2 else { return look() }
+            state = .reconnecting
+            try? await Task.sleep(for: .milliseconds(farewell == "replaced" ? 3000 : 400 * attempts))
+        }
+    }
+
+    private func apply(_ event: LiveEvent) {
+        let o = event.data
+        switch event.name {
+        case "hello":
+            canWrite = o.flag("canWrite")
+            boot = o.text("boot")
+        case "access": canWrite = o.flag("canWrite")
+        case "overview": overview = RemoteOverview(o)
+        case "gone": goneReason = o.text("reason") ?? "Non è più disponibile sul Mac."
+        case "chats": chats = o.list("chats").map(RemoteChatSummary.init)
+        case "files.changed": changedFolders = (o.texts("folders"), o.flag("all"), changedFolders.number + 1)
+        case "file.changed": changedFile = (o.text("version"), changedFile.number + 1)
+        default:
+            chat?.apply(event)
+            shell?.apply(event)
+            git?.apply(event)
+        }
+    }
+
+    // MARK: Questions
+
+    enum QuestionFailure: Error { case notLinked, status(Int) }
+
+    /// What is not in the news: a long text, a picture, a folder. Always to this Mac, with its own key.
+    func ask(_ path: String, _ values: [(String, String)], atMost maximum: Int = 32 << 20) async throws -> Data {
+        guard state == .linked || state == .reconnecting else { throw QuestionFailure.notLinked }
+        let (status, body) = try await MacConnection.ask(host, MacRequest(target: Self.target(path, values), key: mac.key), within: 5, atMost: maximum)
+        guard status == 200 else { throw QuestionFailure.status(status) }
+        return body
+    }
+
+    /// The whole of a text that arrived cut. `key` is `result`, `details` or `code`.
+    func wholeText(_ key: String, of item: String) async -> String? {
+        var values: [(String, String)]
+        switch view {
+        case .chat(let project, let id): values = [("project", project), ("chat", id)]
+        case .agent(let project, let chat, let agent): values = [("project", project), ("chat", chat), ("agent", agent)]
+        default: return nil
+        }
+        values += [("item", item), ("key", key)]
+        guard let data = try? await ask("/api/text", values) else { return nil }
+        return ((try? JSONSerialization.jsonObject(with: data)) as? JSONObject)?.text("text")
+    }
+
+    func picture(_ path: String, project: String) async -> Data? { try? await ask("/api/picture", [("project", project), ("path", path)]) }
+}

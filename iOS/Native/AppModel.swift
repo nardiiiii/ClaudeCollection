@@ -1,0 +1,148 @@
+import SwiftUI
+
+/// What is open in the app, and the Macs it knows.
+@MainActor
+@Observable
+final class AppModel {
+    let list: MacList
+    @ObservationIgnored let local = LocalState()
+    /// The Keychain did not answer: the Macs may be there, so nothing is overwritten.
+    private(set) var isUnreadable = false
+
+    /// Beside the list, or over it on a narrow screen.
+    private(set) var detail: Place?
+    /// What was opened from there.
+    var path: [Place] = [] { didSet { if path != oldValue { follow() } } }
+    var column = NavigationSplitViewColumn.sidebar { didSet { if column != oldValue { follow() } } }
+    /// False while the list and what is open stand side by side.
+    var isCompact = true { didSet { if isCompact != oldValue { follow() } } }
+
+    private(set) var isPairing = false
+    private(set) var pairingProblem: String?
+
+    init() {
+        list = MacList()
+        load()
+    }
+
+    private func load() {
+        do {
+            let macs = try Keychain.load()
+            isUnreadable = false
+            list.restore(macs)
+        } catch { isUnreadable = true; return }
+        list.expanded = local.expanded
+        list.onSave = { try? Keychain.save($0) } // if it fails, the next time the Mac is searched for again
+        list.onRemove = { [weak self] mac in
+            Keychain.remove(mac)
+            self?.local.forget(mac: mac.id)
+        }
+        list.onExpand = { [weak self] in self?.local.expanded = $0 }
+        if let last = local.view, list.session(last.mac) != nil { open(last) }
+    }
+
+    // MARK: Life
+
+    func activate() {
+        if isUnreadable { load() }
+        list.activate()
+        follow()
+    }
+
+    func deactivate() {
+        local.saveNow()
+        list.deactivate()
+    }
+
+    // MARK: Navigation
+
+    /// A chat keeps the list of its project behind it, as when it is opened from there.
+    func open(_ place: Place) {
+        switch place.view {
+        case .project, .files, .git:
+            detail = place
+            path = []
+        default:
+            detail = Place(mac: place.mac, view: .project(place.view.project))
+            path = [place]
+        }
+        column = .detail
+        follow()
+    }
+
+    /// The view in front.
+    var front: Place? { isCompact && column == .sidebar ? nil : path.last ?? detail }
+
+    private func follow() {
+        let front = front
+        local.view = front
+        list.show(front?.view, on: front.flatMap { list.session($0.mac) })
+    }
+
+    func unlink(_ session: MacSession) {
+        if detail?.mac == session.id {
+            (detail, path) = (nil, [])
+            column = .sidebar
+        }
+        list.remove(session)
+    }
+
+    // MARK: Linking
+
+    func forgetPairingProblem() { pairingProblem = nil }
+
+    /// Reads a code of a Mac, new or known: the others are not touched. True if it is linked.
+    func pair(_ text: String) async -> Bool {
+        guard !isPairing else { return false }
+        isPairing = true
+        defer { isPairing = false }
+        pairingProblem = await link(text)
+        return pairingProblem == nil
+    }
+
+    /// What went wrong, in words for the user.
+    private func link(_ text: String) async -> String? {
+        let code: LinkCode
+        do { code = try LinkCode.read(text) } catch LinkCode.Problem.tooNew {
+            return "Questo codice è di una versione più recente: aggiorna l'app sull'iPhone."
+        } catch {
+            return "Non è il codice per l'app. Sul Mac premi il pulsante QR in alto a destra e inquadra quello che compare."
+        }
+        let host = MacHost(address: code.address, port: code.port, identity: code.identity)
+        var request = MacRequest(method: "POST", target: "/api/pair", key: code.code, headers: ["Content-Type": "application/json"])
+        request.body = (try? JSONEncoder().encode(["name": UIDevice.current.model])) ?? Data()
+        do {
+            let (status, body) = try await MacConnection.ask(host, request, within: 10)
+            switch status {
+            case 200: break
+            case 401: return "Codice scaduto o già usato. Sul Mac premi “Collega un iPhone” e inquadra quello nuovo."
+            case 426: return "L'app è troppo vecchia per questo Mac: aggiornala sull'iPhone."
+            default: return "Il Mac non ha accettato il collegamento. Riprova."
+            }
+            guard let about = try? JSONDecoder().decode(MacSession.About.self, from: body), let key = about.key else {
+                return "Il Mac ha dato una risposta inattesa. Riprova con un nuovo codice."
+            }
+            guard about.protocol >= LinkProtocol.minimum, about.isEnough else { return "ClaudeCollection sul Mac è troppo vecchia per questa app: aggiornala." }
+            let mac = KnownMac(identity: code.identity, key: key, port: code.port, address: code.address,
+                               networks: [LocalNetwork(address: code.address, prefix: code.prefix)], name: about.name ?? "")
+            // Saved before it is used, or it would be lost when the app closes. The list then keeps name and place of a known one.
+            if list.session(mac.id) == nil {
+                do { try Keychain.save(mac) } catch { return "L'iPhone non ha potuto salvare il collegamento nel Portachiavi. Riprova." }
+            }
+            list.add(mac)
+            return nil
+        } catch {
+            switch error as? LinkFailure {
+            case .stranger: return "Ha risposto un altro dispositivo, non il Mac del codice. Mostra un nuovo codice sul Mac e riprova."
+            case .denied: return "Serve l'accesso alla rete locale: attivalo in Impostazioni › ClaudeCollection › Rete locale."
+            default: return "Il Mac non risponde. Controlla che l'iPhone sia sulla stessa rete, o con WireGuard acceso, e inquadra di nuovo il codice."
+            }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The Mac and the project of the conversation on screen: where its pictures and long texts are asked for.
+    @Entry var macSession: MacSession?
+    @Entry var projectID = ""
+}

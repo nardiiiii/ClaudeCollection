@@ -3,8 +3,6 @@ import Foundation
 // The only file that knows the wire format spoken by `claude -p` with stream-json.
 // See contracts/claude-stream.md in specs/001-in-app-chat and specs/002-chat-parity. Unknown messages must never break a chat.
 
-typealias JSONObject = [String: Any]
-
 // MARK: - Claude → app
 
 enum AssistantBlock {

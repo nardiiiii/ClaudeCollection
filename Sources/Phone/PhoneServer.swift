@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import SystemConfiguration
 
 /// A linked phone. Only the digest of its key is kept, so the saved data opens nothing.
 struct PhoneDevice: Codable, Identifiable, Equatable {
@@ -243,8 +244,18 @@ final class PhoneServer: ObservableObject {
         return json(aboutMac().merging(["key": key]) { $1 })
     }
 
+    /// What a chat has to tell reaches the phones too.
+    func happened(_ event: LiveChat.Event, in chat: LiveChat) {
+        content.attention.happened(event, in: chat)
+        content.attention.forget(except: content.source.openChats)
+    }
+
+    /// What this version can do for the phones: the app hides the rest, or asks to update the Mac.
+    private static let features = ["openChats", "attention"]
+
     private func aboutMac() -> [String: Any] {
-        ["protocol": LinkProtocol.current, "minimum": LinkProtocol.minimum,
+        ["name": SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", "features": Self.features,
+         "protocol": LinkProtocol.current, "minimum": LinkProtocol.minimum,
          "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
          "networks": networks().map { ["address": $0.address.description, "prefix": $0.prefix] as [String: Any] }]
     }

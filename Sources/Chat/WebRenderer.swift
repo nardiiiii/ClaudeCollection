@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 import WebKit
 
@@ -12,12 +13,12 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
     }
 
     final class Drawing {
-        let image: NSImage
+        let image: SystemImage
         /// For Quick Look.
         let file: URL
         /// Space under the line of text, for formulas inside it.
         let descent: CGFloat
-        init(image: NSImage, file: URL, descent: CGFloat) { self.image = image; self.file = file; self.descent = descent }
+        init(image: SystemImage, file: URL, descent: CGFloat) { self.image = image; self.file = file; self.descent = descent }
     }
 
     static let shared = WebRenderer()
@@ -86,9 +87,8 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
         let configuration = WKPDFConfiguration()
         configuration.rect = CGRect(x: 0, y: 0, width: width, height: height)
         configuration.allowTransparentBackground = true
-        guard let pdf = try? await view.pdf(configuration: configuration), let image = NSImage(data: pdf),
+        guard let pdf = try? await view.pdf(configuration: configuration), let image = Look.image(pdf: pdf, size: CGSize(width: width, height: height)),
               let file = ImageStore.save(pdf, extension: "pdf") else { return nil }
-        image.size = NSSize(width: width, height: height)
         return Drawing(image: image, file: file, descent: height - (size["baseline"] ?? height))
     }
 
@@ -168,11 +168,11 @@ struct DrawingView<Fallback: View>: View {
                 let size = drawing.image.size
                 if isMath {
                     // Black in the drawing, the colour of the text on screen.
-                    ScrollView(.horizontal) { Image(nsImage: drawing.image).renderingMode(.template) }
+                    ScrollView(.horizontal) { Image(system: drawing.image).renderingMode(.template) }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Button { previewed = drawing.file } label: {
-                        Image(nsImage: drawing.image)
+                        Image(system: drawing.image)
                             .resizable()
                             .aspectRatio(size.width / size.height, contentMode: .fit)
                             .frame(maxWidth: size.width * min(1, 480 / size.height))
@@ -180,7 +180,9 @@ struct DrawingView<Fallback: View>: View {
                     }
                     .buttonStyle(.plain)
                     .help("Ingrandisci")
+                    #if os(macOS)
                     .contextMenu { FileMenu(url: drawing.file) { previewed = drawing.file } }
+                    #endif
                     .quickLookPreview($previewed)
                 }
             } else if isMath || hasFailed {
@@ -223,116 +225,9 @@ struct FormulaText: View {
                 guard let d = WebRenderer.shared.cached(.math(f, display: false)) else {
                     return Text("\(result)\(Text(f).font(.system(.callout, design: .monospaced)))")
                 }
-                let image = Text(Image(nsImage: d.image).renderingMode(.template)).baselineOffset(-d.descent)
+                let image = Text(Image(system: d.image).renderingMode(.template)).baselineOffset(-d.descent)
                 return Text("\(result)\(image)")
             }
         }
-    }
-}
-
-/// HTML written by Claude, alive but closed: it reaches neither the internet nor the files of this Mac.
-struct HTMLPreview: NSViewRepresentable {
-    let html: String
-    /// Height of the whole page, once loaded.
-    var onHeight: ((CGFloat) -> Void)?
-
-    static func page(_ html: String) -> String {
-        // First, so nothing in the text can come before it.
-        """
-        <!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; \
-        script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:">
-        \(html)
-        """
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        let view = PassiveWebView(frame: .zero, configuration: configuration)
-        view.isPassive = onHeight != nil
-        view.navigationDelegate = context.coordinator
-        return view
-    }
-
-    func updateNSView(_ view: WKWebView, context: Context) {
-        context.coordinator.onHeight = onHeight
-        guard context.coordinator.shown != html else { return }
-        context.coordinator.shown = html
-        context.coordinator.mayLoad = true
-        view.loadHTMLString(Self.page(html), baseURL: nil)
-    }
-
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        var shown: String?
-        /// Only the page itself: an address could carry data out.
-        var mayLoad = false
-        var onHeight: ((CGFloat) -> Void)?
-
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard let onHeight else { return }
-            webView.evaluateJavaScript("document.body ? document.body.getBoundingClientRect().bottom + 8 : 0") { value, _ in
-                if let height = value as? Double, height > 0 { onHeight(height) }
-            }
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            guard mayLoad, action.targetFrame?.isMainFrame == true else { return .cancel }
-            mayLoad = false
-            return .allow
-        }
-    }
-}
-
-/// Leaves the wheel to the conversation around it.
-private final class PassiveWebView: WKWebView {
-    var isPassive = false
-    override func scrollWheel(with event: NSEvent) {
-        if isPassive { nextResponder?.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
-    }
-}
-
-/// A page drawn by Claude as part of the conversation, as tall as its content.
-struct HTMLCard: View {
-    let html: String
-    @State private var height: CGFloat = 200
-    private static let maxHeight: CGFloat = 480
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HTMLPreview(html: html) { height = $0 }
-                .frame(height: min(height, Self.maxHeight))
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            if height > Self.maxHeight { HTMLPreviewButton(html: html, title: "Mostra tutto").buttonStyle(.borderless).font(.caption) }
-        }
-    }
-}
-
-struct HTMLPreviewButton: View {
-    let html: String
-    var title = "Anteprima"
-    @State private var isOpen = false
-
-    var body: some View {
-        Button { isOpen = true } label: { Label(title, systemImage: "eye") }
-            // Not a popover: a click outside would throw away what was done in the page.
-            .sheet(isPresented: $isOpen) {
-                VStack(spacing: 0) {
-                    HTMLPreview(html: html)
-                    Divider()
-                    HStack(spacing: 12) {
-                        Text("L'anteprima non si collega a internet: alcuni elementi potrebbero mancare.")
-                            .font(.callout).foregroundStyle(.secondary)
-                        Spacer(minLength: 8)
-                        Button("Chiudi") { isOpen = false }.keyboardShortcut(.cancelAction)
-                    }
-                    .padding(12)
-                }
-                .buttonStyle(.automatic)
-                .font(.body)
-                .frame(minWidth: 480, idealWidth: 820, maxWidth: .infinity, minHeight: 360, idealHeight: 600, maxHeight: .infinity)
-                .presentationSizing(.fitted)
-            }
     }
 }

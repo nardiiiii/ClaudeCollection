@@ -2,23 +2,25 @@ import Foundation
 import Testing
 @testable import ClaudeCollection
 
-/// A page that applies what arrives, as the one of the phone does.
+/// The client of the iPhone at the end of a stream, without the network in between.
 @MainActor
 private final class Page {
-    var fields: JSONObject = [:], items: [JSONObject] = [], names: [String] = [], rows: [String] = []
+    let chat = RemoteChat(), git = RemoteGit()
+    var names: [String] = []
     private var pending: [@MainActor () -> Void] = []
     /// A slow phone takes a piece only when `read` is called.
     var isSlow = false
-    private var buffer = ""
+    private var reader = EventReader()
     var stream: PhoneStream!
+    var rows: [String] { git.rows.map(\.subject) }
 
     init(_ feeds: [PhoneFeed]) {
         stream = PhoneStream(device: "d", write: { [weak self] data, done in
             guard let self else { return }
-            buffer += String(decoding: data, as: UTF8.self)
-            while let end = buffer.range(of: "\n\n") {
-                apply(String(buffer[..<end.lowerBound]))
-                buffer.removeSubrange(..<end.upperBound)
+            for event in reader.read(data) {
+                names.append(event.name)
+                chat.apply(event)
+                git.apply(event)
             }
             if isSlow { pending.append(done) } else { Task { done() } }
         }, onClose: {})
@@ -30,34 +32,6 @@ private final class Page {
         pending = []
         all.forEach { $0() }
     }
-
-    private func apply(_ event: String) {
-        let lines = event.components(separatedBy: "\n")
-        guard lines.count == 2, let data = (try? JSONSerialization.jsonObject(with: Data(lines[1].dropFirst(6).utf8))) as? JSONObject else { return }
-        let name = String(lines[0].dropFirst(7))
-        names.append(name)
-        switch name {
-        case "chat.snapshot": (fields, items) = (data["fields"] as? JSONObject ?? [:], data["items"] as? [JSONObject] ?? [])
-        case "chat.changed": fields.merge(data["fields"] as? JSONObject ?? [:]) { $1 }
-        case "chat.text":
-            guard let i = items.firstIndex(where: { $0["id"] as? String == data["id"] as? String }) else { Issue.record("Testo per un elemento mai arrivato"); return }
-            items[i]["text"] = (items[i]["text"] as? String ?? "") + (data["text"] as? String ?? "")
-        case "chat.items":
-            for item in data["set"] as? [JSONObject] ?? [] {
-                if let i = items.firstIndex(where: { $0["id"] as? String == item["id"] as? String }) { items[i] = item } else { items.append(item) }
-            }
-            let removed = data["removed"] as? [String] ?? []
-            items.removeAll { removed.contains($0["id"] as? String ?? "") }
-            if let order = data["order"] as? [String] { items = order.compactMap { id in items.first { $0["id"] as? String == id } } }
-        case "git.snapshot": rows = (data["rows"] as? [JSONObject] ?? []).compactMap { $0["subject"] as? String }
-        case "git.history": rows = rows.prefix(data["from"] as? Int ?? 0) + (data["rows"] as? [JSONObject] ?? []).compactMap { $0["subject"] as? String }
-        default: break
-        }
-    }
-}
-
-private func json(_ value: Any) -> String {
-    (try? JSONSerialization.data(withJSONObject: value, options: .sortedKeys)).map { String(decoding: $0, as: UTF8.self) } ?? ""
 }
 
 @Suite(.timeLimit(.minutes(1))) @MainActor struct PhoneStreamTests {
@@ -92,10 +66,10 @@ private func json(_ value: Any) -> String {
         #expect(page.names.contains("chat.text"))
         try await Task.sleep(for: .milliseconds(200))
         let fresh = Page(try #require(content.feeds(values)))
-        #expect(await eventually { !fresh.items.isEmpty })
-        #expect(chat.items.count > 3 && fresh.items.count == 3)
-        #expect(json(Array(page.items.suffix(3))) == json(fresh.items))
-        #expect(json(page.fields.filter { $0.key != "hasOlder" } as JSONObject) == json(fresh.fields.filter { $0.key != "hasOlder" } as JSONObject))
+        #expect(await eventually { !fresh.chat.items.isEmpty })
+        #expect(chat.items.count > 3 && fresh.chat.items.count == 3)
+        #expect(Array(page.chat.items.suffix(3)) == fresh.chat.items)
+        #expect(page.chat.fields.isSame(as: fresh.chat.fields) && page.chat.clawd as NSDictionary == fresh.chat.clawd as NSDictionary)
         page.stream.close()
         fresh.stream.close()
     }
@@ -110,14 +84,14 @@ private func json(_ value: Any) -> String {
         let project = Project(name: "Prova", path: path, root: "/", location: "", isContainer: false, chats: [])
         let content = PhoneContent(source: PhoneSource(projects: { [project] }, listChats: { _ in [ChatFile(url: file, modified: .now, sizeBytes: 1)] }, chatFolder: folder.path))
         let page = Page(try #require(content.feeds(["view": "chat", "project": PhoneContent.id(path), "chat": "c1"])))
-        #expect(await eventually { page.items.count == 1 })
+        #expect(await eventually { page.chat.items.count == 1 })
         try await Task.sleep(for: .milliseconds(500)) // the system tells late about what happened just before watching
         let handle = try FileHandle(forWritingTo: file)
         try handle.seekToEnd()
         try handle.write(contentsOf: line(2))
         try handle.close()
-        for _ in 0..<300 where page.items.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(page.items.compactMap { $0["text"] as? String } == ["Messaggio 1", "Messaggio 2"])
+        for _ in 0..<300 where page.chat.items.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(page.chat.items.compactMap { if case .user(let text, _, _, _) = $0.content { text } else { nil } } == ["Messaggio 1", "Messaggio 2"])
         #expect(page.names.count { $0 == "chat.snapshot" } == 1)
         page.stream.close()
     }
@@ -155,5 +129,15 @@ private func json(_ value: Any) -> String {
     @Test func onlyTheStateOfGitCausesAReading() {
         for path in ["HEAD", "index", "refs/heads/main", "packed-refs", "logs/HEAD", "MERGE_HEAD", "rebase-merge/done"] { #expect(GitRepository.isState(path), "\(path)") }
         for path in ["objects/ab/cdef", "index.lock", "refs/heads/main.lock", "logs/refs/heads/main", "COMMIT_EDITMSG"] { #expect(!GitRepository.isState(path), "\(path)") }
+    }
+}
+
+private extension RemoteChatFields {
+    /// Apart from `hasOlder`: the older page has more items than the new one asks for.
+    func isSame(as other: Self) -> Bool {
+        func parts(_ f: Self) -> [String: String] {
+            Dictionary(uniqueKeysWithValues: Mirror(reflecting: f).children.compactMap { c in c.label.map { ($0, "\(c.value)") } }.filter { $0.0 != "hasOlder" })
+        }
+        return parts(self) == parts(other)
     }
 }

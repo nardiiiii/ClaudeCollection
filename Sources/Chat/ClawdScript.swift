@@ -69,12 +69,12 @@ final class ClawdStage: ObservableObject {
 
     static func room(in width: Double) -> Int { max(0, min(5, Int((width - Self.width) / helperWidth))) }
 
-    func start(chat: String, doing: ClawdDoing, outfit: String, room: Int) {
+    func start(chat: String, doing: JSONObject, outfit: String, room: Int) {
         self.room = room
-        stage = ClawdScript.library?.invokeMethod("stage", withArguments: [doing.json, outfit, room, Self.visited.insert(chat).inserted])
+        stage = ClawdScript.library?.invokeMethod("stage", withArguments: [doing, outfit, room, Self.visited.insert(chat).inserted])
     }
 
-    func hear(_ doing: ClawdDoing) { stage?.invokeMethod("hear", withArguments: [doing.json]) }
+    func hear(_ doing: JSONObject) { stage?.invokeMethod("hear", withArguments: [doing]) }
     func wear(_ outfit: String) { stage?.invokeMethod("wear", withArguments: [outfit]) }
     func click(_ point: CGPoint, isStill: Bool) { stage?.invokeMethod("click", withArguments: [point.x, point.y, isStill]) }
 

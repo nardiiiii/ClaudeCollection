@@ -58,11 +58,11 @@ private struct Clawd: View {
         }
         .popover(isPresented: $showsWardrobe, arrowEdge: .top) { ClawdWardrobeView() }
         .accessibilityHidden(true) // the chat already says all this in words
-        .onChange(of: doing) { stage.hear(doing) }
+        .onChange(of: doing) { stage.hear(doing.json) }
         .onChange(of: outfit) { stage.wear(outfit) }
         .onChange(of: room) { stage.resize(room: room, isStill: isStill) }
         .task {
-            stage.start(chat: chat.id, doing: doing, outfit: outfit, room: room)
+            stage.start(chat: chat.id, doing: doing.json, outfit: outfit, room: room)
             while !Task.isCancelled {
                 // Nobody sees him while the window is covered.
                 guard NSApp.occlusionState.contains(.visible) else { try? await Task.sleep(for: .milliseconds(500)); continue }

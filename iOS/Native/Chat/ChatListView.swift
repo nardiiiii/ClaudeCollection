@@ -1,0 +1,128 @@
+import SwiftUI
+
+/// The chats of one project on a Mac, by day, as the chat list of the Mac shows them.
+struct ChatListView: View {
+    let session: MacSession
+    let project: String
+    @Environment(AppModel.self) private var model
+    /// The last list received: the Mac drops its list while another view is open, and the rows must not flash back.
+    @State private var kept: [RemoteChatSummary]?
+    @State private var filter = ""
+
+    init(session: MacSession, project: String) {
+        self.session = session
+        self.project = project
+    }
+
+    /// The list may still be the one of the project open before.
+    private var current: [RemoteChatSummary]? { session.view == .project(project) ? session.chats : nil }
+    private var name: String { session.overview?.projects[project]?.name ?? "" }
+
+    var body: some View {
+        Group {
+            if let chats = current ?? kept {
+                list(chats)
+            } else {
+                VStack(spacing: 12) {
+                    if session.goneReason != nil { notice } else if session.isLinked || session.state == .opening { ProgressView("Lettura delle chat…") }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { LinkBar(session: session) }
+        .navigationTitle(name)
+        .navigationSubtitle(session.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: current, initial: true) { _, new in
+            if let new { kept = new }
+        }
+    }
+
+    @ViewBuilder private func list(_ chats: [RemoteChatSummary]) -> some View {
+        if chats.isEmpty {
+            ContentUnavailableView {
+                Label("Ancora nessuna chat", systemImage: "bubble.left.and.bubble.right")
+            } description: {
+                Text("Inizia la prima conversazione con Claude su questo progetto.")
+            }
+        } else if chats.count > 4 {
+            rows(chats).searchable(text: $filter, prompt: "Filtra chat")
+        } else {
+            rows(chats)
+        }
+    }
+
+    private func rows(_ chats: [RemoteChatSummary]) -> some View {
+        let shown = filtered(chats), groups = ChatGroups.groups(shown, date: \.date)
+        return List {
+            if session.goneReason != nil {
+                Section { notice }
+            }
+            if shown.isEmpty {
+                Text("Nessuna chat corrisponde a “\(filter)”.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(groups.indices, id: \.self) { i in
+                Section(groups[i].title) {
+                    ForEach(groups[i].chats) { chat in row(chat) }
+                }
+            }
+        }
+    }
+
+    /// Why the chats are not there any more, and the way to ask again.
+    @ViewBuilder private var notice: some View {
+        if let reason = session.goneReason {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(reason, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
+                Button("Riprova") { session.reload() }
+                    .buttonStyle(.bordered)
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func row(_ chat: RemoteChatSummary) -> some View {
+        Button {
+            model.path.append(Place(mac: session.id, view: .chat(project: project, id: chat.id)))
+        } label: {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(chat.title)
+                        .font(.body.weight(.medium))
+                        .lineLimit(2)
+                    if !chat.last.isEmpty, chat.last != chat.title {
+                        Text(chat.last)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                ActivitySign(activity: chat.activity)
+                if chat.isOpen {
+                    Image(systemName: "bubble.left.fill")
+                        .font(.caption)
+                        .foregroundStyle(.tint)
+                        .accessibilityLabel("Aperta sul Mac")
+                }
+                Text(chat.date.formatted(Calendar.current.isDateInToday(chat.date)
+                                         ? .dateTime.hour().minute()
+                                         : .dateTime.day().month(.abbreviated)))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func filtered(_ chats: [RemoteChatSummary]) -> [RemoteChatSummary] {
+        guard !filter.isEmpty else { return chats }
+        return chats.filter { $0.title.localizedCaseInsensitiveContains(filter) || $0.last.localizedCaseInsensitiveContains(filter) }
+    }
+}

@@ -15,6 +15,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # La nuova app, finché non sostituisce quella pubblicata: qui si controlla solo che si compili. make_ipa.sh ne controlla anche i file.
+      - run: |
+          xcodebuild -project iOS/ClaudeCollection.xcodeproj -scheme Nativa -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath iOS/build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= -quiet build
       - run: ./scripts/make_ipa.sh
       - uses: actions/upload-artifact@v4
         with:

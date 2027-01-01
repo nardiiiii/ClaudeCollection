@@ -294,28 +294,6 @@ private struct ResultImages: View {
     }
 }
 
-/// Output, code or plain text of an action. Asking for consent sets `maxHeight`, so that nothing is left out of sight.
-struct DetailText: View {
-    let text: String
-    var maxHeight: CGFloat?
-    var language: CodeLanguage?
-    var wraps = false
-    @State private var colored: AttributedString?
-
-    var body: some View {
-        let (clip, isCut) = TextPanel.clipped(text)
-        TextPanel(text: colored ?? AttributedString(clip), wraps: wraps, isCut: isCut, maxHeight: maxHeight)
-            .task(id: text) {
-                colored = nil
-                let hasCodes = language == nil && AnsiText.hasCodes(clip)
-                guard language != nil || hasCodes else { return }
-                colored = await Task.detached(priority: .userInitiated) {
-                    hasCodes ? AnsiText.attributed(clip) : Highlighter.attributed(clip, language: language)
-                }.value
-            }
-    }
-}
-
 struct NoticeView: View {
     let notice: ChatNotice
     var isActionable = false

@@ -7,11 +7,11 @@ import Testing
 @Suite struct ClawdScriptTests {
     @Test func drawsWhatTheChatIsDoing() {
         let stage = ClawdStage()
-        stage.start(chat: UUID().uuidString, doing: ClawdDoing(), outfit: "", room: 1)
+        stage.start(chat: UUID().uuidString, doing: ClawdDoing().json, outfit: "", room: 1)
         stage.next(isWatched: true, isStill: true)
         let idle = stage.pieces
         #expect(!idle.isEmpty)
-        stage.hear(ClawdDoing(act: "code", task: "code", helpers: [0], born: 1))
+        stage.hear(ClawdDoing(act: "code", task: "code", helpers: [0], born: 1).json)
         for _ in 0..<200 { stage.next(isWatched: true, isStill: true) }
         #expect(stage.pieces.count > idle.count)
     }

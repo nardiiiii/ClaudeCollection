@@ -30,6 +30,7 @@ final class PhoneContent {
     let source: PhoneSource
     let chatFolders: ChatFolders
     let transfers = PhoneTransfers()
+    let attention = PhoneAttention()
     static let gitDefaults = "local.claudeprojects.phone-git"
     /// Chats changed since the Mac listed them, by project. Only for the phones: the Mac refreshes when it becomes active.
     private var newer: [String: [ChatFile]] = [:]
@@ -117,6 +118,11 @@ final class PhoneContent {
         return [
             "accent": Self.accent, "projects": projects, "rows": rows,
             "favorites": ordered(all.filter { favorites.contains($0.path) }).map { Self.id($0.path) },
+            "openChats": open.compactMap { chat -> JSONObject? in
+                guard let p = all.first(where: { Paths.same($0.path, chat.projectPath) }) else { return nil }
+                return ["id": chat.id, "project": Self.id(p.path), "title": chat.title, "activity": chat.isBusy ? chat.isWaiting ? "waiting" : "working" : NSNull() as Any,
+                        "attention": attention.message(of: chat) ?? NSNull()]
+            },
             "limits": source.limits.map { EngineMessages.limits($0, now: .now) } ?? NSNull(),
         ]
     }

@@ -16,10 +16,10 @@
 
 **Scopo**: un secondo target che si compila, accanto all'app attuale.
 
-- [ ] T001 Aggiungere a `iOS/ClaudeCollection.xcodeproj` il target e lo schema condiviso `Nativa`: cartelle sincronizzate `iOS/Native/`, `Sources/Link/` e `Sources/Remote/`, identificativo `local.claudeprojects.ios.dev`, iPhone e iPad, iOS 26, `Resources/web` incluso, nessun team salvato (R7)
-- [ ] T002 [P] Creare `iOS/Native/Info.plist` con i testi di `iOS/App/Info.plist`, più quelli per foto e scatti da allegare, e `iOS/Native/Assets.xcassets` con l'icona attuale
-- [ ] T003 Creare `iOS/Native/NativeApp.swift` con una schermata vuota e compilare lo schema con il comando di `quickstart.md`
-- [ ] T004 [P] Compilare anche lo schema `Nativa` in `.github/workflows/ios.yml`, senza pubblicarlo (FR-011)
+- [X] T001 Aggiungere a `iOS/ClaudeCollection.xcodeproj` il target e lo schema condiviso `Nativa`: cartelle sincronizzate `iOS/Native/`, `Sources/Link/` e `Sources/Remote/`, identificativo `local.claudeprojects.ios.dev`, iPhone e iPad, iOS 26, `Resources/web` incluso, nessun team salvato (R7)
+- [X] T002 [P] Creare `iOS/Native/Info.plist` con i testi di `iOS/App/Info.plist`, più quelli per foto e scatti da allegare, e `iOS/Native/Assets.xcassets` con l'icona attuale
+- [X] T003 Creare `iOS/Native/NativeApp.swift` con una schermata vuota e compilare lo schema con il comando di `quickstart.md`
+- [X] T004 [P] Compilare anche lo schema `Nativa` in `.github/workflows/ios.yml`, senza pubblicarlo (FR-011)
 
 ---
 
@@ -27,13 +27,13 @@
 
 **Scopo**: tipi e disegno comuni, aggiunte di base sul Mac. ⚠️ Nessuna storia può iniziare prima. Nessuna regola cambia.
 
-- [ ] T005 Spostare `JSONObject` da `Sources/Chat/ClaudeProtocol.swift` a `Sources/Platform/Json.swift`, e creare `Sources/Platform/Look.swift` con i nomi comuni di colori e immagini, escluso dal motore in `Package.swift` (R2)
-- [ ] T006 [P] Rendere compilabili per iOS `Sources/Chat/Highlighter.swift`, `Markdown.swift`, `AnsiText.swift`, `WebRenderer.swift` e `ClawdScript.swift`, separando ciò che è solo del Mac. Se uno non si adatta, condividerne la parte senza vista (R2, FR-002)
-- [ ] T007 [P] Creare `Sources/Projects/ChatGroups.swift` con i gruppi per data oggi in `Sources/Chat/ChatListPanel.swift`, e usarlo lì
-- [ ] T008 Aggiungere al target `Nativa`, uno per uno, i file condivisi di R1, e a `scripts/make_ipa.sh` il controllo che ferma la preparazione se ne trova uno vietato (`contracts/shared-code.md`, regola 4, FR-008, FR-009, FR-014)
-- [ ] T009 Aggiungere a `Sources/Phone/PhoneServer.swift` `name` e `features` in `/api/mac`, e a `Sources/Phone/PhoneContent.swift` `openChats` in `overview` (`contracts/mac-api.md`)
-- [ ] T010 Tenere in `Sources/Phone/PhoneContent.swift` l'ultimo avviso di ogni chat aperta, da `ChatManager.onEvent` in `Sources/App.swift`, secondo `data-model.md`, `Avviso.id`, `Avviso.kind`, `Avviso.date` e le regole di quando si toglie (R10)
-- [ ] T011 Verificare `swift build`, il motore e i due schemi di `iOS/ClaudeCollection.xcodeproj` (FR-012)
+- [X] T005 Spostare `JSONObject` da `Sources/Chat/ClaudeProtocol.swift` a `Sources/Platform/Json.swift`, e creare `Sources/Platform/Look.swift` con i nomi comuni di colori e immagini, escluso dal motore in `Package.swift` (R2)
+- [X] T006 [P] Rendere compilabili per iOS `Sources/Chat/Highlighter.swift`, `Markdown.swift`, `AnsiText.swift`, `WebRenderer.swift` e `ClawdScript.swift`, separando ciò che è solo del Mac. Se uno non si adatta, condividerne la parte senza vista (R2, FR-002)
+- [X] T007 [P] Creare `Sources/Projects/ChatGroups.swift` con i gruppi per data oggi in `Sources/Chat/ChatListPanel.swift`, e usarlo lì
+- [X] T008 Aggiungere al target `Nativa`, uno per uno, i file condivisi di R1, e a `scripts/make_ipa.sh` il controllo che ferma la preparazione se ne trova uno vietato (`contracts/shared-code.md`, regola 4, FR-008, FR-009, FR-014)
+- [X] T009 Aggiungere a `Sources/Phone/PhoneServer.swift` `name` e `features` in `/api/mac`, e a `Sources/Phone/PhoneContent.swift` `openChats` in `overview` (`contracts/mac-api.md`)
+- [X] T010 Tenere in `Sources/Phone/PhoneContent.swift` l'ultimo avviso di ogni chat aperta, da `ChatManager.onEvent` in `Sources/App.swift`, secondo `data-model.md`, `Avviso.id`, `Avviso.kind`, `Avviso.date` e le regole di quando si toglie (R10)
+- [X] T011 Verificare `swift build`, il motore e i due schemi di `iOS/ClaudeCollection.xcodeproj` (FR-012)
 
 **Controllo**: app per Mac e app 1.0.1 si comportano come prima.
 
@@ -45,12 +45,12 @@
 
 **Prova indipendente**: T017; poi, con le schermate, confronto affiancato tra Mac e iPhone (`quickstart.md`, "Per storia", 2).
 
-- [ ] T012 [P] [US2] Creare `Sources/Remote/RemoteModels.swift`: elementi, campi, richieste, differenze, limiti e Git nel formato di `specs/003-windows-port/contracts/engine.md`, fuori dal motore in `Package.swift`. Un `kind` ignoto diventa `unknown` e resta visibile (`data-model.md`, "RemoteChat, RemoteGit, RemoteOverview")
-- [ ] T013 [US2] Creare `Sources/Remote/RemoteChat.swift`: istantanea, `chat.text`, `chat.items`, `chat.changed`, agenti e output dei comandi (FR-010)
-- [ ] T014 [P] [US2] Creare `Sources/Remote/RemoteGit.swift`: istantanea, cronologia da una riga in poi, campi cambiati, trasferimenti
-- [ ] T015 [P] [US2] Creare `Sources/Remote/RemoteOverview.swift`: progetti, righe, preferiti, chat aperte, limiti; righe visibili secondo livelli e righe chiuse, con le chat aperte sempre mostrate (R5)
-- [ ] T016 [US2] Creare `Sources/Remote/LiveFeed.swift`: legge il flusso da `MacConnection`, riconosce battito, `hello`, `bye` e `gone`, e segnala il silenzio entro 15 secondi
-- [ ] T017 [US2] Scrivere `Tests/RemoteTests.swift` contro il `PhoneServer` vero: stesso stato di una nuova istantanea, ogni elemento di `EngineMessages` letto, righe uguali a `SidebarNode.visible`. Sostituire il finto telefono di `Tests/PhoneStreamTests.swift`. Eseguire solo `swift test --filter RemoteTests`
+- [X] T012 [P] [US2] Creare `Sources/Remote/RemoteModels.swift`: elementi, campi, richieste, differenze, limiti e Git nel formato di `specs/003-windows-port/contracts/engine.md`, fuori dal motore in `Package.swift`. Un `kind` ignoto diventa `unknown` e resta visibile (`data-model.md`, "RemoteChat, RemoteGit, RemoteOverview")
+- [X] T013 [US2] Creare `Sources/Remote/RemoteChat.swift`: istantanea, `chat.text`, `chat.items`, `chat.changed`, agenti e output dei comandi (FR-010)
+- [X] T014 [P] [US2] Creare `Sources/Remote/RemoteGit.swift`: istantanea, cronologia da una riga in poi, campi cambiati, trasferimenti
+- [X] T015 [P] [US2] Creare `Sources/Remote/RemoteOverview.swift`: progetti, righe, preferiti, chat aperte, limiti; righe visibili secondo livelli e righe chiuse, con le chat aperte sempre mostrate (R5)
+- [X] T016 [US2] Creare `Sources/Remote/LiveFeed.swift`: legge il flusso da `MacConnection`, riconosce battito, `hello`, `bye` e `gone`, e segnala il silenzio entro 15 secondi
+- [X] T017 [US2] Scrivere `Tests/RemoteTests.swift` contro il `PhoneServer` vero: stesso stato di una nuova istantanea, ogni elemento di `EngineMessages` letto, righe uguali a `SidebarNode.visible`. Sostituire il finto telefono di `Tests/PhoneStreamTests.swift`. Eseguire solo `swift test --filter RemoteTests`
 
 **Controllo**: il client vero segue una chat del server vero senza interfaccia.
 
@@ -62,16 +62,16 @@
 
 **Prova indipendente**: app installata e app di sviluppo come due Mac (`quickstart.md`, "Che cosa serve"): espandere entrambi, spegnerne uno.
 
-- [ ] T018 [US4] Estendere `Sources/Link/MacFinder.swift` e la verifica in `Sources/Link/MacConnection.swift` alla ricerca di più identità in un solo giro, senza inviare nulla, con "non trovato" per ciascun Mac alla fine dei suoi indirizzi. L'app 1.0.1 usa ancora la forma attuale (R4, FR-030)
-- [ ] T019 [P] [US4] Creare `iOS/Native/Link/Keychain.swift`: un elemento per Mac secondo `data-model.md`, `Mac ricordato.identity`, `Mac ricordato.key`, `Mac ricordato.port`, `Mac ricordato.address`, `Mac ricordato.networks`, `Mac ricordato.name`, `Mac ricordato.ownName`, `Mac ricordato.order`, `Mac ricordato.added`
-- [ ] T020 [P] [US4] Creare `iOS/Native/LocalState.swift`: file protetto e fuori dai backup con `data-model.md`, `Stato locale.view`, `Stato locale.expanded`, `Stato locale.drafts`, `Stato locale.mutedMacs`; cancellazione per Mac (FR-007, FR-017)
-- [ ] T021 [US4] Creare `Sources/Remote/MacSession.swift`: un Mac con gli stati di `data-model.md`, `MacSession.state`, un solo flusso, richieste con la sola chiave di quel Mac, `MacSession.overview`, `MacSession.canWrite`, `MacSession.boot`, `MacSession.features`, `MacSession.version` e `MacSession.lastData` (FR-029, FR-030)
-- [ ] T022 [US4] Creare `Sources/Remote/MacList.swift`: tutte le sessioni, ricerca comune, vista di dettaglio solo sul Mac davanti, righe con il Mac al livello 0, ricerca tra tutti i Mac con quelli esclusi (FR-019, FR-027, FR-032, FR-033)
-- [ ] T023 [P] [US4] Creare `iOS/Native/Link/PairView.swift`: fotocamera, aggiunta di un Mac senza toccare gli altri, stesso Mac inquadrato due volte, messaggi di errore di oggi
-- [ ] T024 [P] [US4] Creare `iOS/Native/List/MacListView.swift` e `iOS/Native/List/ListRow.swift`: righe di `data-model.md`, "Riga dell'elenco"; espandi e comprimi, attività e avvisi anche a Mac compresso, riordino, nome sul telefono, scollega con conferma (FR-028)
-- [ ] T025 [P] [US4] Creare `iOS/Native/Link/MacHelpView.swift`: motivo per cui un Mac non si trova, "Riprova", indirizzo a mano, revocato, versioni non compatibili, per il solo Mac interessato
-- [ ] T026 [US4] Aggiungere a `Tests/RemoteTests.swift` i casi di più Mac del piano: chiave mai al Mac sbagliato anche con indirizzi scambiati, Mac muto che non ritarda l'altro, due Mac trovati in un giro, stesso percorso su due Mac. Eseguire solo questi
-- [ ] T027 [US4] Creare `iOS/Native/RootView.swift`: navigazione che affianca elenco e contenuto quando c'è spazio, ritorno alla vista salvata, flussi chiusi in secondo piano
+- [X] T018 [US4] Estendere `Sources/Link/MacFinder.swift` e la verifica in `Sources/Link/MacConnection.swift` alla ricerca di più identità in un solo giro, senza inviare nulla, con "non trovato" per ciascun Mac alla fine dei suoi indirizzi. L'app 1.0.1 usa ancora la forma attuale (R4, FR-030)
+- [X] T019 [P] [US4] Creare `iOS/Native/Link/Keychain.swift`: un elemento per Mac secondo `data-model.md`, `Mac ricordato.identity`, `Mac ricordato.key`, `Mac ricordato.port`, `Mac ricordato.address`, `Mac ricordato.networks`, `Mac ricordato.name`, `Mac ricordato.ownName`, `Mac ricordato.order`, `Mac ricordato.added`
+- [X] T020 [P] [US4] Creare `iOS/Native/LocalState.swift`: file protetto e fuori dai backup con `data-model.md`, `Stato locale.view`, `Stato locale.expanded`, `Stato locale.drafts`, `Stato locale.mutedMacs`; cancellazione per Mac (FR-007, FR-017)
+- [X] T021 [US4] Creare `Sources/Remote/MacSession.swift`: un Mac con gli stati di `data-model.md`, `MacSession.state`, un solo flusso, richieste con la sola chiave di quel Mac, `MacSession.overview`, `MacSession.canWrite`, `MacSession.boot`, `MacSession.features`, `MacSession.version` e `MacSession.lastData` (FR-029, FR-030)
+- [X] T022 [US4] Creare `Sources/Remote/MacList.swift`: tutte le sessioni, ricerca comune, vista di dettaglio solo sul Mac davanti, righe con il Mac al livello 0, ricerca tra tutti i Mac con quelli esclusi (FR-019, FR-027, FR-032, FR-033)
+- [X] T023 [P] [US4] Creare `iOS/Native/Link/PairView.swift`: fotocamera, aggiunta di un Mac senza toccare gli altri, stesso Mac inquadrato due volte, messaggi di errore di oggi
+- [X] T024 [P] [US4] Creare `iOS/Native/List/MacListView.swift` e `iOS/Native/List/ListRow.swift`: righe di `data-model.md`, "Riga dell'elenco"; espandi e comprimi, attività e avvisi anche a Mac compresso, riordino, nome sul telefono, scollega con conferma (FR-028)
+- [X] T025 [P] [US4] Creare `iOS/Native/Link/MacHelpView.swift`: motivo per cui un Mac non si trova, "Riprova", indirizzo a mano, revocato, versioni non compatibili, per il solo Mac interessato
+- [X] T026 [US4] Aggiungere a `Tests/RemoteTests.swift` i casi di più Mac del piano: chiave mai al Mac sbagliato anche con indirizzi scambiati, Mac muto che non ritarda l'altro, due Mac trovati in un giro, stesso percorso su due Mac. Eseguire solo questi
+- [X] T027 [US4] Creare `iOS/Native/RootView.swift`: navigazione che affianca elenco e contenuto quando c'è spazio, ritorno alla vista salvata, flussi chiusi in secondo piano
 
 **Controllo**: due Mac nell'elenco, uguali a ciascun Mac; spegnerne uno non tocca l'altro.
 
@@ -83,14 +83,14 @@
 
 **Prova indipendente**: prova A di `quickstart.md`.
 
-- [ ] T028 [P] [US1] Creare `iOS/Native/Chat/ChatListView.swift`: chat di un progetto a gruppi, con `ChatGroups` e filtro
-- [ ] T029 [US1] Creare `iOS/Native/Chat/ConversationList.swift`: `LazyVStack` con righe confrontabili, posizione conservata, messaggi precedenti, "vai in fondo" (R6)
-- [ ] T030 [P] [US1] Creare `iOS/Native/Chat/MessageRows.swift`: messaggi dell'utente e di Claude, ragionamento, avvisi, elementi sconosciuti; selezione, copia e condivisione (FR-004)
-- [ ] T031 [P] [US1] Creare `iOS/Native/Chat/ToolRow.swift`: azioni con esito, elenchi di attività, fonti, risposte, immagini, codice, testi lunghi con il resto su richiesta; HTML solo come codice (FR-021)
-- [ ] T032 [P] [US1] Creare `iOS/Native/Chat/DiffView.swift`: differenze leggibili su schermo stretto, parti cambiate in evidenza
-- [ ] T033 [P] [US1] Creare `iOS/Native/Chat/Pictures.swift`: ingrandimento, immagini del Mac, immagini su internet solo dopo avere mostrato l'indirizzo completo (FR-018); link aperti nel browser
-- [ ] T034 [US1] Creare `iOS/Native/Chat/ChatView.swift`: titolo con progetto e Mac, stato del collegamento con l'ora degli ultimi dati, vista non più disponibile (FR-001)
-- [ ] T035 [US1] Preparare con uno script una chat di prova da 2.000 messaggi con ogni tipo di contenuto in `scripts/make_long_chat.py`, e provarla nel simulatore
+- [X] T028 [P] [US1] Creare `iOS/Native/Chat/ChatListView.swift`: chat di un progetto a gruppi, con `ChatGroups` e filtro
+- [X] T029 [US1] Creare `iOS/Native/Chat/ConversationList.swift`: `LazyVStack` con righe confrontabili, posizione conservata, messaggi precedenti, "vai in fondo" (R6)
+- [X] T030 [P] [US1] Creare `iOS/Native/Chat/MessageRows.swift`: messaggi dell'utente e di Claude, ragionamento, avvisi, elementi sconosciuti; selezione, copia e condivisione (FR-004)
+- [X] T031 [P] [US1] Creare `iOS/Native/Chat/ToolRow.swift`: azioni con esito, elenchi di attività, fonti, risposte, immagini, codice, testi lunghi con il resto su richiesta; HTML solo come codice (FR-021)
+- [X] T032 [P] [US1] Creare `iOS/Native/Chat/DiffView.swift`: differenze leggibili su schermo stretto, parti cambiate in evidenza
+- [X] T033 [P] [US1] Creare `iOS/Native/Chat/Pictures.swift`: ingrandimento, immagini del Mac, immagini su internet solo dopo avere mostrato l'indirizzo completo (FR-018); link aperti nel browser
+- [X] T034 [US1] Creare `iOS/Native/Chat/ChatView.swift`: titolo con progetto e Mac, stato del collegamento con l'ora degli ultimi dati, vista non più disponibile (FR-001)
+- [X] T035 [US1] Preparare con uno script una chat di prova da 2.000 messaggi con ogni tipo di contenuto in `scripts/make_long_chat.py`, e provarla nel simulatore
 
 **⛔ T036 decide se continuare**
 

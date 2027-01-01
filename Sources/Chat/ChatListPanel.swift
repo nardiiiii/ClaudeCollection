@@ -59,7 +59,7 @@ struct ChatListPanel: View {
                         .padding(.vertical, 12)
                 }
 
-                ForEach(Self.groups(sessions), id: \.0) { title, items in
+                ForEach(ChatGroups.groups(sessions, date: \.modified), id: \.title) { title, items in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(title)
                             .font(.subheadline.weight(.semibold))
@@ -90,23 +90,6 @@ struct ChatListPanel: View {
     private func activity(of s: ChatSession) -> ProjectActivity? {
         guard let c = chats.chat(id: s.id), c.isBusy else { return nil }
         return c.isWaiting ? .waiting : .working
-    }
-
-    static func groups(_ sessions: [ChatSession]) -> [(String, [ChatSession])] {
-        let cal = Calendar.current
-        var order: [String] = []
-        var dict: [String: [ChatSession]] = [:]
-        for s in sessions {
-            let key: String
-            if cal.isDateInToday(s.modified) { key = "Oggi" }
-            else if cal.isDateInYesterday(s.modified) { key = "Ieri" }
-            else if let d = cal.dateComponents([.day], from: s.modified, to: .now).day, d < 7 { key = "Ultimi 7 giorni" }
-            else if let d = cal.dateComponents([.day], from: s.modified, to: .now).day, d < 30 { key = "Ultimi 30 giorni" }
-            else { key = s.modified.formatted(.dateTime.month(.wide).year()).capitalized }
-            if dict[key] == nil { order.append(key) }
-            dict[key, default: []].append(s)
-        }
-        return order.map { ($0, dict[$0]!) }
     }
 }
 

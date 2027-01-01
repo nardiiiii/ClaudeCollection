@@ -45,7 +45,10 @@ final class MacConnection: @unchecked Sendable {
     /// Nil if the answer lasts until the Mac closes, as the stream of the news does.
     private var remaining: Int?
 
-    init(_ host: MacHost) {
+    convenience init(_ host: MacHost) { self.init(address: host.address, port: host.port, identities: [host.identity]) }
+
+    /// Any of `identities` is good: a search looks for several Macs at once. Which one answered is in `found`.
+    init(address: IPv4, port: UInt16, identities: Set<Data>) {
         let tls = NWProtocolTLS.Options(), options = tls.securityProtocolOptions
         let seen = Verdict()
         verdict = seen
@@ -54,20 +57,20 @@ final class MacConnection: @unchecked Sendable {
         sec_protocol_options_set_tls_resumption_enabled(options, false)
         sec_protocol_options_set_verify_block(options, { _, trust, answer in
             let chain = SecTrustCopyCertificateChain(sec_trust_copy_ref(trust).takeRetainedValue()) as? [SecCertificate]
-            let isMac = chain?.first.flatMap(MacIdentity.fingerprint(of:)) == host.identity
-            if !isMac { seen.isStranger = true }
-            answer(isMac)
+            let who = chain?.first.flatMap(MacIdentity.fingerprint(of:)).flatMap { identities.contains($0) ? $0 : nil }
+            if who == nil { seen.isStranger = true }
+            seen.found = who
+            answer(who != nil)
         }, queue)
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         tcp.enableKeepalive = true
         (tcp.keepaliveIdle, tcp.keepaliveInterval, tcp.keepaliveCount) = (10, 5, 3)
-        let port = NWEndpoint.Port(rawValue: host.port) ?? 1
-        connection = NWConnection(host: NWEndpoint.Host(host.address.description), port: port, using: NWParameters(tls: tls, tcp: tcp))
+        connection = NWConnection(host: NWEndpoint.Host(address.description), port: NWEndpoint.Port(rawValue: port) ?? 1, using: NWParameters(tls: tls, tcp: tcp))
     }
 
     /// Written by the check of the certificate, which cannot reach `self` while it is being made. Same queue.
-    private final class Verdict: @unchecked Sendable { var isStranger = false }
+    private final class Verdict: @unchecked Sendable { var isStranger = false; var found: Data? }
     private let verdict: Verdict
 
     deinit { connection.cancel() }
@@ -185,17 +188,21 @@ final class MacConnection: @unchecked Sendable {
     }
 
     /// A short question with its whole answer.
-    static func ask(_ host: MacHost, _ request: MacRequest, within seconds: TimeInterval) async throws -> (status: Int, body: Data) {
+    static func ask(_ host: MacHost, _ request: MacRequest, within seconds: TimeInterval, atMost maximum: Int = 1 << 20) async throws -> (status: Int, body: Data) {
         let c = MacConnection(host)
         defer { c.cancel() }
         try await c.open(within: seconds)
-        let limit = Task { try await Task.sleep(for: .seconds(10)); c.cancel() } // the Mac may stop answering halfway
+        // The Mac may stop answering halfway; a long answer may take its time, as long as it goes on.
+        func patience() -> Task<Void, Error> { Task { try await Task.sleep(for: .seconds(10)); c.cancel() } }
+        var limit = patience()
         defer { limit.cancel() }
         let head = try await c.send(request)
         var body = Data()
         while let piece = try await c.next() {
             body += piece
-            guard body.count <= 1 << 20 else { throw LinkFailure.broken }
+            limit.cancel()
+            limit = patience()
+            guard body.count <= maximum else { throw LinkFailure.broken }
         }
         return (head.status, body)
     }
@@ -206,4 +213,16 @@ final class MacConnection: @unchecked Sendable {
         defer { c.cancel() }
         do { try await c.open(within: seconds); return nil } catch { return error as? LinkFailure ?? .silent }
     }
+
+    /// Which of several Macs is at that address. Nothing is sent, so none of them learns about the others.
+    static func probe(_ address: IPv4, port: UInt16, identities: Set<Data>, within seconds: TimeInterval) async -> Result<Data, LinkFailure> {
+        let c = MacConnection(address: address, port: port, identities: identities)
+        defer { c.cancel() }
+        do {
+            try await c.open(within: seconds)
+            return c.verdictFound.map(Result.success) ?? .failure(.stranger)
+        } catch { return .failure(error as? LinkFailure ?? .silent) }
+    }
+
+    private var verdictFound: Data? { queue.sync { verdict.found } }
 }

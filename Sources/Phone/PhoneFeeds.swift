@@ -45,6 +45,7 @@ final class PhoneOverviewFeed: PhoneFeed {
     override func start() -> Bool {
         content.source.changes.sink { [weak self] in self?.changed() }.store(in: &sinks)
         content.source.manager?.objectWillChange.sink { [weak self] in self?.changed() }.store(in: &sinks)
+        content.attention.objectWillChange.sink { [weak self] in self?.changed() }.store(in: &sinks)
         content.chatFolders.follow(self) { [weak self] _ in self?.changed() }
         return true // the lists can also be refreshed by hand
     }

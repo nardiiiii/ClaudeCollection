@@ -214,6 +214,7 @@ struct CodeBlock: View {
     @State private var showsSource = false
     @State private var isInvalid = false
     @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .callout) private var lineHeight = Look.calloutLine
 
     /// What the code draws, when it is a picture and is complete.
     private var drawing: WebRenderer.Source? {
@@ -237,11 +238,13 @@ struct CodeBlock: View {
                         .buttonStyle(.borderless)
                         .font(.caption)
                 }
+                #if os(macOS) // on the iPhone a page written by Claude is shown only as code
                 if !isStreaming, ["html", "htm"].contains(language?.lowercased()) {
                     HTMLPreviewButton(html: code).buttonStyle(.borderless).font(.caption)
                 }
+                #endif
                 Button {
-                    Store.copy(code)
+                    Look.copy(code)
                     copied = true
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 } label: {
@@ -274,7 +277,7 @@ struct CodeBlock: View {
         ScrollView(.horizontal) {
             Text(colored ?? AttributedString(code))
                 .font(.system(.callout, design: .monospaced))
-                .lineHeight(.exact(points: 17)) // see `TextPanel`
+                .lineHeight(.exact(points: lineHeight)) // see `TextPanel`
                 .textSelection(.enabled)
                 .padding(10)
         }

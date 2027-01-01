@@ -30,6 +30,10 @@ Su un iPhone vero, con `./scripts/dev.sh` attivo sul Mac.
 | 5 | Due Mac collegati, entrambi espansi | stesse cartelle, ordine e preferiti di ciascun Mac |
 | 6 | Spegni un Mac e riapri l'app | l'altro è utilizzabile entro 2 secondi; quello spento offre aiuto |
 
+Per la prova 1: `python3 scripts/make_long_chat.py CARTELLA_DEL_PROGETTO` crea la chat, con `--togli` la cancella.
+
+Nel simulatore (2027-01-01, non sostituisce l'iPhone vero): 2.007 messaggi scorsi fino al primo, blocco peggiore 167 ms; posizione ferma quando arrivano messaggi sopra e sotto; due Mac insieme e uno spento; iPad, aspetto scuro e testo grande. Non provati: selezione del testo, risposta in diretta di Claude, tempi di apertura.
+
 Se 1 o 2 non riescono si passa a `UICollectionView` (research R6) **prima** di costruire il resto.
 
 ## Prova P: notifiche con il sideload, prima del passo 7

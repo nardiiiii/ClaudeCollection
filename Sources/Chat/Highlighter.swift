@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 extension Highlighter {
@@ -10,7 +9,7 @@ extension Highlighter {
     nonisolated(unsafe) private static let linesCache: NSCache<NSString, LinesEntry> = makeCache()
     private static let colors: [CodeTokenKind: Color] = Dictionary(uniqueKeysWithValues: [
         CodeTokenKind.keyword, .string, .comment, .number,
-    ].map { ($0, Color(nsColor: dynamicColor($0))) })
+    ].map { ($0, dynamicColor($0)) })
 
     static func attributed(_ code: String, language: CodeLanguage?) -> AttributedString {
         guard let language, code.utf16.count <= maxUnits else { return AttributedString(code) }
@@ -35,18 +34,14 @@ extension Highlighter {
     static func color(_ kind: CodeTokenKind) -> Color { colors[kind] ?? .primary }
 
     /// The color of a token kind in one appearance; `dark` picks the dark variant.
-    static func nsColor(_ kind: CodeTokenKind, dark: Bool) -> NSColor {
+    static func nsColor(_ kind: CodeTokenKind, dark: Bool) -> SystemColor {
         let hex = dark ? darkHex(kind) : lightHex(kind)
-        return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+        return SystemColor(red: CGFloat((hex >> 16) & 0xFF) / 255,
                        green: CGFloat((hex >> 8) & 0xFF) / 255,
                        blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 
-    private static func dynamicColor(_ kind: CodeTokenKind) -> NSColor {
-        NSColor(name: nil) { appearance in
-            nsColor(kind, dark: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
-        }
-    }
+    private static func dynamicColor(_ kind: CodeTokenKind) -> Color { Look.color { nsColor(kind, dark: $0) } }
 
     private static func lightHex(_ kind: CodeTokenKind) -> UInt32 {
         switch kind {

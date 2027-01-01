@@ -321,6 +321,7 @@ final class Store: ObservableObject {
     }
 
     private func chatChanged(_ chat: LiveChat, _ event: LiveChat.Event) {
+        phone.happened(event, in: chat)
         if event == .finished || event == .failed {
             refreshSessions(of: chat.projectPath)
             git.chatFinished(in: chat.projectPath)
@@ -340,10 +341,7 @@ final class Store: ObservableObject {
         }
     }
 
-    static func copy(_ s: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(s, forType: .string)
-    }
+    static func copy(_ s: String) { Look.copy(s) }
     static func reveal(_ path: String) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }

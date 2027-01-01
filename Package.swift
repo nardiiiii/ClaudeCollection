@@ -20,6 +20,7 @@ func engine() -> Package { Package(
             name: "ClaudeCollection",
             dependencies: ["CPlatform"],
             path: "Sources",
+            exclude: ["Platform/Look.swift"], // names of SwiftUI, AppKit and UIKit
             sources: ["Engine", "Platform", "Projects"]
                 + ["ChatManager", "ClaudeLocator", "ClaudeProcess", "ClaudeProtocol", "ClawdDoing", "CodeTokens", "FileDiff", "LiveChat", "MessageAttachments",
                    "PromptHistory", "ShellOutput", "SlashSearch", "ToolDescription", "ToolDetails", "TranscriptReader"].map { "Chat/\($0).swift" }

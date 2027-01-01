@@ -114,9 +114,10 @@ struct TextPanel: View {
     /// Scrolls within this height from the start, without hiding that there is more.
     var maxHeight: CGFloat?
     @State private var showsAll = false
+    /// Follows the size of the text chosen by the user, where there is one.
+    @ScaledMetric(relativeTo: .caption) private var lineHeight = Look.captionLine
 
     private static let shownLines = 12
-    private static let lineHeight: CGFloat = 14
     private static let openHeight: CGFloat = 480
 
     var body: some View {
@@ -125,7 +126,7 @@ struct TextPanel: View {
         let isLong = lines > Self.shownLines || wraps && text.characters.count > Self.shownLines * 110
         let isShort = maxHeight == nil && isLong && !showsAll
         VStack(alignment: .leading, spacing: 0) {
-            panel(isShort ? beginning : text, height: CGFloat(isShort ? 0 : lines) * Self.lineHeight + 16, isLong: isLong && !isShort)
+            panel(isShort ? beginning : text, height: CGFloat(isShort ? 0 : lines) * lineHeight + 16, isLong: isLong && !isShort)
             if isCut, !isShort {
                 Text("Il testo continua, ma è troppo lungo per mostrarlo tutto.")
                     .font(.caption).foregroundStyle(.secondary).padding([.horizontal, .bottom], 8)
@@ -152,7 +153,7 @@ struct TextPanel: View {
         } else if height > limit {
             ScrollView([.vertical, .horizontal]) { content(shown) }.defaultScrollAnchor(.topLeading)
                 // Half a line at the edge says that there is more.
-                .frame(height: (((limit - 8) / Self.lineHeight - 0.5).rounded(.down) + 0.5) * Self.lineHeight + 8)
+                .frame(height: (((limit - 8) / lineHeight - 0.5).rounded(.down) + 0.5) * lineHeight + 8)
         } else {
             ScrollView(.horizontal) { content(shown) }.fixedSize(horizontal: false, vertical: true)
         }
@@ -174,7 +175,7 @@ struct TextPanel: View {
             }
             .font(.system(.caption, design: .monospaced))
             // Left to itself, selectable text is drawn lower than plain text: its last line is cut and the numbers are not aligned.
-            .lineHeight(.exact(points: Self.lineHeight))
+            .lineHeight(.exact(points: lineHeight))
             .padding(8)
         }
     }
@@ -212,6 +213,28 @@ struct NumberedCodeView: View {
                 colored = nil
                 guard let language = CodeLanguage(path: code.path) else { return }
                 colored = await Task.detached(priority: .userInitiated) { Highlighter.attributed(shown, language: language) }.value
+            }
+    }
+}
+
+/// Output, code or plain text of an action. Asking for consent sets `maxHeight`, so that nothing is left out of sight.
+struct DetailText: View {
+    let text: String
+    var maxHeight: CGFloat?
+    var language: CodeLanguage?
+    var wraps = false
+    @State private var colored: AttributedString?
+
+    var body: some View {
+        let (clip, isCut) = TextPanel.clipped(text)
+        TextPanel(text: colored ?? AttributedString(clip), wraps: wraps, isCut: isCut, maxHeight: maxHeight)
+            .task(id: text) {
+                colored = nil
+                let hasCodes = language == nil && AnsiText.hasCodes(clip)
+                guard language != nil || hasCodes else { return }
+                colored = await Task.detached(priority: .userInitiated) {
+                    hasCodes ? AnsiText.attributed(clip) : Highlighter.attributed(clip, language: language)
+                }.value
             }
     }
 }
