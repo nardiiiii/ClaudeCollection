@@ -60,6 +60,15 @@ Altri due risultati della prova, da rispettare:
 
 **Da provare al passo 3**, su un iPhone vero: quanti tentativi insieme regge iOS, i tempi attraverso WireGuard e il primo avviso sul permesso di rete locale. Il simulatore usa la rete del Mac e non dice nulla su questo.
 
+**Esiti su iPhone vero, 2027-01-01** (rete `/24`, 64 tentativi insieme, tempi invariati):
+
+| Prova | Esito |
+|---|---|
+| 1, 2, 3: collegare, riaprire, cambio di indirizzo in casa | riuscite; tempi non annotati |
+| 4 e 6 insieme: 5G con WireGuard, Mac a un altro indirizzo, un estraneo a quello vecchio | trovato in circa 8 secondi; l'estraneo è stato contattato una volta, rifiutato, e non ha ricevuto alcun byte |
+
+Ogni prova è stata fatta una volta, non cinque. In WireGuard gli IP consentiti sull'iPhone devono comprendere tutta la rete di casa (`192.168.1.0/24`): con il solo indirizzo del Mac (`/32`) la ricerca non può riuscire. Va scritto nella guida.
+
 **Alternativa**: Bonjour. Non passa da WireGuard e non mostra più del necessario solo in casa.
 
 ## R7. Porta sul Mac

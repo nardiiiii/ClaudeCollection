@@ -22,6 +22,8 @@
   let keyOf = () => "";
   let sendEvent = () => {};
   let sendState = () => {};
+  let unlinked = () => {}; // the iPhone app checks by itself whether it is still linked
+  let patience = 30000; // for the outcome of an action while the Mac does not answer: the app may be looking for it
   let view = null; // parameters of the followed view
   let overview = null; // version of the lists already received
   let canWrite = false;
@@ -141,7 +143,10 @@
       signal: s.abort.signal,
     });
     if (stream !== s) return;
-    if (response.status === 401) return close(UNLINKED);
+    if (response.status === 401) {
+      unlinked();
+      return close(UNLINKED);
+    }
     if (response.status === 404 && view.view !== "none") {
       // The view no longer exists: say so, then follow only the lists.
       finish();
@@ -199,7 +204,10 @@
     }
     sendEvent(name, body);
     if (stream !== s) return;
-    if (name === "bye") close(BYE[body?.reason] || CLOSED_BY_MAC);
+    if (name === "bye") {
+      if (body?.reason === "revoked") unlinked();
+      close(BYE[body?.reason] || CLOSED_BY_MAC);
+    }
   }
 
   // Visibility: a hidden page makes no attempts; a visible one reconnects at once.
@@ -231,6 +239,8 @@
     keyOf = options.key;
     sendEvent = options.onEvent;
     sendState = options.onState;
+    unlinked = options.onUnlinked || unlinked;
+    patience = options.patience || patience;
     document.addEventListener("visibilitychange", () => (document.hidden ? hide() : show()));
     addEventListener("pageshow", (event) => {
       if (event.persisted) show();
@@ -295,7 +305,7 @@
         await pause(1000);
       } else {
         if (!failingSince) failingSince = Date.now();
-        if (Date.now() - failingSince >= 30000) return { state: "lost" };
+        if (Date.now() - failingSince >= patience) return { state: "lost" };
         await pause(2000);
       }
     }

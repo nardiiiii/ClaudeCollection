@@ -26,6 +26,10 @@ final class MacLink: ObservableObject {
     @Published private(set) var state = State.unlinked
     @Published private(set) var mac: KnownMac?
     @Published private(set) var macVersion = ""
+    /// Grows each time the Mac is found after it was lost: the pages must ask for everything again.
+    @Published private(set) var timesFound = 0
+    /// The pages stay open under the search, so that the view comes back where it was.
+    @Published private(set) var showsPages = false
     /// While a code is being used, and what went wrong with the last one.
     @Published private(set) var isPairing = false
     @Published private(set) var pairingProblem: String?
@@ -36,6 +40,7 @@ final class MacLink: ObservableObject {
     /// Which networks the phone is on: a change is a reason to look again.
     private var place: [LocalNetwork] = []
     private var isActive = false
+    private var isLost = false
 
     /// What `/api/mac` and `/api/pair` say.
     private struct About: Decodable {
@@ -105,6 +110,7 @@ final class MacLink: ObservableObject {
 
     private func look() {
         guard let mac else { return }
+        isLost = true
         search?.cancel()
         guard isOnline else { search = nil; state = .searching(.notFound(.offline)); return }
         search = Task { [weak self] in
@@ -146,13 +152,25 @@ final class MacLink: ObservableObject {
                 guard about.protocol >= LinkProtocol.minimum else { state = .incompatible(isAppOld: false); return nil }
                 macVersion = about.version ?? ""
                 remember(address, about.known)
-                state = .linked(address)
-            case 401: state = .revoked
+                show(address)
+            case 401: state = .revoked; showsPages = false
             case 426: state = .incompatible(isAppOld: true)
             default: return .broken
             }
             return nil
         } catch { return error as? LinkFailure ?? .broken }
+    }
+
+    private func show(_ address: IPv4) {
+        state = .linked(address)
+        showsPages = true
+        if isLost { isLost = false; timesFound += 1 }
+    }
+
+    /// For what the pages ask: nil while the Mac is being looked for.
+    var host: MacHost? {
+        guard let mac, case .linked(let address) = state else { return nil }
+        return MacHost(address: address, port: mac.port, identity: mac.identity)
     }
 
     private func remember(_ address: IPv4, _ networks: [LocalNetwork]) {
@@ -226,7 +244,7 @@ final class MacLink: ObservableObject {
             search = nil
             mac = linked
             macVersion = about.version ?? ""
-            state = .linked(code.address)
+            show(code.address)
             return nil
         } catch {
             switch error as? LinkFailure {
@@ -245,6 +263,7 @@ final class MacLink: ObservableObject {
         mac = nil
         macVersion = ""
         pairingProblem = nil
+        showsPages = false
         state = .unlinked
     }
 }

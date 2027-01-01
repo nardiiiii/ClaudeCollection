@@ -1,0 +1,3 @@
+// Il team di sviluppo è personale: sta in Local.xcconfig, che Git ignora.
+// Contenuto: DEVELOPMENT_TEAM = <il tuo>
+#include? "Local.xcconfig"

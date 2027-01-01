@@ -1,8 +1,12 @@
 "use strict";
 // The page of the phone: sidebar, navigation and chats. files.js and git.js add their own pages; live.js brings the news.
 // ---- Access. The key stays in the address too: an icon on the Home Screen has a storage of its own and only keeps the address. ----
-let key = new URLSearchParams(location.search).get("k") || localStorage.getItem("key") || "";
+// In the iPhone app the real key never gets here: `collectionApp.token` stands for it, and the app swaps it on the way to the Mac.
+const app = window.collectionApp || null;
+const tell = message => window.webkit.messageHandlers.app.postMessage(message);
+let key = app ? app.token : new URLSearchParams(location.search).get("k") || localStorage.getItem("key") || "";
 function keep(k) {
+  if (app) return;
   key = k;
   localStorage.setItem("key", k);
   history.replaceState(history.state, "", `/?k=${k}`);
@@ -172,7 +176,8 @@ function drawSide() {
   if (!side.contains(document.activeElement) || document.activeElement.tagName !== "INPUT") {
     side.replaceChildren(
       ...(tip ? [el("div", "tip", tip)] : []),
-      el("div", "bar", el("span", "grow cut", "\u00a0ClaudeCollection"), iconTap("arrow.clockwise", "Aggiorna", () => reload())), links[0],
+      el("div", "bar", el("span", "grow cut", "\u00a0ClaudeCollection"), iconTap("arrow.clockwise", "Aggiorna", () => reload()),
+        app && iconTap("gearshape", "Impostazioni", () => tell({ type: "settings" }))), links[0],
       limitsPanel(overview.limits), searchField("Cerca", filter, v => { filter = v; drawList(list); }), list);
     drawList(list);
     list.scrollTop = top;
@@ -309,6 +314,7 @@ function inside(project, path) {
 }
 function decoded(address) { try { return decodeURIComponent(address); } catch { return address; } }
 function copy(text) { // the clipboard API needs an encrypted address
+  if (app) { tell({ type: "copy", text: String(text) }); return; }
   const area = el("textarea");
   area.value = text;
   area.style.cssText = "position:fixed;opacity:0";
@@ -647,7 +653,7 @@ function go(v, replaces = false) {
 addEventListener("popstate", e => { if (overview) show(e.state || { page: "home" }, true); });
 
 async function start() {
-  const code = location.hash.slice(1);
+  const code = app ? "" : location.hash.slice(1);
   if (code) {
     history.replaceState(null, "", "/");
     const answer = await fetch("/api/pair", { method: "POST", headers: { Authorization: `Bearer ${code}` } }).catch(() => null);
@@ -663,8 +669,10 @@ async function start() {
   side.replaceChildren(spinner());
   if (await loadSide()) show(history.state && history.state.page ? history.state : view);
 }
+/// The app found the Mac again, maybe at another address.
+if (app) app.found = () => overview ? reload() : start();
 // The other scripts add their pages first.
 addEventListener("DOMContentLoaded", () => {
-  Live.start({ key: () => key, onEvent: receive, onState: linkChanged });
+  Live.start({ key: () => key, onEvent: receive, onState: linkChanged, onUnlinked: app && (() => tell({ type: "unlinked" })), patience: app ? 90000 : 30000 });
   start();
 });

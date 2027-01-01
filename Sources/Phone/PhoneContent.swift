@@ -67,6 +67,10 @@ final class PhoneContent {
 
     func answer(_ path: String, _ v: [String: String]) async -> Answer {
         if path == "/api/overview" { return .json(overview()) }
+        // The iPhone app draws the symbols by itself, but only the Mac has the icons of its files.
+        if path == "/api/filetype" {
+            return PhoneIcons.png(kind: "filetype", name: v["name"] ?? "").map { Answer(type: "image/png", body: $0) } ?? Self.notFound
+        }
         // Only what the app itself lists can be asked for.
         guard let project = project(v["project"]) else { return Self.notFound }
         switch path {

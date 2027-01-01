@@ -113,8 +113,8 @@
 
 **Scopo**: scoprire se la ricerca regge, prima di costruire il resto.
 
-- [ ] T035 Eseguire **con l'utente** le 10 prove del passo 3 di `specs/010-ios-app/quickstart.md` su un iPhone vero, in casa e fuori, e regolare se serve i due valori di `Sources/Link/MacFinder.swift`
-- [ ] T036 Riportare in `specs/010-ios-app/research.md` (R6) tempi misurati ed esiti; se falliscono le prove 3, 4 o 6, **fermarsi** e rivedere il progetto con l'utente
+- [ ] T035 Eseguire **con l'utente** le 10 prove del passo 3 di `specs/010-ios-app/quickstart.md` su un iPhone vero, in casa e fuori, e regolare se serve i due valori di `Sources/Link/MacFinder.swift` — **fatte 1, 2, 3, 4 e 6** il 2027-01-01 (R6); restano 5, 7, 8, 9 e 10, non decisive
+- [X] T036 Riportare in `specs/010-ios-app/research.md` (R6) tempi misurati ed esiti; se falliscono le prove 3, 4 o 6, **fermarsi** e rivedere il progetto con l'utente
 
 ---
 
@@ -124,17 +124,17 @@
 
 **Prova indipendente**: passo 4 di `quickstart.md`.
 
-- [ ] T037 [US4] Includere `Resources/web/phone/` e le librerie comuni di `Resources/web/` nell'app da `iOS/ClaudeCollection.xcodeproj`, senza copiarle (FR-026)
-- [ ] T038 [US4] Creare `iOS/App/PageHandler.swift` secondo `contracts/app-pages.md`: elenco fisso delle pagine, simboli, gettone scambiato con la chiave, inoltro al Mac con flusso e annullamento, politica dei contenuti con `collection:` e `connect-src 'none'` nei riquadri (R4, R5, FR-027)
-- [ ] T039 [US4] Creare `iOS/App/PageView.swift`: `WKWebView` su `collection://app/`, gettone solo alla pagina principale, canale `app` solo da `isMainFrame`, link nel browser dopo un tocco, nessun'altra navigazione
-- [ ] T040 [P] [US4] Rispondere a `GET /api/filetype` in `Sources/Phone/PhoneContent.swift` con le icone di `Sources/Phone/PhoneIcons.swift`
-- [ ] T041 [US4] Adattare `Resources/web/phone/phone.js` all'app senza rompere il portale: chiave dal gettone, nessun collegamento dal browser, pulsante delle impostazioni, avviso `unlinked`, copia tramite l'app
-- [ ] T042 [US4] Adattare `Resources/web/phone/live.js`: messaggi per l'app e `unlinked` su 401 o `bye` `revoked`; l'esito di un'azione si chiede anche dopo un cambio di indirizzo, senza ripeterla
-- [ ] T043 [US4] Mostrare le pagine in `iOS/App/ClaudeCollectionApp.swift` da collegato, lasciandole sotto la ricerca quando il collegamento cade (FR-012)
-- [ ] T044 [P] [US4] Creare `iOS/App/AppLock.swift`: blocco spento all'inizio (`data-model.md`, "Preferenze dell'app", `isLocked`), richiesta all'apertura e dopo 5 minuti, copertura nell'elenco delle app, codice dell'iPhone assente (FR-038)
-- [ ] T045 [US4] Creare `iOS/App/SettingsView.swift`: blocco con la stessa verifica per spegnerlo, scollega (FR-005), indirizzo attuale, versioni di app e Mac
-- [ ] T046 [US4] Controllare nel simulatore iPad nei due orientamenti (FR-039), VoiceOver, testo molto grande e aspetto scuro nelle schermate native (FR-029), e correggere in `iOS/App/` e `Resources/web/phone/phone.css`
-- [ ] T047 [US4] Eseguire il passo 4 di `specs/010-ios-app/quickstart.md`, compreso il blocco HTML che prova a leggere `/api/overview` (FR-025)
+- [X] T037 [US4] Includere `Resources/web/phone/` e le librerie comuni di `Resources/web/` nell'app da `iOS/ClaudeCollection.xcodeproj`, senza copiarle (FR-026)
+- [X] T038 [US4] Creare `iOS/App/PageHandler.swift` secondo `contracts/app-pages.md`: elenco fisso delle pagine, simboli, gettone scambiato con la chiave, inoltro al Mac con flusso e annullamento, politica dei contenuti con `collection:` e `connect-src 'none'` nei riquadri (R4, R5, FR-027)
+- [X] T039 [US4] Creare `iOS/App/PageView.swift`: `WKWebView` su `collection://app/`, gettone solo alla pagina principale, canale `app` solo da `isMainFrame`, link nel browser dopo un tocco, nessun'altra navigazione
+- [X] T040 [P] [US4] Rispondere a `GET /api/filetype` in `Sources/Phone/PhoneContent.swift` con le icone di `Sources/Phone/PhoneIcons.swift`
+- [X] T041 [US4] Adattare `Resources/web/phone/phone.js` all'app senza rompere il portale: chiave dal gettone, nessun collegamento dal browser, pulsante delle impostazioni, avviso `unlinked`, copia tramite l'app
+- [X] T042 [US4] Adattare `Resources/web/phone/live.js`: messaggi per l'app e `unlinked` su 401 o `bye` `revoked`; l'esito di un'azione si chiede anche dopo un cambio di indirizzo, senza ripeterla
+- [X] T043 [US4] Mostrare le pagine in `iOS/App/ClaudeCollectionApp.swift` da collegato, lasciandole sotto la ricerca quando il collegamento cade (FR-012)
+- [X] T044 [P] [US4] Creare `iOS/App/AppLock.swift`: blocco spento all'inizio (`data-model.md`, "Preferenze dell'app", `isLocked`), richiesta all'apertura e dopo 5 minuti, copertura nell'elenco delle app, codice dell'iPhone assente (FR-038)
+- [X] T045 [US4] Creare `iOS/App/SettingsView.swift`: blocco con la stessa verifica per spegnerlo, scollega (FR-005), indirizzo attuale, versioni di app e Mac
+- [ ] T046 [US4] Controllare nel simulatore iPad nei due orientamenti (FR-039), VoiceOver, testo molto grande e aspetto scuro nelle schermate native (FR-029), e correggere in `iOS/App/` e `Resources/web/phone/phone.css` — visti nel simulatore iPad in verticale, aspetto scuro e testo molto grande nelle impostazioni; restano iPad in orizzontale e VoiceOver
+- [ ] T047 [US4] Eseguire il passo 4 di `specs/010-ios-app/quickstart.md`, compreso il blocco HTML che prova a leggere `/api/overview` (FR-025) — nel simulatore, con un progetto finto: chat, file, Git, creazione di un file, riquadro ostile, caduta e ritorno del Mac, revoca; resta la prova su iPhone con progetti veri e Claude al lavoro
 
 **Controllo**: l'app sostituisce il portale nell'uso quotidiano; il portale funziona ancora.
 
