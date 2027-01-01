@@ -1,0 +1,57 @@
+# Guida alle prove: App nativa per iPhone e iPad
+
+## Che cosa serve
+
+- Xcode e i simulatori: già presenti su questo Mac.
+- Un iPhone vero con iOS 26 o successivo; un iPad va bene anche nel simulatore.
+- Per la storia 4, un secondo Mac con ClaudeCollection. In mancanza: l'app installata (porta 47616) e quella di sviluppo (47626) sullo stesso Mac valgono come due Mac, perché hanno identità e porte diverse.
+- Solo per la prova P: un account Apple Developer a pagamento.
+
+## Controlli automatici
+
+```sh
+swift build
+COLLECTION_ENGINE=1 swift build --scratch-path .build-engine
+xcodebuild -project iOS/ClaudeCollection.xcodeproj -scheme Nativa -destination 'generic/platform=iOS Simulator' build
+swift test                                                      # una volta, alla fine
+COLLECTION_ENGINE=1 swift test --scratch-path .build-engine
+```
+
+## Prova A: dopo il passo 2, decide se continuare
+
+Su un iPhone vero, con `./scripts/dev.sh` attivo sul Mac.
+
+| # | Prova | Atteso |
+|---|-------|--------|
+| 1 | Apri una chat salvata di 2.000 messaggi e scorrila fino al primo | aperta entro 1 secondo dai dati, nessun blocco oltre 0,25 secondi (Instruments, "Hangs") |
+| 2 | Segui una risposta lunga con codice, tabella, formula e diagramma | uguale al Mac, senza scatti |
+| 3 | Scorri in alto mentre Claude scrive | il testo che leggi non si sposta |
+| 4 | Tieni premuto su un paragrafo | si può selezionare una parte, copiare, condividere |
+| 5 | Due Mac collegati, entrambi espansi | stesse cartelle, ordine e preferiti di ciascun Mac |
+| 6 | Spegni un Mac e riapri l'app | l'altro è utilizzabile entro 2 secondi; quello spento offre aiuto |
+
+Se 1 o 2 non riescono si passa a `UICollectionView` (research R6) **prima** di costruire il resto.
+
+## Prova P: notifiche con il sideload, prima del passo 7
+
+1. Installa da AltStore con l'account a pagamento una versione di prova con l'estensione.
+2. Nel sito Apple, su `local.claudeprojects.ios.<team>`, attiva Push Notifications. Poi rinnova l'app da AltStore.
+3. Nell'app, le impostazioni dicono che gli avvisi arrivano anche ad app chiusa.
+4. Invia una prova dal Mac con l'app chiusa e il telefono bloccato, poi dopo un riavvio e uno sblocco.
+5. Ripeti con SideStore.
+
+| Esito | Conseguenza |
+|-------|-------------|
+| arriva con Mac, progetto e titolo | si procede come previsto |
+| arriva solo il testo generico | si toglie l'estensione e si tiene il testo generico |
+| non arriva | le notifiche ad app chiusa si fermano qui e se ne riparla con l'utente |
+
+## Per storia
+
+- **1, 5**: le prove di [009-phone-live/quickstart.md](../009-phone-live/quickstart.md), con l'app nativa. In più VoiceOver e testo alla dimensione massima: trova una chat, leggi l'ultima risposta, scrivi, dai un consenso.
+- **2**: la stessa chat, lo stesso repository e gli stessi limiti su Mac e iPhone, affiancati. Ogni differenza è un errore o va nel `README.md`.
+- **3**: un'ora di uso con `sudo tcpdump` sul Mac e il registro di rete di Xcode: solo i Mac collegati. In sola lettura ogni azione è rifiutata.
+- **4**: consenso e conferme mostrano il Mac giusto; scollega un Mac e controlla che dell'altro non manchi nulla.
+- **6**: crea un progetto, apri una chat, allega una foto da 5 MB (entro 5 secondi) e un file da 50 MB staccando il Wi-Fi a metà, usa "/", chiudi la chat, metti il progetto nel Cestino.
+- **7**: con l'app 1.0.1 collegata e bloccata installa la nuova sopra: nessun codice, blocco ancora attivo. Poi app 1.0.1 con Mac nuovo, e app nuova con Mac 1.15.0.
+- **8**: iPad nei due orientamenti e in finestra stretta; iPhone Duo nel simulatore, aperto e chiuso con una bozza scritta.
