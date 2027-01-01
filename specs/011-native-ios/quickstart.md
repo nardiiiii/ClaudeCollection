@@ -34,6 +34,8 @@ Per la prova 1: `python3 scripts/make_long_chat.py CARTELLA_DEL_PROGETTO` crea l
 
 Nel simulatore (2027-01-01, non sostituisce l'iPhone vero): 2.007 messaggi scorsi fino al primo, blocco peggiore 167 ms; posizione ferma quando arrivano messaggi sopra e sotto; due Mac insieme e uno spento; iPad, aspetto scuro e testo grande. Non provati: selezione del testo, risposta in diretta di Claude, tempi di apertura.
 
+**Esito (2027-01-02, l'utente su un iPhone vero): riuscita.** Apertura della chat lunga, scorrimento fino al primo messaggio, selezione di una parte con "Seleziona testo", testo fermo mentre Claude scrive e un Mac spento con l'altro utilizzabile: tutto ok. Restano `LazyVStack` e "Seleziona testo"; l'alternativa di R6 non serve. I tempi non sono stati misurati con Instruments.
+
 Se 1 o 2 non riescono si passa a `UICollectionView` (research R6) **prima** di costruire il resto.
 
 ## Prova P: notifiche con il sideload, prima del passo 7

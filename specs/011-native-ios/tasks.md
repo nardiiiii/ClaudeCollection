@@ -94,7 +94,7 @@
 
 **⛔ T036 decide se continuare**
 
-- [ ] T036 [US1] Eseguire **con l'utente** la prova A di `quickstart.md` su un iPhone vero e scriverne gli esiti in `specs/011-native-ios/quickstart.md`. Se scorrimento o selezione non riescono, applicare l'alternativa di R6 in `iOS/Native/Chat/ConversationList.swift` e ripetere
+- [X] T036 [US1] Eseguire **con l'utente** la prova A di `quickstart.md` su un iPhone vero e scriverne gli esiti in `specs/011-native-ios/quickstart.md`. Se scorrimento o selezione non riescono, applicare l'alternativa di R6 in `iOS/Native/Chat/ConversationList.swift` e ripetere
 
 ---
 
