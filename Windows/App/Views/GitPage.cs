@@ -240,8 +240,63 @@ sealed partial class GitPage : Grid
         Render();
     }
 
+    // Changes on the disk
+
+    readonly List<FolderWatcher> watchers = [];
+    /// The folders being watched, or that could not be.
+    string watched = "";
+
+    /// Follows the repository on screen and its Git folder, or the project until there is a repository.
+    public void Watch()
+    {
+        if (Visibility != Visibility.Visible || !window.AppWindow.IsVisible) { Unwatch(); return; }
+        var root = Child(Fields, "repository").Text("root");
+        if (root == "") root = window.Store.Git.Path ?? "";
+        var gitFolders = Fields.Texts("gitFolders").ToList();
+        var wanted = string.Join('\n', gitFolders.Prepend(root));
+        if (wanted == watched) return;
+        Unwatch();
+        watched = wanted;
+        if (root == "") return;
+        Add(root, null);
+        foreach (var folder in gitFolders) Add(folder, IsState);
+
+        void Add(string folder, Func<string, bool>? matters)
+        {
+            if (FolderWatcher.Start(folder, window.Store.GeneratedFolders, _ => Noticed(), () => { Unwatch(); Noticed(); }, matters) is { } made) watchers.Add(made);
+        }
+    }
+
+    public void Unwatch()
+    {
+        foreach (var watcher in watchers) watcher.Dispose();
+        watchers.Clear();
+        watched = "";
+    }
+
+    /// Windows does not rename a folder while one inside it is watched.
+    public void Release(string folder)
+    {
+        if (watchers.Any(w => FileActions.Within(folder, w.Folder))) Unwatch();
+    }
+
+    /// The same rule as `GitRepository.isState`.
+    static bool IsState(string path)
+    {
+        if (path.EndsWith(".lock", StringComparison.Ordinal)) return false;
+        return path.Split('\\')[0] is "HEAD" or "index" or "refs" or "packed-refs" or "MERGE_HEAD" or "CHERRY_PICK_HEAD" or "REVERT_HEAD" or "BISECT_LOG"
+            or "rebase-merge" or "rebase-apply" || path == "logs\\HEAD";
+    }
+
+    async void Noticed()
+    {
+        try { await window.Store.Engine.Ask("git.filesChanged"); }
+        catch (EngineException e) { Log.Write(e); } // nobody asked for it: no message
+    }
+
     void Render()
     {
+        Watch();
         var f = Fields;
         var ready = f.Text("phase") == "ready";
         state.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
@@ -327,7 +382,7 @@ sealed partial class GitPage : Grid
             if (OptionalCount(upstream, "ahead") is { } ahead && OptionalCount(upstream, "behind") is { } behind)
             {
                 if (ahead == 0 && behind == 0)
-                    barInfo.Children.Add(Labelled("Up to date", null, $"Confronto con {name}, secondo l'ultimo fetch: l'app non contatta il remote da sola.", secondary: true));
+                    barInfo.Children.Add(Labelled("Up to date", null, $"Confronto con {name}, ricontrollato ogni minuto mentre la vista è aperta.", secondary: true));
                 var transfer = Child(f, "transfer");
                 if (ahead > 0) barInfo.Children.Add(TransferButton("push", $"Push ({ahead})", Icons.Up, $"Esegue git push di {ahead} commit su {name}.", transfer));
                 if (behind > 0) barInfo.Children.Add(TransferButton("pull", $"Pull ({behind})", Icons.ToBottom, $"Esegue git pull di {behind} commit da {name} (solo fast-forward).", transfer));
@@ -338,6 +393,8 @@ sealed partial class GitPage : Grid
         if (operation != "") barInfo.Children.Add(Labelled($"{operation} in corso", Ui.Icon(Icons.Warning, 12), color: Ui.Orange()));
         var problem = f.Text("problem");
         if (problem != "") barInfo.Children.Add(Labelled("Non aggiornato", Ui.Icon(Icons.Warning, 12), problem, secondary: true));
+        var remoteProblem = f.Text("remoteProblem");
+        if (remoteProblem != "") barInfo.Children.Add(Labelled("Remote non controllato", Ui.Icon(Icons.Warning, 12), remoteProblem, secondary: true));
         if (f.Flag("isInside") && f["repository"] is JsonObject repository)
             barInfo.Children.Add(Labelled(repository.Text("name"), Ui.Icon(Icons.Folder, 12), $"Il progetto fa parte del repository {repository.Text("root")}", secondary: true));
     }
@@ -593,7 +650,7 @@ sealed partial class GitPage : Grid
     }
 
     static string BarKey(JsonObject f) =>
-        $"{Raw(f, "head")}\n{Raw(f, "upstream")}\n{Raw(f, "transfer")}\n{f.Text("operation")}\n{f.Text("problem")}\n{Raw(f, "repository")}\n{f.Flag("isInside")}";
+        $"{Raw(f, "head")}\n{Raw(f, "upstream")}\n{Raw(f, "transfer")}\n{f.Text("operation")}\n{f.Text("problem")}\n{f.Text("remoteProblem")}\n{Raw(f, "repository")}\n{f.Flag("isInside")}";
 
     static JsonObject Child(JsonObject o, string name) => o[name] as JsonObject ?? [];
     static string Raw(JsonObject o, string name) => o[name]?.ToJsonString() ?? "";

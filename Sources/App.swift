@@ -87,7 +87,7 @@ final class Store: ObservableObject {
 
     let chats = ChatManager(cache: .standard)
     let limits: LimitStore
-    let git = GitStore()
+    let git = GitStore(isLive: true)
     let notifier = Notifier()
     /// Set by a view, the only place where SwiftUI provides it.
     var openMainWindow: () -> Void = {}

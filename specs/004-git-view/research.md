@@ -39,6 +39,8 @@ Prove del 2026-12-26 in repository temporanei, con `git` 2.39.2 (Homebrew) e 2.5
 
 **Rationale**: in un clone parziale, `show` scarica da solo i contenuti mancanti. Con `protocol.allow=never` il comando fallisce e non scarica nulla, con entrambe le versioni. In quel caso il diff dice che il contenuto non è sul Mac.
 
+**Aggiornamento**: il confronto con il remote era fermo all'ultimo `fetch` fatto altrove, e l'utente vedeva "Up to date" con commit nuovi su GitHub. Ora un solo comando, `GitCommand.fetch`, usa la rete da solo, con le protezioni descritte in `contracts/git-commands.md`. Le letture restano senza rete.
+
 ## R4 - Modifiche
 
 **Decision**: `status --porcelain=v2 -z --branch --untracked-files=all` per file, gruppi, ramo e confronto con il remoto; `diff --numstat -z`, con e senza `--cached`, per i conteggi.
@@ -86,3 +88,5 @@ Per un commit di unione si usa `--first-parent`, cioè il confronto con il ramo 
 **Rationale**: segue le regole già usate da `Store.reload()` e `FileBrowser`; il progetto non osserva i file. `ChatManager.onEvent` arriva già ad `App.swift`.
 
 **Alternatives considered**: osservare i file con FSEvents, che richiederebbe filtri per le cartelle generate e per `.git` senza che la specifica lo chieda.
+
+**Aggiornamento**: ora la specifica lo chiede (FR-021). La vista segue la cartella principale, con i filtri di `FileIndex`, e quella di Git, con `GitRepository.isState`. Ogni minuto rilegge comunque, per le cartelle generate e i dischi di rete. Durante cambiamenti continui una lettura aspetta la fine della precedente, invece di annullarla.

@@ -457,15 +457,7 @@ final class PhoneGitFeed: PhoneFeed {
     private func followRepository() {
         guard let repository = store.repository, stream != nil else { return }
         if Paths.relative(project.path, to: repository.root) != nil { _ = follow(repository.root) { FileIndex.matters($0, namesChanged: $1) } }
-        for folder in Set([repository.gitDirectory, repository.commonDirectory]) { _ = follow(folder) { Self.isState($0, $1) } }
-    }
-
-    /// Objects are written by the thousand, and locks come and go: neither says anything new.
-    nonisolated static func isState(_ path: String, _ namesChanged: Bool) -> Bool {
-        guard !path.hasSuffix(".lock") else { return false }
-        let first = path.split(separator: "/").first.map(String.init) ?? ""
-        return ["HEAD", "index", "refs", "packed-refs", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply"].contains(first)
-            || path == "logs/HEAD"
+        for folder in Set([repository.gitDirectory, repository.commonDirectory]) { _ = follow(folder) { path, _ in GitRepository.isState(path) } }
     }
 
     /// One reading at a time, and never stopping the one at work: under continuous changes it would never end.

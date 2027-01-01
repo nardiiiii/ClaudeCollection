@@ -125,6 +125,43 @@ func waitUntil(_ condition: () -> Bool) async throws {
         #expect(try onServer() == sent)
     }
 
+    /// The fetch starts by itself: it must bring the news without running what the repository names.
+    @Test func fetchingByItselfRunsNoProgramOfTheRepository() async throws {
+        let repo = try TemporaryRepository()
+        let server = repo.path + "/.git/server", trace = repo.path + "/.git/traccia"
+        try repo.git("init", "-q", "--bare", "-b", "main", server)
+        try repo.commit("uno")
+        let git = try await GitCommand.open(repo.path, binary: gitBinary).git
+        #expect(try await git.fetch(protocols: "file") == .noRemote)
+        try repo.git("remote", "add", "origin", server)
+        try repo.git("push", "-q", "-u", "origin", "main")
+        let sent = try repo.git("rev-parse", "HEAD")
+        func forget() throws { try repo.git("update-ref", "-d", "refs/remotes/origin/main") }
+
+        let hook = repo.path + "/.git/hooks/reference-transaction"
+        try FileManager.default.createDirectory(atPath: repo.path + "/.git/hooks", withIntermediateDirectories: true)
+        try Data("#!/bin/sh\necho x >> '\(trace)'\nexit 0\n".utf8).write(to: URL(fileURLWithPath: hook))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook)
+        // The trap must work, or the test would prove nothing.
+        try forget()
+        try #require(FileManager.default.fileExists(atPath: trace))
+        try FileManager.default.removeItem(atPath: trace)
+
+        #expect(try await git.fetch(protocols: "file") == .done)
+        #expect(try repo.git("rev-parse", "refs/remotes/origin/main") == sent)
+        #expect(!FileManager.default.fileExists(atPath: trace))
+        await #expect(throws: GitError.self) { try await git.fetch() } // a path could be a server on the network
+
+        try repo.git("config", "core.sshCommand", "false")
+        #expect(try await git.fetch(protocols: "file") == .refused(setting: "core.sshcommand"))
+        for key in ["credential.helper", "credential.https://github.com.helper", "remote.origin.uploadpack", "http.proxy", "http.https://github.com.sslVerify", "hook.a.command"] {
+            #expect(GitCommand.isUnsafeForFetch(key), "\(key)")
+        }
+        for key in ["remote.origin.url", "remote.origin.fetch", "core.hooksPath", "branch.main.remote", "credential.https://github.com.username"] {
+            #expect(!GitCommand.isUnsafeForFetch(key), "\(key)")
+        }
+    }
+
     /// A repository downloaded from anywhere can name programs that Git starts while it only reads.
     @Test func readingNeverRunsProgramsOfTheRepositoryNorWritesInIt() async throws {
         let repo = try TemporaryRepository()

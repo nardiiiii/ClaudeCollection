@@ -64,12 +64,28 @@ Partono solo da un clic sui pulsanti "da inviare" e "da ricevere", mai da soli.
 | Invio | `push` |
 | Ricezione | `pull --no-rebase --ff-only` |
 
-- Sono gli unici comandi che scrivono e usano la rete, quindi senza `protocol.allow=never`, `GIT_NO_LAZY_FETCH`, `GIT_LITERAL_PATHSPECS` e filtri svuotati. Come nel terminale, eseguono hook, filtri e programmi di accesso indicati dal repository: è l'utente a chiederlo.
+- Con il controllo del remote sono gli unici comandi che scrivono e usano la rete, quindi senza `protocol.allow=never`, `GIT_NO_LAZY_FETCH`, `GIT_LITERAL_PATHSPECS` e filtri svuotati. Come nel terminale, eseguono hook, filtri e programmi di accesso indicati dal repository: è l'utente a chiederlo.
 - `push` senza argomenti segue la configurazione dell'utente e si rifiuta se il ramo remoto collegato ha un altro nome. Mai `--force`.
 - `--ff-only`: la ricezione non crea unioni né conflitti. Se i due lati sono diversi non cambia nulla e l'app lo spiega.
 - `core.fsmonitor=false`, `maintenance.auto=false` e `gc.auto=0`: nessun programma resta attivo dopo Git.
 - Si conservano `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT` e `GIT_ASKPASS` dell'utente. Senza un comando ssh proprio si usa `ssh -o BatchMode=yes`, che fallisce invece di aspettare una risposta.
 - Tempo massimo 10 minuti, perché l'accesso può aprire una finestra. Cambiare progetto non interrompe il comando.
+
+## Controllo del remote
+
+Parte da solo mentre la vista è sullo schermo: all'apertura, al ritorno nell'app e ogni minuto. Dopo un errore l'intervallo raddoppia, fino a 15 minuti.
+
+```text
+fetch --quiet --no-recurse-submodules --no-write-fetch-head
+```
+
+Scrive solo i branch remoti e i tag, secondo la configurazione dell'utente. Nessuno lo ha chiesto con un clic, quindi:
+
+- prima si legge `config --null --show-scope --name-only --list`. Se il repository stesso imposta un programma (`core.sshCommand`, `credential.*.helper`, `remote.*.uploadpack`, `hook.*`…) o un modo di collegarsi che potrebbe mandare altrove l'accesso dell'utente (`http.proxy`, `http.sslVerify`…), il comando non parte e la barra lo spiega. L'elenco è in `GitCommand.isUnsafeForFetch`. Senza remote non parte;
+- `core.hooksPath=/dev/null`: nessun hook;
+- `GIT_ALLOW_PROTOCOL=https:ssh`: un percorso potrebbe essere un server di rete;
+- `GIT_ASKPASS` vuoto, `GCM_INTERACTIVE=never`, `credential.interactive=false`, `ssh -o BatchMode=yes`: nessuna finestra di accesso;
+- non si annulla, perché a metà potrebbe lasciare file `.lock`. Invio e ricezione aspettano che finisca. Tempo massimo 2 minuti.
 
 ## Formati
 

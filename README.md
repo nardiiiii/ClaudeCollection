@@ -23,7 +23,7 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - **Rinomina le chat** dalla matita in alto nella chat, con un doppio clic sul titolo o dal menu del tasto destro nella barra laterale e negli elenchi; il nome vale anche in Claude Code nel terminale
 - Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; si aggiorna da sola quando i file cambiano sul disco e la ricerca per nome risponde a ogni lettera; i file nascosti si mostrano dalle Impostazioni. Le stesse azioni sono nel menu del tasto destro dei progetti nella barra laterale; le cartelle scelte nelle Impostazioni, e quelle che le contengono, non si possono rinominare né cestinare da lì
 - Apre la cartella del progetto nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)
-- Vista **Git**: grafo dei branch e dei commit, che parte dalle modifiche non committate, con i file e il diff di ogni commit; due pulsanti fanno push e pull (il pull solo se è fast-forward)
+- Vista **Git**: grafo dei branch e dei commit, che parte dalle modifiche non committate, con i file e il diff di ogni commit; due pulsanti fanno push e pull (il pull solo se è fast-forward). Mentre è aperta segue i cambiamenti sul disco e ogni minuto controlla con `git fetch` se sul remote ci sono novità
 - **Consulta dal telefono** (solo Mac): collegando un telefono con un codice QR, si seguono da lì chat, file e stato Git in tempo reale, e si può anche scrivere a Claude e rispondere ai suoi consensi. Vedi [Dal telefono](#dal-telefono)
 - **Raggiungibile da iPhone** (solo Mac): permette di aprire dall'app Claude dell'iPhone chat che lavorano in un progetto di questo Mac
 - Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera, che si cambiano nelle Impostazioni
@@ -89,7 +89,7 @@ Le funzioni sono le stesse, con l'aspetto e le abitudini di ciascun sistema. Su 
 - le scorciatoie usano Ctrl o un tasto funzione invece di ⌘, e si può cambiare anche quella delle Impostazioni, che sul Mac è sempre ⌘,; F5 aggiorna sempre
 - le immagini su internet nelle risposte si caricano dopo una conferma che mostra l'indirizzo completo
 - i file nominati nelle chat e nella vista Git si mostrano in Esplora file, senza aprirli
-- mentre la vista File è aperta, Windows non lascia rinominare da Esplora file le cartelle che contengono il progetto; dall'app si può
+- mentre la vista File o Git è aperta, Windows non lascia rinominare da Esplora file le cartelle che contengono il progetto; dall'app si può
 - tornando a una chat da File o Git si ritrova il punto che si stava leggendo; sul Mac la chat riparte dal fondo
 - aprendo o chiudendo una cartella nella barra laterale le righe compaiono e spariscono subito, senza l'animazione del Mac
 - nella casella della chat i pulsanti non hanno un riquadro finché non ci si passa sopra, e il bordo si evidenzia mentre si scrive

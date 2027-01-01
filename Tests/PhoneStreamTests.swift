@@ -153,7 +153,7 @@ private func json(_ value: Any) -> String {
 
     /// Fetching writes thousands of objects, and each command of Git takes locks: reading at each would never end.
     @Test func onlyTheStateOfGitCausesAReading() {
-        for path in ["HEAD", "index", "refs/heads/main", "packed-refs", "logs/HEAD", "MERGE_HEAD", "rebase-merge/done"] { #expect(PhoneGitFeed.isState(path, true), "\(path)") }
-        for path in ["objects/ab/cdef", "index.lock", "refs/heads/main.lock", "logs/refs/heads/main", "COMMIT_EDITMSG"] { #expect(!PhoneGitFeed.isState(path, true), "\(path)") }
+        for path in ["HEAD", "index", "refs/heads/main", "packed-refs", "logs/HEAD", "MERGE_HEAD", "rebase-merge/done"] { #expect(GitRepository.isState(path), "\(path)") }
+        for path in ["objects/ab/cdef", "index.lock", "refs/heads/main.lock", "logs/refs/heads/main", "COMMIT_EDITMSG"] { #expect(!GitRepository.isState(path), "\(path)") }
     }
 }

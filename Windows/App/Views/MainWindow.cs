@@ -157,12 +157,17 @@ sealed partial class MainWindow : Window
         ShowTools(); // or the empty files and Git pages would cover each other until the projects are found
     }
 
-    /// Runs what renames or removes a folder, without the File view holding it.
+    /// Runs what renames or removes a folder, without the File and Git views holding it.
     public async Task<T> Releasing<T>(string folder, Func<Task<T>> work)
     {
         files.Release(folder);
+        git.Release(folder);
         try { return await work(); }
-        finally { if (files.Visibility == Visibility.Visible && AppWindow.IsVisible) files.Watch(); }
+        finally
+        {
+            if (files.Visibility == Visibility.Visible && AppWindow.IsVisible) files.Watch();
+            git.Watch();
+        }
     }
 
     void ToggleSidebar()
@@ -256,6 +261,7 @@ sealed partial class MainWindow : Window
         files.Visibility = isFiles ? Visibility.Visible : Visibility.Collapsed;
         git.Visibility = isGit ? Visibility.Visible : Visibility.Collapsed;
         if (isFiles && AppWindow.IsVisible) files.Show(path); else files.Unwatch();
+        if (!isGit) git.Unwatch();
         var wanted = isGit ? path : null;
         // The same project again: the engine has already refreshed it, and a new start would lose the position in the list.
         if (Store.Same(wanted, gitPath)) return;
@@ -287,6 +293,15 @@ sealed partial class MainWindow : Window
         Activate();
         SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
         ShowSelection();
+        FollowGit(true);
+    }
+
+    /// Near the clock nobody looks at the Git view: neither the disk nor the remote is followed.
+    async void FollowGit(bool value)
+    {
+        if (value) git.Watch(); else git.Unwatch();
+        try { await Store.Engine.Ask("git.follow", new() { ["value"] = value }); }
+        catch (EngineException e) { Log.Write(e); }
     }
 
     void Closing(AppWindow sender, AppWindowClosingEventArgs e)
@@ -298,6 +313,7 @@ sealed partial class MainWindow : Window
         AppWindow.Hide();
         isInFront = false;
         files.Unwatch();
+        FollowGit(false);
         Store.SetChatOnScreen(false);
         Store.SetForeground(false);
         if (Store.Preferences.KnowsTray) return;
@@ -368,6 +384,7 @@ sealed partial class MainWindow : Window
         updater.Stop();
         App.Closing();
         files.Unwatch();
+        git.Unwatch();
         AppWindow.Hide();
         tray.Dispose();
         await notifications.Stop();

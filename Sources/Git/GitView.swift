@@ -72,6 +72,9 @@ private struct GitBar: View {
             if let problem = git.problem {
                 Label("Non aggiornato", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary).help(problem.explanation)
             }
+            if let problem = git.remoteProblem {
+                Label("Remote non controllato", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary).help(problem)
+            }
             if let repository = git.repository, git.isProjectInsideRepository {
                 Label(repository.name, systemImage: "folder")
                     .foregroundStyle(.secondary)
@@ -119,7 +122,7 @@ private struct GitBar: View {
                 if ahead == 0, behind == 0 {
                     Text("Up to date")
                         .foregroundStyle(.secondary)
-                        .help("Confronto con \(upstream.name), secondo l'ultimo fetch: l'app non contatta il remote da sola.")
+                        .help("Confronto con \(upstream.name), ricontrollato ogni minuto mentre la vista è aperta.")
                 }
                 if ahead > 0 {
                     transferButton(.push, "Push (\(ahead))", systemImage: "arrow.up", help: "Esegue git push di \(ahead) commit su \(upstream.name).")

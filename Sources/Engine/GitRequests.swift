@@ -35,6 +35,10 @@ final class GitBridge {
             store.hide(try p.string("path"))
             counting?.cancel()
         case "git.refresh": store.refresh()
+        case "git.filesChanged": store.filesChanged()
+        case "git.follow":
+            guard let value = p.bool("value") else { throw EngineError.invalid("value") }
+            store.isFollowing = value
         case "git.select":
             if p.values.keys.contains("commit") { store.selectedCommit = p.optional("commit") }
             if p.values.keys.contains("change") { store.selectedChange = p.optional("change") }
@@ -142,8 +146,9 @@ final class GitBridge {
             phase = "unavailable"
             error = ["text": why.explanation, "isNoRepository": why == .noRepository] as JSONObject
         }
-        return [
+        var fields: JSONObject = [
             "phase": phase, "error": error, "problem": store.problem?.explanation ?? NSNull(),
+            "remoteProblem": store.remoteProblem ?? NSNull(),
             "repository": store.repository.map { ["name": $0.name, "root": Paths.native($0.root), "isShallow": $0.isShallow] as JSONObject } ?? NSNull(),
             "isInside": store.isProjectInsideRepository,
             "head": store.status.map { Self.head($0.head) } ?? NSNull(),
@@ -156,6 +161,11 @@ final class GitBridge {
             "history": ["isLoaded": store.isHistoryLoaded, "hasOlder": store.hasOlderCommits, "problem": store.historyProblem?.explanation ?? NSNull(),
                         "version": store.historyVersion] as JSONObject,
         ]
+        #if ENGINE
+        // For the interface, which watches them.
+        fields["gitFolders"] = store.repository.map { Set([$0.gitDirectory, $0.commonDirectory]).sorted().map(Paths.native) } ?? []
+        #endif
+        return fields
     }
 
     private static func head(_ head: GitStatus.Head) -> JSONObject {

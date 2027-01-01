@@ -18,6 +18,15 @@ struct GitRepository: Equatable, Sendable {
     }
 
     var name: String { URL(fileURLWithPath: root).lastPathComponent }
+
+    /// Whether a change inside the folder of Git says something new; `GitPage` repeats this rule on Windows. Objects are
+    /// written by the thousand, and locks come and go.
+    static func isState(_ path: String) -> Bool {
+        guard !path.hasSuffix(".lock") else { return false }
+        let first = path.split(separator: "/").first.map(String.init) ?? ""
+        return ["HEAD", "index", "refs", "packed-refs", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply"].contains(first)
+            || path == "logs/HEAD"
+    }
 }
 
 struct GitStatus: Equatable, Sendable {

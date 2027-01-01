@@ -43,7 +43,7 @@ final class Engine {
         })
         limits = LimitStore(fileURL: limitsFile ?? LimitStore.defaultFileURL, defaults: defaults, read: { [chats] in await chats.readLimits() },
                             isInForeground: { [weak self] in self?.isInForeground ?? false })
-        git = GitBridge(store: GitStore(defaults: defaults), emit: emit)
+        git = GitBridge(store: GitStore(defaults: defaults, isLive: true), emit: emit)
         ChangeHub.onChange = { [weak self] in self?.changed($0) }
         chats.isDisplayed = { [weak self] in self?.isInForeground == true && self?.displayedChat == $0.id }
         chats.onLimits = { [weak self] in self?.limits.receive($0, account: $1) }

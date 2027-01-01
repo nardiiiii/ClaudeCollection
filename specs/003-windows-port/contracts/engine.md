@@ -59,20 +59,22 @@ Le conversioni di percorso per WSL (`paths.*`) si aggiungono con la fase 5.
 
 ### Vista Git
 
-Il motore legge soltanto, salvo `git.push` e `git.pull`, con le regole di `specs/004-git-view/contracts/git-commands.md`, e tiene aggiornato un solo progetto, finché la vista è sullo schermo.
+Il motore legge soltanto, salvo `git.push`, `git.pull` e il `git fetch` che fa da solo ogni minuto, con le regole di `specs/004-git-view/contracts/git-commands.md`, e tiene aggiornato un solo progetto, finché la vista è sullo schermo.
 
 | Metodo | Parametri → risultato |
 |--------|-----------------------|
 | `git.show` | `path` → `path`, `fields` con tutti i campi, `rows` con tutta la cronologia letta |
 | `git.hide` | `path`; smette di aggiornare |
-| `git.refresh` | rilegge; lo fanno da soli anche `projects.scan` e la fine di un turno di Claude nello stesso repository |
+| `git.filesChanged` | rilegge senza chiedere al remote; lo manda l'interfaccia, che osserva `repository.root` e `gitFolders` |
+| `git.follow` | `value`: falso mentre la finestra è nascosta, e allora il motore non controlla né disco né remote |
+| `git.refresh` | rilegge e chiede al remote; lo fanno da soli anche `projects.scan` e la fine di un turno di Claude nello stesso repository |
 | `git.select` | `commit`, `change` o `file`: id, o `null` |
 | `git.setAllBranches` | `value` |
 | `git.older` | altri commit, se `history.hasOlder` |
 | `git.push`, `git.pull` | invia o riceve i commit, solo dopo un clic; rispondono subito e l'esito arriva in `transfer` |
 | `git.dismissTransfer` | l'utente ha letto perché l'invio o la ricezione non è riuscita |
 
-Campi: `phase` (`loading`, `ready`, `unavailable`), `error`, `problem`, `repository`, `isInside`, `head`, `upstream`, `transfer` (nullo, oppure `kind`, `push` o `pull`, e `problem`, nullo finché è in corso), `operation`, `allBranches`, `fileCount`, `changes`, `selectedChange`, `changeContent`, `history`, `selectedCommit`, `commit`, `commitProblem`, `selectedFile`, `fileContent`. Le modifiche non ancora in un commit sono la prima riga, con id `uncommitted`.
+Campi: `phase` (`loading`, `ready`, `unavailable`), `error`, `problem`, `remoteProblem` (perché il remote non si è potuto controllare), `repository`, `gitFolders`, `isInside`, `head`, `upstream`, `transfer` (nullo, oppure `kind`, `push` o `pull`, e `problem`, nullo finché è in corso), `operation`, `allBranches`, `fileCount`, `changes`, `selectedChange`, `changeContent`, `history`, `selectedCommit`, `commit`, `commitProblem`, `selectedFile`, `fileContent`. Le modifiche non ancora in un commit sono la prima riga, con id `uncommitted`.
 
 Le linee del grafo (`incoming`, `outgoing`) sono numeri a gruppi di tre: colonna di partenza, colonna di arrivo, colore. Le righe dei file nuovi si contano solo per i primi 200.
 

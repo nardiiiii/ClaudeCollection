@@ -12,7 +12,7 @@ enum GitError: Error, Equatable {
 }
 
 /// Runs the user's own Git. A repository can name programs that Git starts even while reading, so every command goes
-/// through here. Only `transfer` writes and uses the network. See contracts/git-commands.md of specs/004-git-view.
+/// through here. Only `transfer` and `fetch` write and use the network. See contracts/git-commands.md of specs/004-git-view.
 struct GitCommand: Sendable {
     static let minimumVersion = "2.31"
 
@@ -159,6 +159,49 @@ struct GitCommand: Sendable {
         return env
     }
 
+    // MARK: Asking the remote
+
+    enum Fetch: Equatable { case done, noRemote, refused(setting: String) }
+
+    /// Brings the news of the remote, without touching files or local branches. It starts by itself, so unlike `transfer` it
+    /// runs no program named by the repository, hands the user's access to no one else and never asks anything.
+    func fetch(protocols: String = "https:ssh") async throws -> Fetch {
+        let listed = try await execute(["config", "--null", "--show-scope", "--name-only", "--list"], input: nil)
+        guard listed.status == 0 else { throw Self.error(listed.errorText) }
+        let fields = listed.data.split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+        let settings = stride(from: 0, to: fields.count - 1, by: 2).map { (scope: fields[$0], key: fields[$0 + 1]) }
+        guard settings.contains(where: { $0.key.hasPrefix("remote.") && $0.key.hasSuffix(".url") }) else { return .noRemote }
+        if let setting = settings.first(where: { ["local", "worktree"].contains($0.scope) && Self.isUnsafeForFetch($0.key) }) {
+            return .refused(setting: setting.key)
+        }
+        var env = try await transferEnvironment()
+        env["GIT_ALLOW_PROTOCOL"] = protocols
+        // No window asking to sign in, every minute.
+        env["GIT_ASKPASS"] = ""
+        env["SSH_ASKPASS_REQUIRE"] = "never"
+        env["GCM_INTERACTIVE"] = "never"
+        let options = ["--no-pager", "-C", folder, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "credential.interactive=false",
+                       "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
+        let output = try await Self.execute(binary, options + ["fetch", "--quiet", "--no-recurse-submodules", "--no-write-fetch-head"],
+                                            environment: env, input: nil, timeout: 120)
+        guard output.status == 0 else { throw GitError.failed(output.errorText.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return .done
+    }
+
+    /// Settings of a repository that start a program during a fetch, or could send the user's access elsewhere.
+    static func isUnsafeForFetch(_ key: String) -> Bool {
+        let key = key.lowercased()
+        let name = key.split(separator: ".").last.map(String.init) ?? ""
+        switch key.prefix(while: { $0 != "." }) {
+        case "core": return ["sshcommand", "askpass", "gitproxy", "alternaterefscommand"].contains(name)
+        case "hook": return true
+        case "credential": return !["username", "usehttppath", "provider"].contains(name)
+        case "http": return !["postbuffer", "version", "extraheader", "lowspeedlimit", "lowspeedtime"].contains(name)
+        case "remote": return ["uploadpack", "vcs", "proxy", "proxyauthmethod"].contains(name)
+        default: return false
+        }
+    }
+
     /// Why sending or receiving failed, for the user.
     static func explanation(of error: Error) -> String {
         guard case .failed(let text)? = error as? GitError else {
@@ -176,6 +219,9 @@ struct GitCommand: Sendable {
         }
         if has("Authentication failed", "could not read Username", "could not read Password", "Permission denied (publickey") {
             return "Il remote non ha accettato l'accesso. Esegui una volta git push o git pull nel terminale per accedere, poi riprova."
+        }
+        if has("transport '"), has("not allowed") {
+            return "L'app controlla da sola soltanto i remote HTTPS e SSH. Per questo usa git fetch nel terminale."
         }
         if has("Host key verification failed") {
             return "Il server non è ancora tra quelli conosciuti. Collegati una volta dal terminale per confermarlo, poi riprova."

@@ -34,6 +34,20 @@ import Testing
         try await waitUntil { git.status?.fileCount == 1 }
     }
 
+    /// Changes come in bursts: the last one must not be lost while the one before is being read.
+    @Test func aChangeDuringAReadingIsReadToo() async throws {
+        let repo = try TemporaryRepository()
+        let git = GitStore(defaults: UserDefaults(suiteName: "git-\(UUID().uuidString)")!)
+        git.show(repo.path)
+        try await waitUntil { git.phase == .ready }
+        try repo.write("a", to: "a.txt")
+        git.filesChanged()
+        try await waitUntil { git.status?.fileCount == 1 }
+        try repo.write("b", to: "b.txt")
+        git.filesChanged()
+        try await waitUntil { git.status?.fileCount == 2 }
+    }
+
     @Test func aSlowAnswerAboutThePreviousProjectIsDiscarded() async throws {
         let first = try TemporaryRepository(), second = try TemporaryRepository()
         var waiting: CheckedContinuation<Void, Never>?

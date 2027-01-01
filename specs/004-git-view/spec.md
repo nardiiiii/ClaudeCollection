@@ -136,14 +136,15 @@ Accanto ai commit l'utente vede un grafo che mostra dove i rami si separano e do
 
 **Aggiornamento e sicurezza**
 
-- **FR-021**: La vista DEVE aggiornarsi quando viene aperta, quando l'app torna in primo piano, quando Claude finisce una risposta in quel progetto e con il comando Aggiorna (⌘R).
+- **FR-021**: La vista DEVE aggiornarsi quando viene aperta, quando l'app torna in primo piano, quando Claude finisce una risposta in quel progetto e con il comando Aggiorna (⌘R). Mentre è sullo schermo DEVE anche seguire da sola i cambiamenti di file, commit e branch sul disco.
 - **FR-022**: L'aggiornamento DEVE conservare selezione e posizione, se l'elemento selezionato esiste ancora.
 - **FR-023**: Salvo l'invio e la ricezione chiesti con un clic (FR-028), la vista NON DEVE modificare file, commit, rami, area di stage o configurazione del repository, né ostacolare i comandi Git eseguiti nello stesso momento da Claude o dall'utente.
-- **FR-024**: Salvo l'invio e la ricezione chiesti con un clic (FR-028), la vista NON DEVE collegarsi alla rete, né chiedere credenziali.
+- **FR-024**: Salvo l'invio e la ricezione chiesti con un clic (FR-028) e il controllo del remote (FR-029), la vista NON DEVE collegarsi alla rete. Da sola NON DEVE mai chiedere credenziali.
 - **FR-025**: La consultazione di un repository NON DEVE eseguire programmi indicati dal repository stesso o dalla sua configurazione.
 - **FR-026**: Un errore o un caricamento lento nella vista Git NON DEVE bloccare il resto dell'app.
 - **FR-027**: Le nuove icone DEVONO essere icone standard del sistema o icone esistenti create da persone.
 - **FR-028**: I commit da inviare e quelli da ricevere DEVONO essere pulsanti che eseguono `git push` e `git pull`. La ricezione NON DEVE creare unioni né conflitti; un esito negativo DEVE essere spiegato.
+- **FR-029**: Mentre è sullo schermo, la vista DEVE controllare con `git fetch` se il remote ha novità: all'apertura, al ritorno nell'app e ogni minuto, più di rado dopo un errore. Il controllo NON DEVE cambiare file o branch locali; se non riesce, la barra DEVE dirlo e spiegare perché.
 
 ### Key Entities
 

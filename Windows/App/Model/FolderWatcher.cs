@@ -30,6 +30,7 @@ sealed partial class FolderWatcher : IDisposable
     readonly HashSet<string> generated;
     readonly Action<FolderChange> changed;
     readonly Action lost;
+    readonly Func<string, bool>? matters;
     readonly object gate = new();
     FolderChange? pending;
     volatile bool isDisposed;
@@ -37,12 +38,14 @@ sealed partial class FolderWatcher : IDisposable
     public string Folder { get; }
 
     /// Null if the folder cannot be watched, as on some network drives. `lost` says that the watching has ended by itself.
-    public static FolderWatcher? Start(string folder, IEnumerable<string> generated, Action<FolderChange> changed, Action lost)
+    /// `matters` takes the place of the usual rule; it is called on threads of the system.
+    public static FolderWatcher? Start(string folder, IEnumerable<string> generated, Action<FolderChange> changed, Action lost,
+        Func<string, bool>? matters = null)
     {
         FolderWatcher? made = null;
         try
         {
-            made = new FolderWatcher(folder, generated, changed, lost);
+            made = new FolderWatcher(folder, generated, changed, lost, matters);
             made.watcher.EnableRaisingEvents = true;
             return made;
         }
@@ -53,12 +56,13 @@ sealed partial class FolderWatcher : IDisposable
         }
     }
 
-    FolderWatcher(string folder, IEnumerable<string> generated, Action<FolderChange> changed, Action lost)
+    FolderWatcher(string folder, IEnumerable<string> generated, Action<FolderChange> changed, Action lost, Func<string, bool>? matters)
     {
         Folder = folder;
         this.generated = new(generated, StringComparer.Ordinal);
         this.changed = changed;
         this.lost = lost;
+        this.matters = matters;
         queue = DispatcherQueue.GetForCurrentThread();
         watcher = new FileSystemWatcher(folder)
         {
@@ -79,7 +83,7 @@ sealed partial class FolderWatcher : IDisposable
     void Note(string? path, bool isName)
     {
         if (path == null) { Tell(c => c.Everything = true); return; }
-        if (!Matters(path, isName)) return;
+        if (!(matters?.Invoke(path) ?? Matters(path, isName))) return;
         var folder = Path.Combine(Folder, Path.GetDirectoryName(path) ?? "");
         Tell(c => { c.Folders.Add(folder); c.Names |= isName; });
     }

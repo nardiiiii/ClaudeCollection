@@ -74,6 +74,17 @@ final class GitStore: ObservableObject {
     /// The one of the repository on screen, running or failed.
     var transfer: TransferState? { repository.flatMap { transfers[$0.root] } }
 
+    private struct RemoteCheck {
+        var last = Date.distantPast
+        var failures = 0
+        var problem: String?
+    }
+    /// By root, as the transfers.
+    @Published private var checks: [String: RemoteCheck] = [:]
+    private var fetches: [String: Task<Void, Never>] = [:]
+    /// Why the remote could not be asked: the comparison with it may be old.
+    var remoteProblem: String? { repository.flatMap { checks[$0.root]?.problem } }
+
     /// The project is only a part of the repository.
     @Published private(set) var isProjectInsideRepository = false
     private(set) var projectPath: String?
@@ -92,6 +103,19 @@ final class GitStore: ObservableObject {
     private var commitTask: Task<Void, Never>?
     private var fileTask: Task<Void, Never>?
 
+    /// Follows the disk and the remote while the view is shown. Otherwise it reads only when asked.
+    private let isLive: Bool
+    /// False while the window is hidden but the view is still there, as near the clock of Windows.
+    var isFollowing = true
+    private var followTask: Task<Void, Never>?
+    private var rereadTask: Task<Void, Never>?
+    private var needsReread = false
+    private var wantsRemote = false
+    #if os(macOS) && !ENGINE
+    private var watches: [String: PhoneWatch] = [:]
+    #endif
+    private static let remoteInterval: TimeInterval = 60
+
     private let defaults: UserDefaults
     private let locate: () async throws -> String
     private static let scopeKey = "gitAllBranches"
@@ -100,8 +124,9 @@ final class GitStore: ObservableObject {
     /// Large, because Git reads it in a moment, while adding rows to a long list stops its scrolling.
     nonisolated static let pageSize = 10_000
 
-    init(defaults: UserDefaults = .standard, locate: @escaping () async throws -> String = GitCommand.locate) {
+    init(defaults: UserDefaults = .standard, isLive: Bool = false, locate: @escaping () async throws -> String = GitCommand.locate) {
         self.defaults = defaults
+        self.isLive = isLive
         self.locate = locate
         showsAllBranches = defaults.object(forKey: Self.scopeKey) as? Bool ?? true
     }
@@ -115,10 +140,16 @@ final class GitStore: ObservableObject {
             projectPath = path
         }
         refresh()
+        follow()
     }
 
     /// The view of the previous project disappears after the new one has appeared.
-    func hide(_ path: String) { if path == projectPath { isVisible = false } }
+    func hide(_ path: String) {
+        guard path == projectPath else { return }
+        isVisible = false
+        followTask?.cancel()
+        watchDisk()
+    }
 
     private func reset() {
         [refreshTask, historyTask, changeTask, commitTask, fileTask].forEach { $0?.cancel() }
@@ -141,10 +172,16 @@ final class GitStore: ObservableObject {
     /// Claude may have changed files of the same repository from another project.
     func chatFinished(in path: String) {
         guard let root = repository?.root ?? projectPath else { return }
-        if path == projectPath || Paths.same(path, root) || Paths.relative(path, to: root) != nil { refresh() }
+        if path == projectPath || Paths.same(path, root) || Paths.relative(path, to: root) != nil { read() }
     }
 
+    /// Reads again and asks the remote too.
     func refresh() {
+        wantsRemote = true
+        read()
+    }
+
+    private func read() {
         guard isVisible, let path = projectPath else { return }
         refreshTask?.cancel()
         refreshTask = Task {
@@ -162,6 +199,11 @@ final class GitStore: ObservableObject {
                 keepChangeSelected()
                 loadChange()
                 loadHistoryIfNeeded()
+                watchDisk()
+                if wantsRemote {
+                    wantsRemote = false
+                    checkRemote(after: checks[repository.root]?.problem == nil ? 10 : Self.remoteInterval)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 let error = error as? GitError ?? .failed(error.localizedDescription)
@@ -172,6 +214,7 @@ final class GitStore: ObservableObject {
                 }
                 reset()
                 phase = .unavailable(error)
+                watchDisk()
             }
         }
     }
@@ -209,12 +252,99 @@ final class GitStore: ObservableObject {
         return marks.first { FileManager.default.fileExists(atPath: directory + "/" + $0.0) }?.1
     }
 
+    // MARK: Following
+
+    /// Once a minute, also for what the watching leaves out: generated folders, network disks.
+    private func follow() {
+        followTask?.cancel()
+        guard isLive else { return }
+        followTask = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(Self.remoteInterval))
+                guard !Task.isCancelled, let self else { return }
+                guard isFollowing else { continue }
+                filesChanged()
+                let failures = repository.flatMap { self.checks[$0.root]?.failures } ?? 0
+                // A little less than the pause, or a check that took a second would skip the next one.
+                checkRemote(after: min(Self.remoteInterval * pow(2, Double(failures)), 900) - 10)
+            }
+        }
+    }
+
+    /// One reading at a time, and never stopping the one at work: under continuous changes it would never end.
+    func filesChanged() {
+        guard isVisible else { return }
+        needsReread = true
+        guard rereadTask == nil else { return }
+        rereadTask = Task {
+            while needsReread, isVisible {
+                await refreshTask?.value
+                needsReread = false
+                let start = ContinuousClock.now
+                read()
+                await refreshTask?.value
+                // Longer where Git is slow, so that it does not work all the time.
+                try? await Task.sleep(for: max(.seconds(1), (ContinuousClock.now - start) * 2))
+            }
+            rereadTask = nil
+        }
+    }
+
+    /// On Windows the interface watches, and calls `filesChanged`.
+    private func watchDisk() {
+        #if os(macOS) && !ENGINE
+        var wanted: Set<String> = [], gitFolders: Set<String> = []
+        if isLive, isVisible {
+            if let repository {
+                gitFolders = [repository.gitDirectory, repository.commonDirectory]
+                wanted = gitFolders.union([repository.root])
+            } else if let projectPath {
+                wanted = [projectPath] // a repository may be created
+            }
+        }
+        for (folder, watch) in watches where !wanted.contains(folder) {
+            watch.stop()
+            watches[folder] = nil
+        }
+        for folder in wanted where watches[folder] == nil {
+            let isGit = gitFolders.contains(folder)
+            watches[folder] = PhoneWatch(folder, matters: { isGit ? GitRepository.isState($0) : FileIndex.matters($0, namesChanged: $1) },
+                                         onChange: { [weak self] _ in self?.filesChanged() })
+        }
+        #endif
+    }
+
+    /// Never cancelled: stopped halfway, Git could leave its locks in the repository.
+    private func checkRemote(after interval: TimeInterval) {
+        guard isLive, isFollowing, isVisible, let git, let root = repository?.root, fetches[root] == nil, transfers[root]?.isRunning != true,
+              Date.now.timeIntervalSince(checks[root]?.last ?? .distantPast) >= interval else { return }
+        fetches[root] = Task {
+            var check = checks[root] ?? RemoteCheck()
+            do {
+                switch try await git.fetch() {
+                case .done, .noRemote: check.problem = nil
+                case .refused(let setting):
+                    check.problem = "La configurazione di questo repository (\(setting)) cambia il modo di collegarsi al remote: per sicurezza l'app non lo fa da sola. Usa git fetch nel terminale."
+                }
+                check.failures = 0
+            } catch {
+                check.problem = GitCommand.explanation(of: error)
+                check.failures += 1
+            }
+            check.last = .now
+            checks[root] = check
+            fetches[root] = nil
+            if repository?.root == root { filesChanged() }
+        }
+    }
+
     // MARK: Sending and receiving
 
     func start(_ kind: GitCommand.Transfer) {
         guard let git, let root = repository?.root, transfers[root]?.isRunning != true else { return }
         transfers[root] = TransferState(kind: kind)
         Task {
+            await fetches[root]?.value // both write the remote branches
             do {
                 try await git.transfer(kind)
                 transfers[root] = nil
