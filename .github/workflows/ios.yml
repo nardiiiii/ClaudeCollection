@@ -1,0 +1,68 @@
+# App per iPhone, del tutto separata dal DMG: un errore qui non tocca l'app per Mac, e viceversa.
+name: App per iPhone
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/make_ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone
+          path: dist/*.ipa
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    # Due pubblicazioni insieme si cancellerebbero l'elenco a vicenda.
+    concurrency: sorgente-iphone
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: iphone
+          path: ipa
+      - name: Pubblica la versione, se è nuova
+        shell: bash
+        run: |
+          ipa="$(ls ipa/*.ipa)"; name="$(basename "$ipa")"; version="${name#ClaudeCollection-}"; version="${version%.ipa}"
+          # Una release che manca è diversa da una che non si riesce a leggere: nel secondo caso ci si ferma, o si perderebbero le versioni vecchie.
+          tags="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')"
+          current=()
+          if grep -qx ios <<< "$tags"; then
+            assets="$(gh release view ios --json assets --jq '.assets[].name')"
+            if grep -qx source.json <<< "$assets"; then
+              gh release download ios --pattern source.json --output current.json
+              if jq -e --arg v "$version" 'any(.apps[0].versions[]; .version == $v)' current.json > /dev/null; then
+                echo "La versione $version è già pubblicata: per pubblicarne una nuova si alza MARKETING_VERSION."; exit 0
+              fi
+              current=(current.json)
+            fi
+          fi
+          python3 scripts/make_ios_source.py "$ipa" iOS/novita.txt source.json "${current[@]}"
+          if ! grep -qx ios <<< "$tags"; then
+            # Mai "latest": è quella che l'app per Mac usa per aggiornarsi.
+            gh release create ios --prerelease --latest=false --target "$GITHUB_SHA" --title "App per iPhone (sorgente)" \
+              --notes "Sorgente per AltStore e SideStore: https://github.com/$GH_REPO/releases/download/ios/source.json"
+          fi
+          cp iOS/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png icon.png
+          gh release upload ios "$ipa" icon.png --clobber
+          # Per ultimo l'elenco: non deve nominare un file che manca ancora.
+          gh release upload ios source.json --clobber

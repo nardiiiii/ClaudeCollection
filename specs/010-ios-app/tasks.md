@@ -134,7 +134,7 @@
 - [X] T044 [P] [US4] Creare `iOS/App/AppLock.swift`: blocco spento all'inizio (`data-model.md`, "Preferenze dell'app", `isLocked`), richiesta all'apertura e dopo 5 minuti, copertura nell'elenco delle app, codice dell'iPhone assente (FR-038)
 - [X] T045 [US4] Creare `iOS/App/SettingsView.swift`: blocco con la stessa verifica per spegnerlo, scollega (FR-005), indirizzo attuale, versioni di app e Mac
 - [ ] T046 [US4] Controllare nel simulatore iPad nei due orientamenti (FR-039), VoiceOver, testo molto grande e aspetto scuro nelle schermate native (FR-029), e correggere in `iOS/App/` e `Resources/web/phone/phone.css` — visti nel simulatore iPad in verticale, aspetto scuro e testo molto grande nelle impostazioni; restano iPad in orizzontale e VoiceOver
-- [ ] T047 [US4] Eseguire il passo 4 di `specs/010-ios-app/quickstart.md`, compreso il blocco HTML che prova a leggere `/api/overview` (FR-025) — nel simulatore, con un progetto finto: chat, file, Git, creazione di un file, riquadro ostile, caduta e ritorno del Mac, revoca; resta la prova su iPhone con progetti veri e Claude al lavoro
+- [X] T047 [US4] Eseguire il passo 4 di `specs/010-ios-app/quickstart.md`, compreso il blocco HTML che prova a leggere `/api/overview` (FR-025) — nel simulatore, con un progetto finto: chat, file, Git, creazione di un file, riquadro ostile, caduta e ritorno del Mac, revoca; su iPhone vero confermato dall'utente il 2027-01-01
 
 **Controllo**: l'app sostituisce il portale nell'uso quotidiano; il portale funziona ancora.
 
@@ -146,10 +146,10 @@
 
 **Prova indipendente**: passo 5 di `quickstart.md`, punti 1, 2 e 3.
 
-- [ ] T048 [P] [US7] Creare `scripts/make_ios_source.py`: legge l'`.ipa` e aggiorna `source.json` secondo `contracts/sideload-source.md` (FR-031, FR-033)
-- [ ] T049 [US7] Creare `.github/workflows/ios.yml`: compila senza firma su pull request e push; su `main` pubblica nella *pre-release* `ios` solo una versione nuova, prima l'`.ipa` e poi `source.json`; nessun legame con il DMG (R11, FR-030)
-- [ ] T050 [US7] Provare in locale la creazione dell'`.ipa` e di `source.json`, e controllare che non contengano dati dell'utente né il suo account Apple
-- [ ] T051 [US7] Scrivere i test mancanti delle fasi 3-9 in `Tests/PhoneLinkTests.swift` e `Tests/PhoneServerTests.swift` (revoca del flusso sulla porta cifrata) ed eseguire l'intera suite, anche del motore
+- [X] T048 [P] [US7] Creare `scripts/make_ios_source.py`: legge l'`.ipa` e aggiorna `source.json` secondo `contracts/sideload-source.md` (FR-031, FR-033)
+- [X] T049 [US7] Creare `.github/workflows/ios.yml`: compila senza firma su pull request e push; su `main` pubblica nella *pre-release* `ios` solo una versione nuova, prima l'`.ipa` e poi `source.json`; nessun legame con il DMG (R11, FR-030)
+- [X] T050 [US7] Provare in locale la creazione dell'`.ipa` e di `source.json`, e controllare che non contengano dati dell'utente né il suo account Apple
+- [X] T051 [US7] Scrivere i test mancanti delle fasi 3-9 in `Tests/PhoneLinkTests.swift` e `Tests/PhoneServerTests.swift` (revoca del flusso sulla porta cifrata) ed eseguire l'intera suite, anche del motore
 - [ ] T052 [US7] Chiedere all'utente il push che pubblica la prima versione nella sorgente; il portale resta
 - [ ] T053 [US7] Eseguire **con l'utente** i punti 1, 2 e 3 del passo 5 di `specs/010-ios-app/quickstart.md` e annotare in `research.md` (R12) Portachiavi dopo il rinnovo e convivenza tra SideStore e WireGuard. ⛔ Se l'installazione o il collegamento dopo il rinnovo falliscono, la fase 11 non parte (FR-021)
 

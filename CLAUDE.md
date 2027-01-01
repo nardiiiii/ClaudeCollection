@@ -18,11 +18,13 @@ CLAUDE_LIVE_TESTS=1 swift test --filter LiveClaudeTests   # talks to the real Cl
 ./scripts/dev.sh        # watch loop: rebuilds and relaunches on every save, until Ctrl+C
 ./scripts/build.sh      # release build, installed in /Applications
 ./scripts/make_dmg.sh   # creates dist/ClaudeCollection-<version>-arm64.dmg (version comes from Info.plist)
+./scripts/make_ipa.sh   # creates dist/ClaudeCollection-<version>.ipa, unsigned, for iPhone and iPad
 ```
 
 - `build.sh` quits the running app and replaces the installed copy. Use `swift build` or `dev.sh` to verify a change without touching it.
 - `dev.sh` never exits on its own, so run it in the background. It builds a separate app in `.dev/` with bundle ID `local.claudeprojects.dev`, so its settings are separate from the installed app's. It also defines `DEBUG`.
 - `scripts/make_icon.swift` only writes `AppIcon.iconset/`; converting it to `AppIcon.icns` is a separate `iconutil` step. Run it from the repo root.
+- `.github/workflows/ios.yml` builds the iPhone app and, on `main`, publishes it in the pre-release `ios`, whose `source.json` is the source for AltStore and SideStore. It does so only if `MARKETING_VERSION` in the Xcode project went up: raise it and rewrite `iOS/novita.txt` when the iPhone app changes. `source.json` is made from the `.ipa` by `scripts/make_ios_source.py`, never by hand. Never rename or delete that release, nor change the bundle id.
 - `.github/workflows/release.yml` builds the DMG on pull requests and pushes to `main`; each push to `main` also publishes a release tagged `v<version>-build.<run number>`. It also runs `windows.yml` and adds the Windows files to the same release, only if the repository variable `WINDOWS_RELEASE` is `true`; no Mac job may depend on a Windows one. Installed apps are offered it only if `CFBundleShortVersionString` in `Info.plist` went up; keep it `X.Y.Z`.
 
 ## Architecture

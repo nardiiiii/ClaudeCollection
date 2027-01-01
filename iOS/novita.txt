@@ -1,0 +1,1 @@
+Prima versione di prova: chat, file e Git del Mac, in casa e da fuori con WireGuard. Il Mac viene ritrovato anche quando cambia indirizzo.
