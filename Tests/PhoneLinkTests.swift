@@ -11,8 +11,8 @@ import Testing
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private var identityFile: URL { folder.appendingPathComponent("identity") }
 
-    private func makeServer(portal: Bool = false) -> PhoneServer {
-        PhoneServer(webFolder: folder, defaults: defaults, port: 0, address: { portal ? "127.0.0.1" : nil }, identityFile: identityFile, appPort: 0,
+    private func makeServer() -> PhoneServer {
+        PhoneServer(defaults: defaults, identityFile: identityFile, port: 0,
                     networks: { [LocalNetwork(address: IPv4("127.0.0.1")!, prefix: 24)] }, source: PhoneSource(projects: { [] }))
     }
 
@@ -22,10 +22,10 @@ import Testing
     }
 
     private func open(_ server: PhoneServer) async throws -> LinkCode {
-        server.enableApp()
-        try await wait { server.appState == .on }
-        server.startAppPairing()
-        return try #require(server.appPairing)
+        server.enable()
+        try await wait { server.state == .on }
+        server.startPairing()
+        return try #require(server.pairing)
     }
 
     private func host(_ code: LinkCode) -> MacHost { MacHost(address: code.address, port: code.port, identity: code.identity) }
@@ -87,10 +87,10 @@ import Testing
         let server = makeServer()
         _ = try await pair(try await open(server))
         #expect(server.devices.count == 1)
-        server.disableApp()
+        server.disable()
         try Data("rotto".utf8).write(to: identityFile)
         _ = try await open(server)
-        defer { server.disableApp() }
+        defer { server.disable() }
         #expect(server.devices.isEmpty)
     }
 
@@ -98,7 +98,7 @@ import Testing
 
     @Test func withoutAKeyEveryQuestionGetsTheSameAnswer() async throws {
         let server = makeServer(), code = try await open(server)
-        defer { server.disableApp() }
+        defer { server.disable() }
         for key in ["", "sbagliata", code.code] {
             for path in ["/", "/phone.js", "/api/mac", "/api/overview", "/api/live?view=none", "/niente"] {
                 let (status, body) = try await ask(path, host(code), key: key)
@@ -107,45 +107,44 @@ import Testing
         }
     }
 
-    @Test func aKeyOpensOnlyTheDoorItWasMadeFor() async throws {
-        let server = makeServer(portal: true), code = try await open(server)
-        server.enable()
-        defer { server.disable(); server.disableApp() }
-        try await wait { if case .on = server.state { true } else { false } }
-        guard case .on(let portal) = server.state else { return }
-        func askPortal(_ path: String, _ key: String, _ method: String = "GET") async throws -> (Int, Data) {
-            var r = URLRequest(url: portal.appendingPathComponent(path))
-            r.httpMethod = method
-            r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-            let (data, response) = try await URLSession(configuration: .ephemeral).data(for: r)
-            return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
-        }
-        let appKey = try await pair(code)
-        let body = try await askPortal("api/pair", try #require(server.pairing?.fragment), "POST").1
-        let portalKey = try #require((try JSONSerialization.jsonObject(with: body) as? [String: String])?["key"])
-        #expect(try await ask("/api/overview", host(code), key: appKey).status == 200)
-        #expect(try await askPortal("api/overview", portalKey).0 == 200)
-        #expect(try await ask("/api/overview", host(code), key: portalKey).status == 401)
-        #expect(try await askPortal("api/overview", appKey).0 == 401)
+    /// The keys of the portal in the browser travelled in the clear.
+    @Test func phonesOfTheOldPortalAreForgottenAndItIsSaidOnce() async throws {
+        let digest = Digest.hex(Data("vecchia".utf8), bytes: 32)
+        let old = #"[{"id":"d1","name":"iPhone","added":0,"keyDigest":"\#(digest)"},{"id":"d2","name":"iPad","added":0,"keyDigest":"x","isApp":true}]"#
+        defaults.set(Data(old.utf8), forKey: "phoneDevices")
+        defaults.set(true, forKey: "phoneEnabled")
+        _ = makeServer()
+        let server = makeServer() // opened again before the notice was read
+        #expect(server.devices.map(\.id) == ["d2"] && server.wasReplaced)
+        server.resume()
+        #expect(server.state == .off && !server.isEnabled)
+        server.dismissReplaced()
+        #expect(!makeServer().wasReplaced)
+
+        _ = try MacKey.load(from: identityFile) // or a new identity would forget every phone anyway
+        let code = try await open(server)
+        defer { server.disable() }
+        #expect(server.devices.count == 1)
+        #expect(try await ask("/api/overview", host(code), key: "vecchia").status == 401)
     }
 
     @Test func aCodeWorksOnceAndEndsAfterFiveMistakes() async throws {
         let server = makeServer(), code = try await open(server)
-        defer { server.disableApp() }
+        defer { server.disable() }
         _ = try await pair(code)
         #expect(try await ask("/api/pair", host(code), key: code.code, method: "POST").status == 401)
 
-        server.startAppPairing()
-        let second = try #require(server.appPairing)
+        server.startPairing()
+        let second = try #require(server.pairing)
         for _ in 0..<5 { #expect(try await ask("/api/pair", host(second), key: "sbagliato", method: "POST").status == 401) }
-        #expect(server.appPairing == nil)
+        #expect(server.pairing == nil)
         #expect(try await ask("/api/pair", host(second), key: second.code, method: "POST").status == 401)
     }
 
     /// An app that is too old must not burn the code: after the update it is scanned again.
     @Test func anOldProtocolIsRefusedWithoutUsingTheCode() async throws {
         let server = makeServer(), code = try await open(server)
-        defer { server.disableApp() }
+        defer { server.disable() }
         let old = MacRequest(method: "POST", target: "/api/pair", key: code.code, version: 0)
         #expect(try await MacConnection.ask(host(code), old, within: 5).status == 426)
         #expect(server.devices.isEmpty)
@@ -155,7 +154,7 @@ import Testing
 
     @Test func silentStrangersDoNotKeepPhonesOut() async throws {
         let server = makeServer(), code = try await open(server)
-        defer { server.disableApp() }
+        defer { server.disable() }
         let key = try await pair(code)
         let crowd = (0..<40).map { _ in MacConnection(host(code)) }
         defer { crowd.forEach { $0.cancel() } }
@@ -165,7 +164,7 @@ import Testing
 
     @Test func revokingEndsTheStreamOfTheApp() async throws {
         let server = makeServer(), code = try await open(server)
-        defer { server.disableApp() }
+        defer { server.disable() }
         let key = try await pair(code), c = MacConnection(host(code))
         try await c.open(within: 5)
         #expect(try await c.send(MacRequest(target: "/api/live?view=none", key: key)).status == 200)

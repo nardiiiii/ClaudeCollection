@@ -1,21 +1,13 @@
 "use strict";
 // The page of the phone: sidebar, navigation and chats. files.js and git.js add their own pages; live.js brings the news.
-// ---- Access. The key stays in the address too: an icon on the Home Screen has a storage of its own and only keeps the address. ----
-// In the iPhone app the real key never gets here: `collectionApp.token` stands for it, and the app swaps it on the way to the Mac.
-const app = window.collectionApp || null;
+// It lives inside the iPhone app. The real key never gets here: the token stands for it, and the app swaps it on the way to the Mac.
+const app = window.collectionApp, key = app.token;
 const tell = message => window.webkit.messageHandlers.app.postMessage(message);
-let key = app ? app.token : new URLSearchParams(location.search).get("k") || localStorage.getItem("key") || "";
-function keep(k) {
-  if (app) return;
-  key = k;
-  localStorage.setItem("key", k);
-  history.replaceState(history.state, "", `/?k=${k}`);
-}
 
 const side = document.getElementById("side"), detail = document.getElementById("detail");
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const known = new Map(); // answers already received, shown at once when going back
-let view = { page: "home" }, page = null, turn = 0, overview = null, filter = "", tip = "";
+let view = { page: "home" }, page = null, turn = 0, overview = null, filter = "";
 let collapsed = new Set(JSON.parse(localStorage.getItem("collapsed") || "[]"));
 
 async function request(path, options = {}) {
@@ -23,7 +15,7 @@ async function request(path, options = {}) {
   try {
     answer = await fetch(path, { ...options, headers: { Authorization: `Bearer ${key}` } });
   } catch { throw new Error("Il Mac non risponde. Controlla che ClaudeCollection sia aperta e che tu sia sulla rete di casa o con WireGuard attivo."); }
-  if (answer.status === 401) throw new Error("Questo telefono non è collegato. Sul Mac premi il pulsante QR, poi “Collega un telefono”, e inquadra il codice.");
+  if (answer.status === 401) throw new Error("Questo telefono non è collegato. Sul Mac premi il pulsante QR, poi “Collega un iPhone”, e inquadra il codice.");
   if (!answer.ok) throw Object.assign(new Error("Contenuto non trovato. Torna indietro e aggiorna."), { status: answer.status });
   return answer;
 }
@@ -175,9 +167,8 @@ function drawSide() {
   const old = side.querySelector(".scroll"), top = old ? old.scrollTop : 0, list = el("div", "scroll");
   if (!side.contains(document.activeElement) || document.activeElement.tagName !== "INPUT") {
     side.replaceChildren(
-      ...(tip ? [el("div", "tip", tip)] : []),
       el("div", "bar", el("span", "grow cut", "\u00a0ClaudeCollection"), iconTap("arrow.clockwise", "Aggiorna", () => reload()),
-        app && iconTap("gearshape", "Impostazioni", () => tell({ type: "settings" }))), links[0],
+        iconTap("gearshape", "Impostazioni", () => tell({ type: "settings" }))), links[0],
       limitsPanel(overview.limits), searchField("Cerca", filter, v => { filter = v; drawList(list); }), list);
     drawList(list);
     list.scrollTop = top;
@@ -313,16 +304,7 @@ function inside(project, path) {
   return path.startsWith("/") || /^[a-z]+:/i.test(path) ? null : path.replace(/^\.\//, "");
 }
 function decoded(address) { try { return decodeURIComponent(address); } catch { return address; } }
-function copy(text) { // the clipboard API needs an encrypted address
-  if (app) { tell({ type: "copy", text: String(text) }); return; }
-  const area = el("textarea");
-  area.value = text;
-  area.style.cssText = "position:fixed;opacity:0";
-  document.body.append(area);
-  area.select();
-  document.execCommand("copy");
-  area.remove();
-}
+const copy = text => tell({ type: "copy", text: String(text) });
 addEventListener("message", event => {
   const m = event.data;
   if (!m || typeof m !== "object") return;
@@ -653,26 +635,13 @@ function go(v, replaces = false) {
 addEventListener("popstate", e => { if (overview) show(e.state || { page: "home" }, true); });
 
 async function start() {
-  const code = app ? "" : location.hash.slice(1);
-  if (code) {
-    history.replaceState(null, "", "/");
-    const answer = await fetch("/api/pair", { method: "POST", headers: { Authorization: `Bearer ${code}` } }).catch(() => null);
-    if (answer && answer.ok) {
-      keep((await answer.json()).key);
-      tip = "Telefono collegato. Per avere l'icona, tocca Condividi e poi “Aggiungi alla schermata Home”.";
-    } else if (!key) {
-      side.replaceChildren(state("qrcode", "Codice scaduto o già usato", "Sul Mac premi “Collega un telefono” e inquadra il nuovo codice."));
-      return;
-    }
-  }
-  if (key) keep(key);
   side.replaceChildren(spinner());
   if (await loadSide()) show(history.state && history.state.page ? history.state : view);
 }
 /// The app found the Mac again, maybe at another address.
-if (app) app.found = () => overview ? reload() : start();
+app.found = () => overview ? reload() : start();
 // The other scripts add their pages first.
 addEventListener("DOMContentLoaded", () => {
-  Live.start({ key: () => key, onEvent: receive, onState: linkChanged, onUnlinked: app && (() => tell({ type: "unlinked" })), patience: app ? 90000 : 30000 });
+  Live.start({ key: () => key, onEvent: receive, onState: linkChanged, onUnlinked: () => tell({ type: "unlinked" }) });
   start();
 });

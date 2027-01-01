@@ -8,12 +8,13 @@
   const OFFLINE = 12000; // not live for this long: "offline", still trying
   const ACTION_TIMEOUT = 15000; // the POST is abandoned after this and asked about instead
   const QUESTION_TIMEOUT = 6000;
+  const PATIENCE = 90000; // for the outcome of an action while the Mac does not answer: the app may be looking for it
 
-  const UNLINKED = "Questo telefono non è più collegato. Sul Mac premi il pulsante QR, poi “Collega un telefono”, e inquadra il codice.";
+  const UNLINKED = "Questo telefono non è più collegato. Sul Mac premi il pulsante QR, poi “Collega un iPhone”, e inquadra il codice.";
   const BYE = {
     revoked: UNLINKED,
     disabled: "Sul Mac la consultazione dal telefono è stata disattivata.",
-    replaced: "Il portale è aperto in troppe schede. Tocca Aggiorna per riprendere qui.",
+    replaced: "Questo iPhone ha troppi collegamenti aperti. Tocca Aggiorna per riprendere qui.",
   };
   const CLOSED_BY_MAC = "Il collegamento è stato chiuso dal Mac.";
   const READ_ONLY = "Questo telefono può solo leggere. Il permesso si dà dal Mac.";
@@ -22,8 +23,7 @@
   let keyOf = () => "";
   let sendEvent = () => {};
   let sendState = () => {};
-  let unlinked = () => {}; // the iPhone app checks by itself whether it is still linked
-  let patience = 30000; // for the outcome of an action while the Mac does not answer: the app may be looking for it
+  let unlinked = () => {}; // the app checks by itself whether it is still linked
   let view = null; // parameters of the followed view
   let overview = null; // version of the lists already received
   let canWrite = false;
@@ -239,8 +239,7 @@
     keyOf = options.key;
     sendEvent = options.onEvent;
     sendState = options.onState;
-    unlinked = options.onUnlinked || unlinked;
-    patience = options.patience || patience;
+    unlinked = options.onUnlinked;
     document.addEventListener("visibilitychange", () => (document.hidden ? hide() : show()));
     addEventListener("pageshow", (event) => {
       if (event.persisted) show();
@@ -251,7 +250,6 @@
 
   // ---- Actions ----
   function newId() {
-    // crypto.randomUUID does not exist on plain HTTP; getRandomValues does.
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
@@ -305,7 +303,7 @@
         await pause(1000);
       } else {
         if (!failingSince) failingSince = Date.now();
-        if (Date.now() - failingSince >= patience) return { state: "lost" };
+        if (Date.now() - failingSince >= PATIENCE) return { state: "lost" };
         await pause(2000);
       }
     }

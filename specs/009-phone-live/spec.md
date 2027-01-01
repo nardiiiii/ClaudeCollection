@@ -10,6 +10,8 @@
 
 **Input**: User description: "visualizzazione completa di chats, file e GIT in tempo reale tramite connessione websocket o sse", poi "vorrei che non fosse solo in lettura, ma anche in scrittura"
 
+> **Nota**: il portale nel browser e il requisito FR-028 (accesso solo in rete locale, WireGuard per il resto) sono sostituiti da `specs/010-ios-app`, che porta l'accesso in un'app per iPhone e iPad. I requisiti su viste e azioni restano validi per l'app.
+
 ## Contesto
 
 "Consulta dal telefono" mostra in sola lettura progetti, chat, file e stato Git del Mac. Oggi ha tre limiti:

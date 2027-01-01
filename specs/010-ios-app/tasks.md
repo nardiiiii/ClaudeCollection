@@ -150,8 +150,8 @@
 - [X] T049 [US7] Creare `.github/workflows/ios.yml`: compila senza firma su pull request e push; su `main` pubblica nella *pre-release* `ios` solo una versione nuova, prima l'`.ipa` e poi `source.json`; nessun legame con il DMG (R11, FR-030)
 - [X] T050 [US7] Provare in locale la creazione dell'`.ipa` e di `source.json`, e controllare che non contengano dati dell'utente né il suo account Apple
 - [X] T051 [US7] Scrivere i test mancanti delle fasi 3-9 in `Tests/PhoneLinkTests.swift` e `Tests/PhoneServerTests.swift` (revoca del flusso sulla porta cifrata) ed eseguire l'intera suite, anche del motore
-- [ ] T052 [US7] Chiedere all'utente il push che pubblica la prima versione nella sorgente; il portale resta
-- [ ] T053 [US7] Eseguire **con l'utente** i punti 1, 2 e 3 del passo 5 di `specs/010-ios-app/quickstart.md` e annotare in `research.md` (R12) Portachiavi dopo il rinnovo e convivenza tra SideStore e WireGuard. ⛔ Se l'installazione o il collegamento dopo il rinnovo falliscono, la fase 11 non parte (FR-021)
+- [X] T052 [US7] Chiedere all'utente il push che pubblica la prima versione nella sorgente; il portale resta
+- [ ] T053 [US7] Eseguire **con l'utente** i punti 1, 2 e 3 del passo 5 di `specs/010-ios-app/quickstart.md` e annotare in `research.md` (R12) Portachiavi dopo il rinnovo e convivenza tra SideStore e WireGuard. ⛔ Se l'installazione o il collegamento dopo il rinnovo falliscono, la fase 11 non parte (FR-021) — installazione dalla sorgente riuscita il 2027-01-01; il collegamento dopo il rinnovo della firma e la convivenza tra SideStore e WireGuard non sono ancora confermati: l'utente ha chiesto di procedere comunque
 
 ---
 
@@ -161,23 +161,23 @@
 
 **Prova indipendente**: passo 5 di `quickstart.md`, punti 4 e 5.
 
-- [ ] T054 [US8] Togliere da `Sources/Phone/PhoneServer.swift` la porta 47615, le pagine, i simboli, l'indirizzo fisso e il vecchio codice QR; al primo avvio cancellare i telefoni del portale, cioè senza il campo `isApp` (`data-model.md`, `PhoneDevice.isApp`), e le preferenze del portale, lasciando spento l'accesso (FR-021, FR-022)
-- [ ] T055 [US8] Mostrare a tutti in `Sources/Phone/PhoneSheet.swift` l'accesso per l'app, togliere "Usa questa rete" e i testi sul collegamento non cifrato, sostituire l'avviso sulla scrittura con quello del passaggio, una volta sola e con il link alla guida (`data-model.md`, "Preferenze", `phoneReplacedNotice`) (FR-035)
-- [ ] T056 [US8] Aggiornare in `Sources/App.swift` avviso, testo del pulsante e stato del portale
-- [ ] T057 [P] [US8] Togliere da `Resources/web/phone/phone.js` e `Resources/web/phone/index.html` ciò che serviva solo al browser
-- [ ] T058 [P] [US8] Lasciare in `Sources/Phone/PhoneIcons.swift` le sole icone dei file
-- [ ] T059 [P] [US8] Escludere `Resources/web/phone` da `scripts/build.sh`, `scripts/dev.sh`, `scripts/make_dmg.sh` e `Windows/App/ClaudeCollection.csproj`, dopo aver verificato che nessuna delle due app lo usi
-- [ ] T060 [US8] Aggiornare in `Tests/PhoneServerTests.swift` i test del portale: tenere le regole ancora valide sulla porta cifrata, togliere quelle del browser, aggiungere quella del passaggio
+- [X] T054 [US8] Togliere da `Sources/Phone/PhoneServer.swift` la porta 47615, le pagine, i simboli, l'indirizzo fisso e il vecchio codice QR; al primo avvio cancellare i telefoni del portale, cioè senza il campo `isApp` (`data-model.md`, `PhoneDevice.isApp`), e le preferenze del portale, lasciando spento l'accesso (FR-021, FR-022)
+- [X] T055 [US8] Mostrare a tutti in `Sources/Phone/PhoneSheet.swift` l'accesso per l'app, togliere "Usa questa rete" e i testi sul collegamento non cifrato, sostituire l'avviso sulla scrittura con quello del passaggio, una volta sola e con il link alla guida (`data-model.md`, "Preferenze", `phoneReplacedNotice`) (FR-035)
+- [X] T056 [US8] Aggiornare in `Sources/App.swift` avviso, testo del pulsante e stato del portale
+- [X] T057 [P] [US8] Togliere da `Resources/web/phone/phone.js` e `Resources/web/phone/index.html` ciò che serviva solo al browser
+- [X] T058 [P] [US8] Lasciare in `Sources/Phone/PhoneIcons.swift` le sole icone dei file
+- [X] T059 [P] [US8] Escludere `Resources/web/phone` da `scripts/build.sh`, `scripts/dev.sh`, `scripts/make_dmg.sh` e `Windows/App/ClaudeCollection.csproj`, dopo aver verificato che nessuna delle due app lo usi
+- [X] T060 [US8] Aggiornare in `Tests/PhoneServerTests.swift` i test del portale: tenere le regole ancora valide sulla porta cifrata, togliere quelle del browser, aggiungere quella del passaggio
 
 ---
 
 ## Phase 12: Rifiniture
 
-- [ ] T061 [P] Riscrivere in `README.md` la parte "Dal telefono": sorgente, installazione, rinnovo della firma, collegamento, WireGuard, differenze su Windows, limiti (FR-034)
-- [ ] T062 [P] Aggiornare `CLAUDE.md`: architettura del telefono, `Sources/Link/`, progetto Xcode, comandi, gettone delle pagine, numero di protocollo, versione dell'app iOS da alzare per pubblicare
-- [ ] T063 [P] Segnare in `specs/009-phone-live/spec.md` che FR-028 e il portale nel browser sono sostituiti da questa specifica
+- [X] T061 [P] Riscrivere in `README.md` la parte "Dal telefono": sorgente, installazione, rinnovo della firma, collegamento, WireGuard, differenze su Windows, limiti (FR-034)
+- [X] T062 [P] Aggiornare `CLAUDE.md`: architettura del telefono, `Sources/Link/`, progetto Xcode, comandi, gettone delle pagine, numero di protocollo, versione dell'app iOS da alzare per pubblicare
+- [X] T063 [P] Segnare in `specs/009-phone-live/spec.md` che FR-028 e il portale nel browser sono sostituiti da questa specifica
 - [ ] T064 Eseguire `swift test`, i test del motore e la compilazione iOS, poi i punti 4 e 5 del passo 5 di `specs/010-ios-app/quickstart.md`
-- [ ] T065 Alzare la versione in `Info.plist`, creare il commit e chiedere all'utente il push che toglie il portale a chi aggiorna
+- [X] T065 Alzare la versione in `Info.plist`, creare il commit e chiedere all'utente il push che toglie il portale a chi aggiorna
 
 ---
 

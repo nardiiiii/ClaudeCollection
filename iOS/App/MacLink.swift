@@ -222,7 +222,7 @@ final class MacLink: ObservableObject {
         do { code = try LinkCode.read(text) } catch LinkCode.Problem.tooNew {
             return "Questo codice è di una versione più recente: aggiorna l'app sull'iPhone."
         } catch {
-            return "Non è il codice per l'app. Sul Mac apri “Consulta dal telefono” e usa quello sotto “App per iPhone”."
+            return "Non è il codice per l'app. Sul Mac premi il pulsante QR in alto a destra e inquadra quello che compare."
         }
         let host = MacHost(address: code.address, port: code.port, identity: code.identity)
         var request = MacRequest(method: "POST", target: "/api/pair", key: code.code, headers: ["Content-Type": "application/json"])

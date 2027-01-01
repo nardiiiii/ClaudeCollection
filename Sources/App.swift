@@ -106,7 +106,6 @@ final class Store: ObservableObject {
         chats.onLimits = { [weak self] in self?.limits.receive($0, account: $1) }
         limits.start()
         phone.resume()
-        phone.resumeApp()
     }
 
     var shortcuts: ShortcutKeys {
@@ -752,7 +751,7 @@ struct ProjectDetail: View {
                 .labelStyle(.iconOnly)
                 .help("Passa tra \(store.shortcuts.hint("chat", .chats)), \(store.shortcuts.hint("file", .files)) e \(store.shortcuts.hint("Git", .git))")
 
-                let isShared = if case .on = phone.state { true } else { false }
+                let isShared = phone.state == .on
                 Button { showPhone = true } label: {
                     Label("Consulta dal telefono", systemImage: "qrcode").foregroundStyle(isShared ? .green : .primary)
                 }
@@ -1021,7 +1020,7 @@ struct ClaudeCollectionApp: App {
         Window("ClaudeCollection", id: "main") {
             ContentView()
                 .overlay(alignment: .topTrailing) { UpdateNotice().padding(16) }
-                .modifier(PhoneWriteNotice())
+                .modifier(PhoneReplacedNotice())
                 .environmentObject(store)
                 .environmentObject(updater)
                 .environmentObject(store.chats)

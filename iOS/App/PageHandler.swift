@@ -16,8 +16,8 @@ final class PageHandler: NSObject, WKURLSchemeHandler {
     private var icons: [String: Data] = [:]
 
     private static let folder = Bundle.main.resourceURL?.appendingPathComponent("web")
-    /// The only files served, by name, so that no path can lead elsewhere. The same of `PhoneServer` on the Mac.
-    private static let pages: Set = ["index.html", "phone.css", "phone.js", "icon.png", "conversation.html", "conversation.css", "conversation.js",
+    /// The only files served, by name, so that no path can lead elsewhere.
+    private static let pages: Set = ["index.html", "phone.css", "phone.js", "conversation.html", "conversation.css", "conversation.js",
                                      "mac.css", "rich.js", "host.js", "markdown-it.min.js", "purify.min.js",
                                      "live.js", "sheet.js", "compose.js", "compose.css", "files.js", "git.js", "diagram.html", "diagram.js"]
     private static let sharedPages: Set = ["katex.min.css", "katex.min.js", "mermaid.min.js"]

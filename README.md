@@ -24,13 +24,13 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; si aggiorna da sola quando i file cambiano sul disco e la ricerca per nome risponde a ogni lettera; i file nascosti si mostrano dalle Impostazioni. Le stesse azioni sono nel menu del tasto destro dei progetti nella barra laterale; le cartelle scelte nelle Impostazioni, e quelle che le contengono, non si possono rinominare né cestinare da lì
 - Apre la cartella del progetto nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)
 - Vista **Git**: grafo dei branch e dei commit, che parte dalle modifiche non committate, con i file e il diff di ogni commit; due pulsanti fanno push e pull (il pull solo se è fast-forward). Mentre è aperta segue i cambiamenti sul disco e ogni minuto controlla con `git fetch` se sul remote ci sono novità
-- **Consulta dal telefono** (solo Mac): collegando un telefono con un codice QR, si seguono da lì chat, file e stato Git in tempo reale, e si può anche scrivere a Claude e rispondere ai suoi consensi. Vedi [Dal telefono](#dal-telefono)
+- **App per iPhone e iPad**: installata con un programma di sideload, collegando il telefono con un codice QR si seguono da lì chat, file e stato Git in tempo reale, e si può anche scrivere a Claude e rispondere ai suoi consensi. Sostituisce il vecchio portale nel browser. Vedi [Dal telefono](#dal-telefono)
 - **Raggiungibile da iPhone** (solo Mac): permette di aprire dall'app Claude dell'iPhone chat che lavorano in un progetto di questo Mac
 - Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera, che si cambiano nelle Impostazioni
 
 ## Dal telefono
 
-Con **Consulta dal telefono** il Mac mostra un codice QR da inquadrare con la fotocamera dell'iPhone. Il codice vale una volta sola, per 10 minuti. Il portale è spento finché non lo attivi.
+Il telefono si usa con l'**app per iPhone e iPad** (iOS 26 o successivo), che sostituisce il vecchio portale aperto nel browser. L'app non è nell'App Store: si installa come spiegato in [Installare l'app](#installare-lapp).
 
 Dal telefono si vede, in tempo reale:
 
@@ -48,11 +48,60 @@ Dal telefono si può:
 - creare, rinominare, duplicare, spostare e mettere nel Cestino file e cartelle del progetto
 - fare push e pull, dopo una conferma
 
-Ogni telefono collegato può scrivere da subito, anche quelli collegati prima di questa versione: il Mac lo segnala una volta. Dal Mac si toglie la scrittura a un singolo telefono, o lo si revoca, dallo stesso pannello dove lo si collega; l'effetto è immediato, anche a pagina aperta.
-
-L'indirizzo del portale risponde solo sulla rete di casa, mai da internet. Da fuori casa si passa da [WireGuard](https://www.wireguard.com), che cifra il collegamento: l'app non ne aggiunge una propria. Dentro casa il collegamento non è cifrato, quindi chi è già su quella rete potrebbe intercettarlo; per evitarlo si tiene WireGuard acceso anche lì.
-
 Restano solo sul Mac: l'accesso completo, la fiducia verso una cartella (una chat in una cartella non ancora approvata si apre dal Mac), il terminale incorporato, gli allegati, le anteprime HTML e i file nascosti. Eliminare un file va sempre nel Cestino, anche dal telefono.
+
+Chi usava il vecchio portale nel browser deve collegare di nuovo i telefoni con l'app: i vecchi collegamenti non valgono più.
+
+### Installare l'app
+
+Serve un **programma di sideload**: un'app che installa sull'iPhone programmi che non vengono dall'App Store. I più usati sono [AltStore](https://altstore.io) e [SideStore](https://sidestore.io). Installane uno seguendo la sua guida, poi:
+
+1. aggiungi questa sorgente nel programma:
+
+   ```
+   https://github.com/nardiiiii/ClaudeCollection/releases/download/ios/source.json
+   ```
+
+2. installa **ClaudeCollection** dalla sorgente;
+3. alla prima apertura accetta i permessi: **fotocamera**, per inquadrare il codice QR; **rete locale**, per trovare il Mac; **Face ID**, solo se attivi il blocco, che è facoltativo.
+
+Con un account Apple gratuito la firma dell'app dura 7 giorni, poi va rinnovata: lo fa il programma di sideload. Se scade prima del rinnovo, ClaudeCollection non si apre finché non viene rinnovata.
+
+SideStore usa una VPN propria per rinnovare la firma, e l'iPhone di solito tiene attiva una sola VPN alla volta: se installazione o rinnovo non riescono, spegni WireGuard per un momento. Gli aggiornamenti dell'app arrivano nel programma di sideload, che li segnala come da installare.
+
+### Collegare l'iPhone
+
+1. Sul Mac apri ClaudeCollection, premi il pulsante con il codice QR in alto a destra e poi **Attiva**. Finché non lo attivi, l'accesso per l'app è spento.
+2. Sull'iPhone apri ClaudeCollection e inquadra il codice **dall'interno dell'app**, non con la Fotocamera di sistema.
+
+Il codice vale una sola volta e per 10 minuti. Tutto lo scambio è cifrato, in casa e fuori, e niente passa ad altri dispositivi.
+
+Non serve collegarsi di nuovo se cambia l'indirizzo del Mac: l'app riconosce il Mac dalla sua identità, non dal suo indirizzo. Se l'indirizzo cambia, lo cerca nel Wi-Fi in cui si trova l'iPhone e nelle ultime 5 reti in cui ha già trovato il Mac.
+
+Dal Mac si toglie la scrittura a un singolo telefono, o lo si revoca: l'effetto è immediato, anche con l'app aperta.
+
+Nelle impostazioni dell'app c'è un blocco con Face ID (o il codice dell'iPhone), spento all'inizio: se lo attivi, l'app chiede il riconoscimento all'apertura e dopo 5 minuti fuori dall'app.
+
+### Da fuori casa
+
+Fuori casa il telefono raggiunge il Mac con [WireGuard](https://www.wireguard.com), un'app che crea un collegamento cifrato verso la rete di casa.
+
+Nella configurazione di WireGuard sull'iPhone, in **IP consentiti**, metti tutta la rete di casa, per esempio `192.168.1.0/24`, e non solo l'indirizzo del Mac (con `/32`): con il solo indirizzo del Mac, l'app non lo trova quando il suo indirizzo cambia.
+
+Se il Wi-Fi in cui ti trovi usa gli stessi indirizzi di casa, il Mac potrebbe non essere trovato: in quel caso usa la rete mobile, con WireGuard acceso.
+
+### Se il Mac non si trova
+
+L'app elenca che cosa controllare e offre **Riprova** e **Inserisci indirizzo**. Controlla, in quest'ordine:
+
+- il Mac è acceso e sveglio, con ClaudeCollection aperta e l'accesso per l'app attivo;
+- l'iPhone e il Mac sono sullo stesso Wi-Fi, oppure WireGuard è acceso se sei fuori casa;
+- l'app ha il permesso di **rete locale** (Impostazioni dell'iPhone, poi ClaudeCollection);
+- il firewall del Mac permette le connessioni in entrata per ClaudeCollection.
+
+**Inserisci indirizzo** è l'ultima risorsa: scrivi a mano l'indirizzo del Mac.
+
+Mentre l'accesso è attivo, il Mac resta sveglio solo quando è collegato alla presa.
 
 ## Requisiti
 
@@ -95,7 +144,7 @@ Le funzioni sono le stesse, con l'aspetto e le abitudini di ciascun sistema. Su 
 - nella casella della chat i pulsanti non hanno un riquadro finché non ci si passa sopra, e il bordo si evidenzia mentre si scrive
 - le richieste di Claude (permessi e domande) restano fisse sopra il campo di testo invece di scorrere con i messaggi, perché la pagina dei messaggi non può approvare nulla; finché ce n'è una, Clawd poggia lì
 - i progetti e le chat dentro WSL non compaiono
-- "Consulta dal telefono", sia per leggere sia per scrivere, e "Raggiungibile da iPhone" restano solo sul Mac: è una differenza voluta
+- l'app per iPhone e iPad e "Raggiungibile da iPhone" restano solo sul Mac: è una differenza voluta
 
 ## Compilare ed eseguire
 
@@ -103,6 +152,7 @@ Le funzioni sono le stesse, con l'aspetto e le abitudini di ciascun sistema. Su 
 ./scripts/dev.sh          # sviluppo: ricompila e riavvia l'app a ogni salvataggio
 ./scripts/build.sh        # compila e installa in /Applications/ClaudeCollection.app
 ./scripts/make_dmg.sh     # crea dist/ClaudeCollection-<versione>-arm64.dmg da condividere
+./scripts/make_ipa.sh     # crea dist/ClaudeCollection-<versione>.ipa, senza firma, per iPhone e iPad
 ```
 
 ```sh
@@ -112,7 +162,7 @@ CLAUDE_LIVE_TESTS=1 swift test --filter LiveClaudeTests           # prove con il
 
 L'app per Windows si compila su un PC con Swift 6.4 e .NET 10: `scripts/build-windows.ps1` la compila, `scripts/pack-windows.ps1` crea l'installazione. Il workflow [Windows](.github/workflows/windows.yml) fa entrambe le cose e prova l'app con un finto Claude.
 
-Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (licenza MIT), usata per il terminale incorporato e scaricata alla prima compilazione. Formule e diagrammi usano [KaTeX](https://katex.org) 0.19.2 e [Mermaid](https://mermaid.js.org) 13.0.0 (licenza MIT), già inclusi in `Resources/web/`. Clawd è disegnato da [busy-clawd](https://github.com/samyin999/busy-clawd) di samyin999 (licenza MIT), anch'esso incluso: `scripts/make_clawd.sh` lo ricrea. Il personaggio Clawd appartiene ad Anthropic, che non ha realizzato né approvato quest'app.
+L'app per Mac non ha bisogno di un progetto Xcode: è un pacchetto Swift. L'app per iPhone e iPad è invece in `iOS/ClaudeCollection.xcodeproj` e si compila con Xcode. L'unica dipendenza è [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (licenza MIT), usata per il terminale incorporato e scaricata alla prima compilazione. Formule e diagrammi usano [KaTeX](https://katex.org) 0.19.2 e [Mermaid](https://mermaid.js.org) 13.0.0 (licenza MIT), già inclusi in `Resources/web/`. Clawd è disegnato da [busy-clawd](https://github.com/samyin999/busy-clawd) di samyin999 (licenza MIT), anch'esso incluso: `scripts/make_clawd.sh` lo ricrea. Il personaggio Clawd appartiene ad Anthropic, che non ha realizzato né approvato quest'app.
 
 ## Struttura
 
@@ -125,9 +175,11 @@ Non serve un progetto Xcode: l'app è un pacchetto Swift. L'unica dipendenza è 
 | `Sources/FolderWatcher.swift` | avvisi del sistema quando i file di un progetto cambiano |
 | `Sources/ProjectFiles.swift` | le stesse operazioni sui progetti della barra laterale |
 | `Sources/Git/` | vista Git: lettura del repository, modifiche, cronologia e grafo |
-| `Sources/Phone/` | portale per il telefono: collegamento, novità in tempo reale, azioni |
+| `Sources/Phone/` | accesso per l'app su iPhone e iPad: ascolto sul Mac, novità in tempo reale, azioni |
+| `Sources/Link/` | codice comune a Mac e iPhone: identità, codice QR, ricerca del Mac |
+| `iOS/` | app per iPhone e iPad, con il suo progetto Xcode |
 | `Sources/Updates.swift` | controllo e installazione degli aggiornamenti |
-| `Resources/web/` | pagina e librerie che disegnano formule e diagrammi, copiate nell'app dagli script |
+| `Resources/web/` | pagina e librerie che disegnano formule e diagrammi, copiate nell'app dagli script; `Resources/web/phone/` contiene le pagine incluse nell'app per iPhone |
 | `Sources/Engine/` | la stessa logica senza interfaccia, usata dall'app per Windows |
 | `Windows/App/` | interfaccia per Windows (C# e WinUI 3) |
 | `Windows/SmokeTest/` | prove automatiche della finestra e dell'installazione su Windows |

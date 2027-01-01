@@ -1,7 +1,7 @@
 import SwiftUI
 import WebKit
 
-/// The pages for chats, files and Git, the same the portal had.
+/// The pages for chats, files and Git, drawn by the page in `Resources/web/phone`.
 struct PageView: UIViewRepresentable {
     @ObservedObject var link: MacLink
     let onSettings: () -> Void

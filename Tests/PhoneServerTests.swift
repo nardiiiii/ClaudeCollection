@@ -2,11 +2,11 @@ import Foundation
 import Testing
 @testable import ClaudeCollection
 
+/// What a linked phone may see and do. Who may link, and how, is in `PhoneLinkTests`.
 @MainActor
 @Suite struct PhoneServerTests {
-    private final class Network { var address: String? = "127.0.0.1" }
-    private let network = Network()
     private let defaults = UserDefaults(suiteName: "phone-tests-\(UUID().uuidString)")!
+    private let identityFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("identity")
 
     /// One project with one chat, plus a file that no list mentions.
     private func makeServer() throws -> (PhoneServer, project: String) {
@@ -18,100 +18,39 @@ import Testing
         try Data(line.utf8).write(to: folder.appendingPathComponent("segreta.jsonl"))
         let file = ChatFile(url: chat, modified: .now, sizeBytes: Int64(line.utf8.count))
         let project = Project(name: "Prova", path: "/prova", root: "/", location: "", isContainer: false, chats: [file])
-        let network = network
-        let server = PhoneServer(webFolder: folder, defaults: defaults, port: 0, address: { network.address },
+        let server = PhoneServer(defaults: defaults, identityFile: identityFile, port: 0, networks: { [LocalNetwork(address: IPv4("127.0.0.1")!, prefix: 24)] },
                                  source: PhoneSource(projects: { [project] }, listChats: { _ in [file] }))
         return (server, PhoneContent.id(project.path))
     }
 
-    private func address(_ server: PhoneServer) async throws -> URL {
-        for _ in 0..<100 {
-            if case .on(let url) = server.state { return url }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        throw CocoaError(.featureUnsupported)
+    /// Where the Mac is, once it listens.
+    private func host(_ server: PhoneServer) async throws -> (MacHost, code: String) {
+        for _ in 0..<200 where server.state != .on { try await Task.sleep(for: .milliseconds(20)) }
+        server.startPairing()
+        let code = try #require(server.pairing)
+        return (MacHost(address: code.address, port: code.port, identity: code.identity), code.code)
     }
 
-    private func ask(_ path: String, _ base: URL, key: String?, method: String = "GET") async throws -> (Int, String) {
-        var r = URLRequest(url: try #require(URL(string: path, relativeTo: base)))
-        r.httpMethod = method
-        if let key { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-        let (data, response) = try await URLSession(configuration: .ephemeral).data(for: r)
-        return ((response as? HTTPURLResponse)?.statusCode ?? 0, String(decoding: data, as: UTF8.self))
+    private func ask(_ path: String, _ host: MacHost, key: String, method: String = "GET", body: String = "") async throws -> (Int, String) {
+        let request = MacRequest(method: method, target: path, key: key, headers: body.isEmpty ? [:] : ["Content-Type": "application/json"], body: Data(body.utf8))
+        let (status, data) = try await MacConnection.ask(host, request, within: 5)
+        return (status, String(decoding: data, as: UTF8.self))
     }
 
-    private func pair(_ server: PhoneServer, _ base: URL) async throws -> String {
-        let code = try #require(server.pairing?.fragment)
-        let body = try await ask("/api/pair", base, key: code, method: "POST").1
-        return try #require((try JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: String])?["key"])
+    private func pair(_ server: PhoneServer) async throws -> (MacHost, key: String) {
+        let (host, code) = try await host(server)
+        let body = try await ask("/api/pair", host, key: code, method: "POST").1
+        return (host, try #require((try JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])?["key"] as? String))
     }
 
-    @Test func withoutAKeyNothingIsShown() async throws {
-        let (server, project) = try makeServer()
-        server.enable()
-        defer { server.disable() }
-        let base = try await address(server), code = try #require(server.pairing?.fragment)
-        for key in [nil, "", "sbagliata", code] {
-            for path in ["/api/chats?project=\(project)", "/api/live?view=chat&project=\(project)&chat=chat-1", "/api/action?id=\(String(repeating: "a", count: 32))"] {
-                let (status, body) = try await ask(path, base, key: key)
-                #expect(status == 401, "\(path)")
-                #expect(!body.contains("Ciao"))
-            }
-        }
-    }
-
-    /// The events of a stream until one makes `isLast` true, or it ends.
-    private func events(_ path: String, _ base: URL, key: String, until isLast: (String) async throws -> Bool) async throws -> [String] {
-        var r = URLRequest(url: try #require(URL(string: path, relativeTo: base)))
-        r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        let (bytes, _) = try await URLSession(configuration: .ephemeral).bytes(for: r)
-        var found: [String] = []
-        for try await line in bytes.lines where line.hasPrefix("event: ") || line.hasPrefix("data: ") {
-            found.append(line)
-            if try await isLast(line) { break }
-        }
-        return found
-    }
-
-    @Test func revokingAPhoneClosesItsStream() async throws {
-        let (server, project) = try makeServer()
-        server.enable()
-        defer { server.disable() }
-        let base = try await address(server), key = try await pair(server, base)
-        let all = try await events("/api/live?view=chat&project=\(project)&chat=chat-1", base, key: key) {
-            if $0.contains("Ciao dal Mac") { server.revoke(server.devices[0]) }
-            return false
-        }
-        #expect(all.first == "event: hello")
-        #expect(all.suffix(2) == ["event: bye", #"data: {"reason":"revoked"}"#])
-    }
-
-    /// Another site may give its own name the address of the Mac: its pages would then share ours.
-    @Test func onlyItsOwnAddressIsAnswered() async throws {
+    @Test func aPhoneWritesUntilTheMacSaysNo() async throws {
         let (server, _) = try makeServer()
         server.enable()
         defer { server.disable() }
-        let base = try await address(server), key = try await pair(server, base)
-        let port = try #require(base.port)
-        let other = try #require(URL(string: "http://localhost:\(port)/"))
-        for path in ["/", "/api/overview", "/api/live?view=none"] { #expect(try await ask(path, other, key: key).0 == 421, "\(path)") }
-    }
-
-    @Test func phonesLinkedBeforeCanWriteUntilTheMacSaysNo() async throws {
-        let old = #"[{"id":"d1","name":"iPhone","added":0,"keyDigest":"\#(Digest.hex(Data("chiave".utf8), bytes: 32))"}]"#
-        defaults.set(Data(old.utf8), forKey: "phoneDevices")
-        let (server, _) = try makeServer()
-        #expect(server.needsWriteNotice && server.devices[0].canWrite)
-        server.enable()
-        defer { server.disable() }
-        let base = try await address(server)
+        let (host, key) = try await pair(server)
         func write() async throws -> Int {
-            var r = URLRequest(url: base.appendingPathComponent("api/action"))
-            r.httpMethod = "POST"
-            r.setValue("Bearer chiave", forHTTPHeaderField: "Authorization")
-            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            r.httpBody = Data(#"{"id":"\#((0..<32).map { _ in "0123456789abcdef".randomElement().map(String.init) ?? "" }.joined())","name":"nulla"}"#.utf8)
-            return (try await URLSession(configuration: .ephemeral).data(for: r).1 as? HTTPURLResponse)?.statusCode ?? 0
+            let id = (0..<32).map { _ in "0123456789abcdef".randomElement().map(String.init) ?? "" }.joined()
+            return try await ask("/api/action", host, key: key, method: "POST", body: #"{"id":"\#(id)","name":"nulla"}"#).0
         }
         #expect(try await write() == 200)
         server.setWriting(false, for: server.devices[0])
@@ -161,57 +100,36 @@ import Testing
         let (server, project) = try makeServer()
         server.enable()
         defer { server.disable() }
-        let base = try await address(server), key = try await pair(server, base)
-        #expect(try await ask("/api/overview", base, key: key).1.contains("Prova"))
-        #expect(try await ask("/api/chats?project=\(project)", base, key: key).1.contains("chat-1"))
+        let (host, key) = try await pair(server)
+        #expect(try await ask("/api/overview", host, key: key).1.contains("Prova"))
+        #expect(try await ask("/api/chats?project=\(project)", host, key: key).1.contains("chat-1"))
     }
 
     @Test func onlyListedContentCanBeAskedFor() async throws {
         let (server, project) = try makeServer()
         server.enable()
         defer { server.disable() }
-        let base = try await address(server), key = try await pair(server, base)
+        let (host, key) = try await pair(server)
         for path in ["/api/live?view=chat&project=\(project)&chat=segreta", "/api/live?view=chat&project=\(project)&chat=../segreta",
-                     "/api/chats?project=/prova", "/segreta.jsonl", "/%2e%2e/segreta.jsonl"] {
-            #expect(try await ask(path, base, key: key).0 == 404, "\(path)")
+                     "/api/chats?project=/prova", "/", "/segreta.jsonl", "/%2e%2e/segreta.jsonl"] {
+            #expect(try await ask(path, host, key: key).0 == 404, "\(path)")
         }
-        #expect(try await ask("/api/overview", base, key: key, method: "POST").0 == 405)
-    }
-
-    @Test func aCodeLinksOnlyOnePhone() async throws {
-        let (server, _) = try makeServer()
-        server.enable()
-        defer { server.disable() }
-        let base = try await address(server), code = try #require(server.pairing?.fragment)
-        #expect(try await ask("/api/pair", base, key: code, method: "POST").0 == 200)
-        #expect(try await ask("/api/pair", base, key: code, method: "POST").0 == 401)
-        #expect(server.devices.count == 1)
+        #expect(try await ask("/api/overview", host, key: key, method: "POST").0 == 405)
     }
 
     @Test func aPhoneIsRememberedUntilRevoked() async throws {
         let (first, _) = try makeServer()
         first.enable()
-        let key = try await pair(first, try await address(first))
+        let key = try await pair(first).key
         #expect(!String(decoding: try #require(defaults.data(forKey: "phoneDevices")), as: UTF8.self).contains(key))
 
         let (second, _) = try makeServer() // the app opened again
         second.resume()
         defer { first.disable(); second.disable() }
-        let base = try await address(second)
-        #expect(try await ask("/api/overview", base, key: key).0 == 200)
+        let host = try await host(second).0
+        #expect(try await ask("/api/overview", host, key: key).0 == 200)
         second.revoke(try #require(second.devices.first))
-        #expect(try await ask("/api/overview", base, key: key).0 == 401)
-    }
-
-    @Test func onAnotherNetworkItDoesNotListen() async throws {
-        let (first, _) = try makeServer()
-        first.enable()
-        _ = try await address(first)
-        network.address = "10.0.0.7"
-        let (second, _) = try makeServer()
-        second.resume()
-        defer { first.disable(); second.disable() }
-        #expect(second.state == .waiting(expected: "127.0.0.1"))
+        #expect(try await ask("/api/overview", host, key: key).0 == 401)
     }
 
     @Test func hiddenFilesAndLinksThatLeadOutsideAreRefused() throws {
