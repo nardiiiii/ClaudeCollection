@@ -5,16 +5,19 @@ import UIKit
 struct MessageRow: View, Equatable {
     let item: RemoteItem
     var isLatestChecklist = true
+    /// A notice whose remedy still works.
+    var isActionable = false
     @State private var showsSelection = false
 
-    init(item: RemoteItem, isLatestChecklist: Bool = true) {
+    init(item: RemoteItem, isLatestChecklist: Bool = true, isActionable: Bool = false) {
+        self.isActionable = isActionable
         self.item = item
         self.isLatestChecklist = isLatestChecklist
     }
 
     /// The state of the row is not compared: only what it is given.
     static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
-        lhs.item == rhs.item && lhs.isLatestChecklist == rhs.isLatestChecklist
+        lhs.item == rhs.item && lhs.isLatestChecklist == rhs.isLatestChecklist && lhs.isActionable == rhs.isActionable
     }
 
     var body: some View {
@@ -42,7 +45,7 @@ struct MessageRow: View, Equatable {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         case .notice(let notice):
-            NoticeRow(notice: notice)
+            NoticeRow(notice: notice, isActionable: isActionable)
         case .tool(let tool):
             ToolRow(tool: tool, item: item.id, isLatestChecklist: isLatestChecklist)
         case .unknown(let title):
@@ -140,6 +143,25 @@ private struct ThinkingRow: View {
 /// Notes of the conversation, shaped by kind as on the Mac, without buttons.
 private struct NoticeRow: View {
     let notice: RemoteNotice
+    let isActionable: Bool
+    @Environment(AppModel.self) private var model
+    @Environment(\.macSession) private var session
+    @Environment(\.chatPlace) private var place
+
+    /// The Mac also offers what opens something on its screen: that is not for the phone.
+    private var remedy: String? {
+        guard isActionable, session?.canWrite == true, session?.features.contains("commands") == true else { return nil }
+        return switch notice.action { case "retry": "Invia di nuovo"; case "reopen": "Riprendi"; default: nil }
+    }
+
+    @ViewBuilder private var remedyButton: some View {
+        if let remedy, let session, let action = notice.action, case .chat(let project, let id)? = place {
+            Button(remedy) { model.act("chat.perform", ["project": project, "chat": id, "action": action], on: session) }
+                .buttonStyle(.bordered)
+                .frame(minHeight: 44)
+                .disabled(!session.isLinked || session.isActing("chat.perform", chat: id))
+        }
+    }
 
     var body: some View {
         switch notice.kind {
@@ -176,9 +198,12 @@ private struct NoticeRow: View {
                 Image(systemName: isError ? "xmark.octagon" : "exclamationmark.triangle")
                     .foregroundStyle(tint)
                     .accessibilityLabel(isError ? "Errore" : "Avviso")
-                Text(notice.text)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(notice.text)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    remedyButton
+                }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)

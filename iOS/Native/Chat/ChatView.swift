@@ -8,6 +8,8 @@ struct ChatView: View {
     @State private var kept: RemoteChat?
     @State private var isAnswering = false
     @State private var isRenaming = false
+    /// The Mac wants the user to confirm, with these words.
+    @State private var closingDoubt: String?
     @Environment(AppModel.self) private var model
 
     private var current: RemoteChat? { session.view == view ? session.chat : nil }
@@ -40,9 +42,19 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { heading }
             ToolbarItem(placement: .primaryAction) {
-                Button("Rinomina", systemImage: "pencil") { isRenaming = true }.disabled(!session.canWrite || !session.isLinked || chat?.isLoaded != true)
+                Menu("Altre azioni", systemImage: "ellipsis") {
+                    Button("Rinomina", systemImage: "pencil") { isRenaming = true }
+                    if chat?.fields.isLive == true, session.features.contains("commands") {
+                        Button("Chiudi la chat", systemImage: "xmark") { Task { await close() } }.disabled(session.isActing("chat.close", chat: id))
+                    }
+                }
+                .disabled(!session.canWrite || !session.isLinked || chat?.isLoaded != true)
             }
         }
+        .alert("Chiudere la chat?", isPresented: Binding { closingDoubt != nil } set: { if !$0 { closingDoubt = nil } }) {
+            Button("Chiudi e interrompi", role: .destructive) { Task { await close(confirmed: true) } }
+            Button("Annulla", role: .cancel) {}
+        } message: { Text(closingDoubt ?? "") }
         .environment(\.chatPlace, view)
         .environment(\.macSession, session)
         .environment(\.projectID, view.project)
@@ -54,6 +66,23 @@ struct ChatView: View {
     }
 
     private var id: String { if case .chat(_, let id) = view { id } else { "" } }
+
+    /// It stays among the saved ones, so the way back is the list.
+    private func close(confirmed: Bool = false) async {
+        var params: JSONObject = ["project": view.project, "chat": id]
+        if confirmed { params["confirmed"] = true }
+        switch await session.act("chat.close", params) {
+        case .done: if model.path.last == Place(mac: session.id, view: view) { model.path.removeLast() }
+        case .refused("needsConfirmation", let message): closingDoubt = message
+        case let outcome: model.actionProblem = outcome.problem
+        }
+    }
+
+    private var prompts: [String] {
+        PromptHistory.newestFirst((chat?.items ?? []).compactMap { item in
+            if case .user(let text, _, _, _) = item.content, !text.isEmpty { text } else { nil }
+        })
+    }
 
     /// Under the conversation and outside it.
     private var controls: some View {
@@ -71,7 +100,7 @@ struct ChatView: View {
                     RequestBar(request: request, others: fields.pending.count - 1) { isAnswering = true }.dynamicTypeSize(...most)
                 }
             }
-            ComposerView(writer: writer, fields: fields)
+            ComposerView(writer: writer, fields: fields) { prompts }
         }
     }
 

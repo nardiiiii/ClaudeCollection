@@ -30,8 +30,9 @@ Tutte passano da `PhoneActions.perform`, con identificativo, permesso di scrittu
 | Azione | Parametri | Regole |
 |--------|-----------|--------|
 | `chat.send` | in più `attachments` (identificativi) e `files` (percorsi relativi al progetto) | un identificativo ignoto o incompleto: `attachmentMissing`, il messaggio non parte. `files` passa da `PhoneContent.resolve`; un percorso assoluto è `notAllowed` |
-| `chat.close` | `project`, `chat`, `confirmed` | se Claude lavora e manca `confirmed`: `needsConfirmation` |
-| `chat.perform` | `action`: `retry` o `reopen` | ogni altra, `login` compreso, è `notAllowed`: si fa sul Mac |
+| `chat.open` | come prima | avvia anche Claude Code se la chat era aperta senza il suo processo: solo allora si conoscono i comandi "/" |
+| `chat.close` | `project`, `chat`, `confirmed` | se Claude lavora e manca `confirmed`: `needsConfirmation`. Già chiusa: riuscita |
+| `chat.perform` | `action`: `retry` o `reopen` | ogni altra, `login` compreso, è `notAllowed`: si fa sul Mac. Se la chat non offre più quel rimedio: `changed` |
 | `project.create` | `project` (la cartella che lo conterrà), `name` | solo in una cartella base o che contiene progetti. Nome già usato: `nameTaken`, e la fiducia non cambia. Risultato `{project}`, già attendibile |
 | `project.rename` | `project`, `name`, `confirmed` | `needsConfirmation` avverte che le chat salvate non compariranno più. `busy` con chat aperte; `notAllowed` per le cartelle base e quelle che le contengono |
 | `project.duplicate` | `project` | nome libero; `notAllowed` come sopra |
@@ -43,7 +44,7 @@ Tutte passano da `PhoneActions.perform`, con identificativo, permesso di scrittu
 
 | Richiesta | Risposta |
 |-----------|----------|
-| `GET /api/commands?project&chat` | i comandi "/" della chat, nel formato di `composer.search`; il filtro lo fa l'app con `SlashSearch`. 404 se la chat non è aperta |
+| `GET /api/commands?project&chat` | i comandi "/" della chat, `{loading, commands}` nel formato di `composer.search`, con in più `aliases`; `loading` finché Claude Code non li ha detti. Annunciata da `commands` in `features`, con `chat.close` e `chat.perform`; il filtro lo fa l'app con `SlashSearch`. 404 se la chat non è aperta |
 | `GET /api/download?project&path` | il file intero, con `Content-Length`. 404 per file nascosti o fuori dal progetto |
 
 ## Invio di un allegato

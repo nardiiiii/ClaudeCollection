@@ -119,6 +119,9 @@ extension MacSession {
 @MainActor
 @Observable
 final class ChatWriter {
+    /// Why a chat was opened on the Mac, and so what comes next.
+    enum Next: Equatable { case send, options, commands }
+
     let session: MacSession
     let project: String
     /// Nil until the new chat is open on the Mac.
@@ -142,13 +145,16 @@ final class ChatWriter {
 
     /// The settings were asked for: they show as soon as the chat is open on the Mac.
     var wantsOptions = false
-    private var doubtIsAboutOpening = false
+    private var doubtful = Next.send
+
+    /// What "/" offers in this chat; nil until the Mac has said it. The list comes from Claude Code, chat by chat.
+    private(set) var commands: [SlashCommand]?
 
     /// To keep the draft.
     @ObservationIgnored var onText: (String) -> Void = { _ in }
     @ObservationIgnored var onAttachments: ([Attachment]) -> Void = { _ in }
     /// The new chat is open, and what was being written goes on from there: to be sent, or still a draft.
-    @ObservationIgnored var onOpened: (_ chat: String, _ text: String, _ sends: Bool) -> Void = { _, _, _ in }
+    @ObservationIgnored var onOpened: (_ chat: String, _ text: String, _ next: Next) -> Void = { _, _, _ in }
 
     init(session: MacSession, project: String, chat: String?, text: String, attachments: [Attachment] = [], folder: URL = .temporaryDirectory) {
         (self.session, self.project, self.chat, self.text, self.attachments, self.folder) = (session, project, chat, text, attachments, folder)
@@ -224,16 +230,44 @@ final class ChatWriter {
         attachments.first { state(of: $0) == .waiting }.flatMap { a in location(of: a).map { (a, $0) } }
     }
 
+    // MARK: Commands
+
+    var canListCommands: Bool { session.features.contains("commands") }
+
+    /// Of an open chat. `isReady` when Claude Code has said them to the Mac: until then it is only started, and the news will say when.
+    func loadCommands(isReady: Bool) async {
+        guard let chat, canListCommands else { return }
+        guard isReady else {
+            if !session.isActing("chat.open", chat: chat) { _ = await session.act("chat.open", ["project": project, "chat": chat]) }
+            return
+        }
+        guard let data = try? await session.ask("/api/commands", [("project", project), ("chat", chat)]),
+              let o = (try? JSONSerialization.jsonObject(with: data)) as? JSONObject, !o.flag("loading") else { return }
+        commands = o.list("commands").map {
+            SlashCommand(name: $0.text("name") ?? "", description: $0.text("description") ?? "", argumentHint: $0.text("argumentHint") ?? "",
+                         aliases: $0.texts("aliases"), origin: $0.text("origin") ?? "", isTerminalOnly: $0.flag("isTerminalOnly"))
+        }
+    }
+
+    /// The commands that fit what is being written; nil when it is not a command. It ends with the first word.
+    var commandQuery: String? { isSending && !isOpening ? nil : SlashSearch.query(in: text, cursor: text.utf16.count) }
+
+    func choose(_ command: SlashCommand) { text = "/\(command.name) " }
+
     // MARK: Sending
 
     func dropDoubt() { doubt = nil }
 
     /// The user has read `doubt` and goes on.
-    func confirm() async { if doubtIsAboutOpening { await showOptions(confirmed: true) } else { await send(confirmed: true) } }
+    func confirm() async { if doubtful == .send { await send(confirmed: true) } else { await open(for: doubtful, confirmed: true) } }
 
     /// Only an open chat has a mode, a model and a context: the others are opened first, without writing anything in them.
     func showOptions(isOpen: Bool = false, confirmed: Bool = false, patience: ActionPatience = ActionPatience()) async {
-        guard !isOpen else { wantsOptions = true; return }
+        if isOpen { wantsOptions = true } else { await open(for: .options, confirmed: confirmed, patience: patience) }
+    }
+
+    /// Without writing anything in it.
+    func open(for next: Next, confirmed: Bool = false, patience: ActionPatience = ActionPatience()) async {
         guard !isSending else { return }
         (isSending, isOpening) = (true, true)
         (problem, doubt) = (nil, nil)
@@ -243,12 +277,12 @@ final class ChatWriter {
         if confirmed { params["confirmed"] = true }
         switch await session.act("chat.open", params, patience: patience) {
         case .done(let result):
-            if chat != nil { wantsOptions = true } else if let id = result.text("chat") {
+            if chat != nil { wantsOptions = next == .options } else if let id = result.text("chat") {
                 let draft = text
                 text = ""
-                onOpened(id, draft, false)
+                onOpened(id, draft, next)
             } else { problem = "La chat è stata aperta sul Mac: la trovi nell'elenco." }
-        case .refused("inUse", let message): (doubt, doubtIsAboutOpening) = (message, true)
+        case .refused("inUse", let message): (doubt, doubtful) = (message, next)
         case let outcome: problem = outcome.problem
         }
     }
@@ -274,7 +308,7 @@ final class ChatWriter {
                 // Without its name the chat is open, but it is not known which one it is.
                 guard let id = result.text("chat") else { problem = "La chat è stata aperta sul Mac: la trovi nell'elenco, con il messaggio ancora da scrivere."; return }
                 text = ""
-                onOpened(id, message, true)
+                onOpened(id, message, .send)
             } else {
                 text = ""
                 delete(attached)
@@ -282,7 +316,7 @@ final class ChatWriter {
                 states = [:]
                 sent += 1
             }
-        case .refused("inUse", let message): (doubt, doubtIsAboutOpening) = (message, false)
+        case .refused("inUse", let message): (doubt, doubtful) = (message, .send)
         case .refused("attachmentMissing", _):
             // The Mac keeps them for a day, and a draft may be older.
             states = [:]

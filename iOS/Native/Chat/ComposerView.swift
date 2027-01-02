@@ -5,6 +5,8 @@ struct ComposerView: View {
     @Bindable var writer: ChatWriter
     /// Nil for a new chat or until the conversation is loaded.
     let fields: RemoteChatFields?
+    /// What the user sent in this chat, newest first.
+    var prompts: () -> [String] = { [] }
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -26,6 +28,7 @@ struct ComposerView: View {
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if let query = writer.commandQuery { SlashList(writer: writer, query: query, isLive: fields?.isLive == true, isReady: fields?.hasCommands == true) }
                 AttachmentStrip(writer: writer)
                 HStack(alignment: .bottom, spacing: 8) {
                     box
@@ -102,7 +105,7 @@ struct ComposerView: View {
 
     private var box: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            AttachButton(writer: writer).padding(.leading, -8) // its touch area is wider than the symbol
+            AttachButton(writer: writer, prompts: prompts).padding(.leading, -8) // its touch area is wider than the symbol
             ZStack(alignment: .topLeading) {
                 // The prompt of the field would be cut to one line: a suggestion may be longer.
                 if writer.text.isEmpty {

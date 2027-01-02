@@ -1,3 +1,5 @@
-Si possono allegare ai messaggi foto, scatti e file dell'iPhone, e i file del progetto: il pulsante + è accanto al messaggio.
-Se il collegamento cade durante l'invio, l'allegato riprende da dove era arrivato.
-Per gli allegati serve ClaudeCollection 1.19 o successivo sul Mac; il resto funziona dalla 1.17.
+Scrivendo / compare l'elenco dei comandi di Claude in quella chat.
+Dal pulsante + si riprende un messaggio già inviato.
+Dal menu in alto a destra si può chiudere una chat; dopo un errore si può inviare di nuovo il messaggio o riprendere la chat.
+Nell'elenco delle chat c'è "Continua ultima chat".
+Per queste novità serve ClaudeCollection 1.20 o successivo sul Mac; il resto funziona dalla 1.17.

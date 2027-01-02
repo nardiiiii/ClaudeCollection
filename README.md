@@ -47,13 +47,15 @@ Dal telefono si vede, in tempo reale:
 Dal telefono si può:
 
 - scrivere a Claude, mettere in coda o inviare subito, interrompere, dare o negare un consenso, rispondere a una domanda
+- scrivere `/` per vedere i comandi di Claude in quella chat, e riprendere un messaggio già inviato
+- inviare di nuovo un messaggio o riprendere la chat dopo un errore, e chiudere una chat
 - iniziare una chat o riprenderne una salvata, rinominarla, cambiare modello e modalità di consenso (quella automatica sì, l'accesso completo no)
 - creare, rinominare, duplicare, spostare e mettere nel Cestino file e cartelle del progetto
 - fare push e pull, dopo una conferma
 
 Con il `+` accanto al messaggio si allegano foto, scatti e file del telefono, fino a 10 per messaggio e 50 MB ciascuno, e i file visibili del progetto. Quelli del telefono vengono copiati sul Mac nella cartella degli allegati, da cui non vengono mai eliminati. Serve ClaudeCollection 1.19 o successivo sul Mac.
 
-Non ancora sul telefono: creare progetti, fare fetch dal remote su richiesta, la lista dei comandi con `/` e Clawd. Sono funzioni che mancano ancora, non scelte.
+Non ancora sul telefono: creare progetti, fare fetch dal remote su richiesta e Clawd. Sono funzioni che mancano ancora, non scelte.
 
 Restano sul Mac di proposito: l'accesso completo, la fiducia verso una cartella (una chat in una cartella non ancora approvata si apre dal Mac), il terminale incorporato, le anteprime HTML e i file nascosti. Eliminare un file va sempre nel Cestino, anche dal telefono.
 

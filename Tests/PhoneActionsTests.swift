@@ -136,6 +136,30 @@ import Testing
         #expect(world.transports[0].messages.isEmpty)
     }
 
+    @Test func aChatAtWorkClosesOnlyAfterAConfirmation() async throws {
+        let chat = manager.open(path: folder.path, session: nil, installation: ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358"))
+        world.transports[0].becomeReady()
+        chat.send("lavora")
+        #expect(try await act("chat.close", ["chat": chat.id])["code"] as? String == "needsConfirmation")
+        #expect(manager.chats.count == 1)
+        #expect(try await act("chat.close", ["chat": chat.id, "confirmed": true])["state"] as? String == "done")
+        #expect(manager.chats.isEmpty)
+    }
+
+    /// Two phones, or a notice already over: the last message must not leave again by itself.
+    @Test func aMessageIsSentAgainOnlyWhileTheChatOffersIt() async throws {
+        let chat = manager.open(path: folder.path, session: nil, installation: ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358"))
+        let t = world.transports[0]
+        t.becomeReady()
+        chat.send("ciao")
+        #expect(try await act("chat.perform", ["chat": chat.id, "action": "retry"])["code"] as? String == "changed")
+        t.onEvents([.turnEnded(isError: true, message: "Errore del servizio")])
+        #expect(try await act("chat.perform", ["chat": chat.id, "action": "login"])["code"] as? String == "notAllowed")
+        #expect(try await act("chat.perform", ["chat": chat.id, "action": "retry"])["state"] as? String == "done")
+        #expect(try await act("chat.perform", ["chat": chat.id, "action": "retry"])["code"] as? String == "changed")
+        #expect(t.messages == ["ciao", "ciao"])
+    }
+
     // MARK: Files
 
     @Test func onlyVisibleElementsInsideTheProjectChange() async throws {

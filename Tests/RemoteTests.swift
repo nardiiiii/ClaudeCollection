@@ -335,7 +335,7 @@ import Testing
 
         let patience = ActionPatience(answer: 0.2, pause: 0.1), first = ChatWriter(session: session, project: PhoneContent.id(folder), chat: nil, text: " ciao ")
         var opened: (chat: String, message: String)?
-        first.onOpened = { opened = ($0, $1); #expect($2) }
+        first.onOpened = { opened = ($0, $1); #expect($2 == .send) }
         await first.send(patience: patience)
         #expect(manager.chats.map(\.id) == [opened?.chat])
         #expect(first.text.isEmpty && first.problem == nil)
@@ -346,10 +346,10 @@ import Testing
 
         // Looking at the settings of a new chat opens it, and what was being written is not sent.
         let third = ChatWriter(session: session, project: first.project, chat: nil, text: "bozza")
-        var draft: (text: String, sends: Bool)?
+        var draft: (text: String, next: ChatWriter.Next)?
         third.onOpened = { draft = ($1, $2) }
         await third.showOptions(patience: patience)
-        #expect(manager.chats.count == 2 && draft?.text == "bozza" && draft?.sends == false)
+        #expect(manager.chats.count == 2 && draft?.text == "bozza" && draft?.next == .options)
         #expect(world.transports.flatMap(\.messages) == ["ciao"])
 
         // What does not leave stays in the field.
@@ -358,5 +358,29 @@ import Testing
         await second.send(patience: patience)
         #expect(second.text == "ancora" && second.problem != nil)
         #expect(session.acting.isEmpty)
+    }
+
+    @Test func theCommandsOfASavedChatComeOnceTheUserAsksForThem() async throws {
+        let world = FakeWorld(), defaults = temporaryDefaults(), folder = realPath(temporaryFolder().path)
+        let manager = ChatManager(defaults: defaults, locate: { ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358") }, makeBackend: { _, _, _, _ in world.backend })
+        FolderTrust.trust(folder, defaults: defaults)
+        let (server, mac) = try await makeMac("Uno", manager: manager, path: folder), session = MacSession(mac)
+        session.onLost = { $0.found(at: mac.address) }
+        session.activate()
+        defer { session.deactivate(); server.disable() }
+        #expect(await eventually { session.canWrite && session.isLinked })
+
+        // Open on the Mac, but its process has not started, as when it is opened from the history.
+        let chat = manager.open(path: folder, session: "salvata", installation: ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358"))
+        let writer = ChatWriter(session: session, project: PhoneContent.id(folder), chat: chat.id, text: "/com")
+        #expect(writer.commandQuery == "com" && world.transports.isEmpty)
+        await writer.open(for: .commands)
+        #expect(world.transports.count == 1 && !writer.wantsOptions && writer.text == "/com")
+        world.transports[0].becomeReady()
+        world.transports[0].onEvents([.commands([SlashCommand(name: "compact", description: "Compatta", aliases: ["riassumi"])])])
+        await writer.loadCommands(isReady: true)
+        #expect(writer.commands?.first?.aliases == ["riassumi"])
+        writer.choose(try #require(writer.commands?.first))
+        #expect(writer.text == "/compact " && writer.commandQuery == nil && world.transports[0].messages.isEmpty)
     }
 }

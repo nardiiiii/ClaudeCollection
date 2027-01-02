@@ -76,6 +76,7 @@ final class PhoneContent {
         guard let project = project(v["project"]) else { return Self.notFound }
         switch path {
         case "/api/chats": return .json(await chats(project))
+        case "/api/commands": return commands(project, v["chat"] ?? "")
         case "/api/text": return await text(project, v)
         case "/api/shell": return await shell(project, v)
         case "/api/picture": return await picture(project, v["path"] ?? "")
@@ -133,6 +134,13 @@ final class PhoneContent {
     }
 
     // MARK: Chats
+
+    /// All of them: the app filters them by itself, at every letter.
+    private func commands(_ project: Project, _ chat: String) -> Answer {
+        guard let c = source.manager?.chat(id: chat), Paths.same(c.projectPath, project.path) else { return Self.notFound }
+        let all = (c.commands ?? []).map { EngineMessages.command($0).merging(["aliases": $0.aliases]) { $1 } }
+        return .json(["loading": c.commands == nil, "commands": all])
+    }
 
     func chats(_ project: Project) async -> [JSONObject] {
         let known = titles, list = source.listChats, path = project.path

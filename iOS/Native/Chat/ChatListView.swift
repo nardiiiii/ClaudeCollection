@@ -61,6 +61,11 @@ struct ChatListView: View {
             if session.goneReason != nil {
                 Section { notice }
             }
+            if filter.isEmpty, let last = chats.max(by: { $0.date < $1.date }) {
+                Section {
+                    Button("Continua ultima chat", systemImage: "arrow.uturn.forward") { model.path.append(Place(mac: session.id, view: .chat(project: project, id: last.id))) }
+                }
+            }
             if shown.isEmpty {
                 Text("Nessuna chat corrisponde a “\(filter)”.")
                     .foregroundStyle(.secondary)

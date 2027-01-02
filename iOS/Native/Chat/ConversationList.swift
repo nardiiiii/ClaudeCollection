@@ -24,7 +24,7 @@ struct ConversationList: View {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if fields.hasOlder { older(first) }
                 ForEach(chat.items) { item in
-                    MessageRow(item: item, isLatestChecklist: item.id == fields.latestChecklist).equatable()
+                    MessageRow(item: item, isLatestChecklist: item.id == fields.latestChecklist, isActionable: item.id == fields.actionableNotice).equatable()
                 }
                 if let activity = fields.activity {
                     HStack(spacing: 8) {

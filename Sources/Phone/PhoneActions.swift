@@ -139,7 +139,30 @@ final class PhoneActions {
         case "chat.rename":
             guard let id else { throw EngineError.invalid("chat") }
             return ["title": try ChatRequests.rename(id, project: project.path, to: try p.string("title"), chats: chats)]
-        case "chat.open": return ["chat": try await open(id, p, project, chats, check).id]
+        case "chat.open":
+            let c = try await open(id, p, project, chats, check)
+            c.prepare() // the commands and the models are known only once Claude Code has started
+            return ["chat": c.id]
+        case "chat.close":
+            guard let id else { throw EngineError.invalid("chat") }
+            guard let c = chats.chat(id: id) else { return [:] } // closed meanwhile: it is what was asked
+            guard !c.isBusy || p.bool("confirmed") == true else {
+                throw EngineError(code: "needsConfirmation", message: "Claude sta lavorando, aspetta una tua risposta o ha comandi aperti in background. Chiudendo la chat tutto ciò che è in corso verrà interrotto; la conversazione resta salvata.")
+            }
+            chats.close(c)
+            return [:]
+        case "chat.perform":
+            let action: ChatNotice.Action = switch try p.string("action") {
+            case "retry": .retry
+            case "reopen": .reopen
+            default: throw EngineError(code: "notAllowed", message: "Questo si può fare solo sul Mac.")
+            }
+            // Only what the chat itself offers now: the phone may show a notice that is already over.
+            guard let id, let c = chats.chat(id: id), c.actionableNoticeID != nil, case .notice(let notice)? = c.items.last?.content, notice.action == action else {
+                throw EngineError(code: "changed", message: "La chat è cambiata nel frattempo: controlla la conversazione.")
+            }
+            c.perform(action)
+            return [:]
         case "chat.send":
             guard let id else { throw EngineError.invalid("chat") }
             let text = try p.string("text"), ids = p.values["attachments"] as? [String] ?? [], named = try files(p.values["files"] as? [String] ?? [], in: project)

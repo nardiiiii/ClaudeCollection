@@ -7,6 +7,9 @@ import UniformTypeIdentifiers
 /// The button that adds files to the message: photos, camera, files of the phone or of the project.
 struct AttachButton: View {
     let writer: ChatWriter
+    /// What the user sent in this chat, newest first.
+    var prompts: () -> [String] = { [] }
+    @State private var showsPrompts = false
     @State private var showsPhotos = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var showsCamera = false
@@ -27,6 +30,9 @@ struct AttachButton: View {
             } else {
                 Text("Aggiorna ClaudeCollection sul Mac per allegare file").disabled(true)
             }
+            if writer.chat != nil {
+                Section { Button("Messaggi inviati", systemImage: "clock.arrow.circlepath") { showsPrompts = true } }
+            }
         } label: {
             Group { if working > 0 { ProgressView() } else { Image(systemName: "plus") } }
                 .frame(minWidth: 44, minHeight: 44)
@@ -35,7 +41,7 @@ struct AttachButton: View {
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityLabel("Allega")
+        .accessibilityLabel("Allega file o riprendi un messaggio")
         .disabled(writer.isSending || !writer.session.isLinked)
         .photosPicker(
             isPresented: $showsPhotos,
@@ -69,6 +75,7 @@ struct AttachButton: View {
         .sheet(isPresented: $showsProject) {
             ProjectFilePicker(writer: writer)
         }
+        .sheet(isPresented: $showsPrompts) { SentMessages(prompts: prompts()) { writer.text = $0 } }
     }
 
     // MARK: Importing. Each file is read and copied off the main actor, in order; the chat gets the list at the end.

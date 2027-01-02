@@ -176,8 +176,8 @@
 
 **Campo di testo e chat**
 
-- [ ] T064 [US6] Aggiungere `GET /api/commands` in `Sources/Phone/PhoneContent.swift` e `chat.close` e `chat.perform` in `Sources/Phone/PhoneActions.swift` (`contracts/mac-api.md`)
-- [ ] T065 [US6] Aggiungere a `iOS/Native/Chat/ComposerView.swift` l'elenco "/" con `SlashSearch`, i messaggi già inviati con `PromptHistory`, il messaggio suggerito; e a `iOS/Native/Chat/ChatView.swift` chiusura, ripresa dopo un errore e "Continua ultima chat" (FR-039)
+- [X] T064 [US6] Aggiungere `GET /api/commands` in `Sources/Phone/PhoneContent.swift` e `chat.close` e `chat.perform` in `Sources/Phone/PhoneActions.swift` (`contracts/mac-api.md`)
+- [X] T065 [US6] Aggiungere a `iOS/Native/Chat/ComposerView.swift` l'elenco "/" con `SlashSearch`, i messaggi già inviati con `PromptHistory`, il messaggio suggerito; e a `iOS/Native/Chat/ChatView.swift` chiusura, ripresa dopo un errore e "Continua ultima chat" (FR-039)
 - [ ] T066 [P] [US6] Creare `iOS/Native/Chat/ClawdView.swift` e `iOS/Native/Chat/ClawdWardrobeView.swift` con `ClawdScript`, fermo se il sistema riduce il movimento, con interruttore in `iOS/Native/SettingsView.swift` (`data-model.md`, `Preferenze.showsClawd`, `Preferenze.clawdOutfit`)
 
 **Progetti, file e Git**

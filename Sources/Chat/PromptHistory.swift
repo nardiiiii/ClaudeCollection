@@ -42,7 +42,7 @@ struct PromptHistory: Equatable {
     }
 
     /// Oldest first in, newest first out; consecutive duplicates are kept once.
-    private static func newestFirst(_ prompts: [String]) -> [String] {
+    static func newestFirst(_ prompts: [String]) -> [String] {
         var result: [String] = []
         for prompt in prompts.reversed() where prompt != result.last {
             result.append(prompt)
