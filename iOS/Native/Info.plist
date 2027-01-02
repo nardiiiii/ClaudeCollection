@@ -45,7 +45,7 @@
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>NSCameraUsageDescription</key>
-    <string>Serve per inquadrare il codice QR mostrato dal Mac.</string>
+    <string>Serve per inquadrare il codice QR mostrato dal Mac e per scattare foto da allegare ai messaggi.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Serve per trovare il tuo Mac nella rete di casa e collegarsi a ClaudeCollection.</string>
     <key>NSFaceIDUsageDescription</key>

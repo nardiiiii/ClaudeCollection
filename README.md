@@ -51,7 +51,9 @@ Dal telefono si può:
 - creare, rinominare, duplicare, spostare e mettere nel Cestino file e cartelle del progetto
 - fare push e pull, dopo una conferma
 
-Non ancora sul telefono: creare progetti, fare fetch dal remote su richiesta, la lista dei comandi con `/`, Clawd e gli allegati. Sono funzioni che mancano ancora, non scelte.
+Con il `+` accanto al messaggio si allegano foto, scatti e file del telefono, fino a 10 per messaggio e 50 MB ciascuno, e i file visibili del progetto. Quelli del telefono vengono copiati sul Mac nella cartella degli allegati, da cui non vengono mai eliminati. Serve ClaudeCollection 1.19 o successivo sul Mac.
+
+Non ancora sul telefono: creare progetti, fare fetch dal remote su richiesta, la lista dei comandi con `/` e Clawd. Sono funzioni che mancano ancora, non scelte.
 
 Restano sul Mac di proposito: l'accesso completo, la fiducia verso una cartella (una chat in una cartella non ancora approvata si apre dal Mac), il terminale incorporato, le anteprime HTML e i file nascosti. Eliminare un file va sempre nel Cestino, anche dal telefono.
 

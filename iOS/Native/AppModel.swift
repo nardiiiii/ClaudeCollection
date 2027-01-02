@@ -148,12 +148,15 @@ final class AppModel {
         if case .chat(_, let id) = view { chat = id }
         let draft = chat ?? "new|" + view.project, key = session.id + "|" + draft
         if let known = writers[key], known.session === session { return known }
-        let writer = ChatWriter(session: session, project: view.project, chat: chat, text: local.draft(mac: session.id, chat: draft))
+        let writer = ChatWriter(session: session, project: view.project, chat: chat, text: local.draft(mac: session.id, chat: draft),
+                                attachments: local.attachments(mac: session.id, chat: draft), folder: LocalState.folder(mac: session.id))
         writer.onText = { [weak self, mac = session.id] in self?.local.setDraft($0, mac: mac, chat: draft) }
-        writer.onOpened = { [weak self, weak session] id, text, sends in
+        writer.onAttachments = { [weak self, mac = session.id] in self?.local.setAttachments($0, mac: mac, chat: draft) }
+        writer.onOpened = { [weak self, weak session, weak writer] id, text, sends in
             guard let self, let session else { return }
             let new = RemoteView.chat(project: view.project, id: id), next = self.writer(session, new)
             next.text = text
+            if let writer { next.takeOver(writer) }
             if let i = path.lastIndex(of: Place(mac: session.id, view: view)) { path[i] = Place(mac: session.id, view: new) }
             if sends { Task { await next.send() } } else { next.wantsOptions = true }
         }

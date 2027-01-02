@@ -49,6 +49,8 @@ final class PhoneServer: ObservableObject {
     private var openPort: UInt16 = 0
     /// Of phones that have shown their key.
     private var connections: [ObjectIdentifier: NWConnection] = [:]
+    /// When a file on its way last moved forward.
+    private var progress: [ObjectIdentifier: ContinuousClock.Instant] = [:]
     /// Still to show who they are, from the oldest. They have places of their own, so that no crowd can keep the linked phones out.
     private var strangers: [NWConnection] = []
     private var pairingEnd: Task<Void, Never>?
@@ -60,13 +62,14 @@ final class PhoneServer: ObservableObject {
 
     init(defaults: UserDefaults = .standard,
          identityFile: URL = .applicationSupportDirectory.appendingPathComponent(Paths.dataFolderName).appendingPathComponent("phone-identity"),
-         port: UInt16 = PhoneListener.standardPort, networks: @escaping () -> [LocalNetwork] = { LocalNetwork.ofThisDevice() }, source: PhoneSource) {
+         port: UInt16 = PhoneListener.standardPort, networks: @escaping () -> [LocalNetwork] = { LocalNetwork.ofThisDevice() }, source: PhoneSource,
+         uploads: PhoneUploads? = nil) {
         self.identityFile = identityFile
         self.port = port
         self.networks = networks
         self.defaults = defaults
         content = PhoneContent(source: source)
-        actions = PhoneActions(content: content, defaults: defaults)
+        actions = PhoneActions(content: content, defaults: defaults, uploads: uploads)
         let saved = defaults.data(forKey: Self.devicesKey).flatMap { try? JSONDecoder().decode([PhoneDevice].self, from: $0) } ?? []
         let good = saved.filter { $0.isApp == true }
         // The access stays off: it reaches more networks than the portal did, so the user turns it on.
@@ -186,6 +189,7 @@ final class PhoneServer: ObservableObject {
                 switch s {
                 case .failed, .cancelled:
                     self?.connections[id] = nil
+                    self?.progress[id] = nil
                     self?.strangers.removeAll { $0 === c }
                     self?.streams[id]?.close()
                 case .waiting: c?.cancel()
@@ -221,11 +225,18 @@ final class PhoneServer: ObservableObject {
             strangers.removeAll { $0 === c }
             connections[ObjectIdentifier(c)] = c
             // A request that stops halfway must not keep a place forever; a stream may.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self, weak c] in
-                if let c, self?.streams[ObjectIdentifier(c)] == nil { c.cancel() }
-            }
+            expire(c, in: 60)
         }
         return nil
+    }
+
+    /// A file may take its time, as long as it moves forward.
+    private func expire(_ c: NWConnection, in seconds: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self, weak c] in
+            guard let self, let c, streams[ObjectIdentifier(c)] == nil else { return }
+            let quiet = progress[ObjectIdentifier(c)].map { (ContinuousClock.now - $0) / .seconds(1) } ?? 60
+            if quiet < 60 { expire(c, in: 60 - quiet) } else { c.cancel() }
+        }
     }
 
     private func answer(_ request: Request) async -> Answer {
@@ -254,7 +265,7 @@ final class PhoneServer: ObservableObject {
     }
 
     /// What this version can do for the phones: the app hides the rest, or asks to update the Mac.
-    private static let features = ["openChats", "attention"]
+    private static let features = ["openChats", "attention", "attachments"]
 
     private func aboutMac() -> [String: Any] {
         ["name": SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", "features": Self.features,
@@ -300,18 +311,43 @@ final class PhoneServer: ObservableObject {
                 let all = received + (data ?? Data())
                 if let end = all.range(of: Data("\r\n\r\n".utf8)), end.lowerBound <= Self.maxHead {
                     let request = Request(head: String(decoding: all[..<end.lowerBound], as: UTF8.self), body: Data(all[end.upperBound...]))
-                    if received.range(of: Data("\r\n\r\n".utf8)) == nil, let refusal = self.refusal(request, on: c) { self.send(refusal, on: c); return }
+                    if let refusal = self.refusal(request, on: c) { self.send(refusal, on: c); return }
                     let length = Int(request.header("content-length")) ?? 0
-                    guard (0...Self.maxBody).contains(length) else { self.send(.error("413 Content Too Large"), on: c); return }
-                    if request.body.count >= length {
-                        Task {
-                            if let device = self.opensStream(request) { self.open(request, device: device, on: c) }
-                            else { self.send(await self.answer(request), on: c) }
-                        }
-                        return
-                    }
+                    guard length >= 0 else { self.send(.error("400 Bad Request"), on: c); return }
+                    if let refusal = self.refusal(request, length: length) { self.send(refusal, on: c); return }
+                    self.readBody(c, request, length, isOver: isComplete || error != nil)
+                    return
                 } else if all.count > Self.maxHead { c.cancel(); return }
                 if isComplete || error != nil { c.cancel() } else { self.read(c, all) }
+            }
+        }
+    }
+
+    /// The requests with a file have limits of their own. All are checked before the body is read.
+    private func refusal(_ request: Request, length: Int) -> Answer? {
+        guard request.isAttachment else { return length <= Self.maxBody ? nil : .error("413 Content Too Large") }
+        guard let device = device(request), canWrite(device) else { return .error("403 Forbidden") }
+        guard let piece = piece(request) else { return .error("400 Bad Request") }
+        return actions.uploads.refusal(piece, length: length, device: device)
+    }
+
+    private func piece(_ request: Request) -> PhoneUploads.Piece? { URLComponents(string: request.target).flatMap { PhoneUploads.Piece(Self.values($0)) } }
+
+    private func readBody(_ c: NWConnection, _ request: Request, _ length: Int, isOver: Bool) {
+        if request.isAttachment { progress[ObjectIdentifier(c)] = .now }
+        if request.body.count >= length {
+            Task {
+                if let device = self.opensStream(request) { self.open(request, device: device, on: c) }
+                else { self.send(await self.answer(request), on: c) }
+            }
+            return
+        }
+        if isOver { c.cancel(); return }
+        c.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { [weak self] data, _, isComplete, error in
+            MainActor.assumeIsolated {
+                var request = request
+                request.body += data ?? Data()
+                self?.readBody(c, request, length, isOver: isComplete || error != nil)
             }
         }
     }
@@ -319,7 +355,7 @@ final class PhoneServer: ObservableObject {
     private struct Request {
         let method: String
         let target: String
-        let body: Data
+        var body: Data
         private let lines: ArraySlice<String>
 
         init(head: String, body: Data) {
@@ -328,6 +364,8 @@ final class PhoneServer: ObservableObject {
             lines = all.dropFirst()
             self.body = body
         }
+
+        var isAttachment: Bool { method == "POST" && target.hasPrefix("/api/attachment?") }
 
         func header(_ name: String) -> String {
             lines.first { $0.lowercased().hasPrefix(name + ":") }.map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) } ?? ""
@@ -351,6 +389,10 @@ final class PhoneServer: ObservableObject {
 
     /// What a linked phone may ask.
     private func answer(_ request: Request, _ url: URLComponents, device: String) async -> Answer {
+        if request.isAttachment {
+            guard canWrite(device) else { return .error("403 Forbidden") } // the permission may have gone while the body arrived
+            return piece(request).map { actions.uploads.receive($0, request.body, device: device) } ?? .error("400 Bad Request")
+        }
         // Code to colour is too long for an address.
         let isColouring = request.method == "POST" && url.path == "/api/tokens", isActing = request.method == "POST" && url.path == "/api/action"
         guard request.method == "GET" || isColouring || isActing else { return .error("405 Method Not Allowed") }

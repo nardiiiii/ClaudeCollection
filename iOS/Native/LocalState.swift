@@ -17,6 +17,8 @@ final class LocalState {
         /// By Mac and chat.
         var drafts: [String: String] = [:]
         var mutedMacs: Set<String> = []
+        /// By Mac and chat, as the drafts. Optional: the first versions did not have it, and without it nothing would be read.
+        var attachments: [String: [Attachment]]?
     }
 
     private var saved = Saved()
@@ -27,6 +29,7 @@ final class LocalState {
 
     init() {
         if let data = try? Data(contentsOf: file), let known = try? JSONDecoder().decode(Saved.self, from: data) { (saved, isNew) = (known, false) }
+        dropStrays()
     }
 
     var view: Place? { get { saved.view } set { if newValue != saved.view { saved.view = newValue; changed() } } }
@@ -41,11 +44,36 @@ final class LocalState {
         changed()
     }
 
+    /// Copies of the files attached to the drafts.
+    private static let attached = URL.applicationSupportDirectory.appendingPathComponent("Bozze")
+    static func folder(mac: String) -> URL { attached.appendingPathComponent(mac) }
+
+    func attachments(mac: String, chat: String) -> [Attachment] { saved.attachments?[mac + "|" + chat] ?? [] }
+    /// At once, unlike the text: a copy that nobody remembers would be deleted at the next launch.
+    func setAttachments(_ new: [Attachment], mac: String, chat: String) {
+        var all = saved.attachments ?? [:]
+        all[mac + "|" + chat] = new.isEmpty ? nil : new
+        saved.attachments = all
+        saveNow()
+    }
+
+    /// Copies left by an app closed halfway.
+    private func dropStrays() {
+        // The file exists but the phone is locked: what it names is not known.
+        guard !isNew || !FileManager.default.fileExists(atPath: file.path) else { return }
+        let known = Set((saved.attachments ?? [:]).values.joined().compactMap(\.file)), files = FileManager.default
+        for mac in (try? files.contentsOfDirectory(at: Self.attached, includingPropertiesForKeys: nil)) ?? [] {
+            for copy in (try? files.contentsOfDirectory(at: mac, includingPropertiesForKeys: nil)) ?? [] where !known.contains(copy.lastPathComponent) { try? files.removeItem(at: copy) }
+        }
+    }
+
     func forget(mac: String) {
         if saved.view?.mac == mac { saved.view = nil }
         saved.expanded = saved.expanded.filter { $0 != mac && !$0.hasPrefix(mac + "|") }
         saved.drafts = saved.drafts.filter { !$0.key.hasPrefix(mac + "|") }
         saved.mutedMacs.remove(mac)
+        saved.attachments = saved.attachments?.filter { !$0.key.hasPrefix(mac + "|") }
+        try? FileManager.default.removeItem(at: Self.folder(mac: mac))
         saveNow()
     }
 

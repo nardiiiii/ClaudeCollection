@@ -1,6 +1,3 @@
-L'app per iPhone è stata riscritta: ora è un'app vera e propria, non più una pagina nel browser.
-Si possono collegare più Mac e vederli in un'unica lista.
-Con l'app aperta, un avviso segnala quando una chat aspetta la tua risposta, finisce o si ferma per un errore.
-File, Git e limiti sono stati rifatti.
-Aggiornando dalla versione 1 non serve un nuovo codice QR.
-Serve ClaudeCollection 1.17 o successivo sul Mac.
+Si possono allegare ai messaggi foto, scatti e file dell'iPhone, e i file del progetto: il pulsante + è accanto al messaggio.
+Se il collegamento cade durante l'invio, l'allegato riprende da dove era arrivato.
+Per gli allegati serve ClaudeCollection 1.19 o successivo sul Mac; il resto funziona dalla 1.17.

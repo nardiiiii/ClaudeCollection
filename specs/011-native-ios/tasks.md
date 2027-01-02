@@ -169,10 +169,10 @@
 
 **Allegati**
 
-- [ ] T060 [US6] Creare `Sources/Phone/PhoneUploads.swift` e accettare `POST /api/attachment` in `Sources/Phone/PhoneServer.swift`: controlli prima del corpo, pezzi, ripresa, pulizia, chiusura dopo 60 secondi senza progressi (`contracts/mac-api.md`; `data-model.md`, "Allegati ricevuti")
-- [ ] T061 [US6] Accettare `attachments` e `files` in `chat.send` in `Sources/Phone/PhoneActions.swift`, spostando i file tra gli allegati solo all'invio (FR-034)
-- [ ] T062 [US6] Creare `Sources/Remote/Uploads.swift`: `data-model.md`, `Allegato in invio.stato`, limiti di numero e dimensione della stessa sezione, ripresa dal punto ricevuto, messaggio solo con tutti gli allegati pronti
-- [ ] T063 [P] [US6] Creare `iOS/Native/Chat/AttachmentPicker.swift`: foto, scatto, file del telefono e del progetto, HEIC convertite in JPEG, anteprime e avanzamento
+- [X] T060 [US6] Creare `Sources/Phone/PhoneUploads.swift` e accettare `POST /api/attachment` in `Sources/Phone/PhoneServer.swift`: controlli prima del corpo, pezzi, ripresa, pulizia, chiusura dopo 60 secondi senza progressi (`contracts/mac-api.md`; `data-model.md`, "Allegati ricevuti")
+- [X] T061 [US6] Accettare `attachments` e `files` in `chat.send` in `Sources/Phone/PhoneActions.swift`, spostando i file tra gli allegati solo all'invio (FR-034)
+- [X] T062 [US6] Creare `Sources/Remote/Uploads.swift`: `data-model.md`, `Allegato in invio.stato`, limiti di numero e dimensione della stessa sezione, ripresa dal punto ricevuto, messaggio solo con tutti gli allegati pronti
+- [X] T063 [P] [US6] Creare `iOS/Native/Chat/AttachmentPicker.swift`: foto, scatto, file del telefono e del progetto, HEIC convertite in JPEG, anteprime e avanzamento
 
 **Campo di testo e chat**
 

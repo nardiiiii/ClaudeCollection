@@ -124,6 +124,12 @@ final class ChatWriter {
     /// Nil until the new chat is open on the Mac.
     let chat: String?
     var text: String { didSet { if text != oldValue { problem = nil; onText(text) } } }
+    /// They leave with the message, once all are on the Mac.
+    private(set) var attachments: [Attachment] { didSet { if attachments != oldValue { onAttachments(attachments) } } }
+    private var states: [String: Attachment.State] = [:]
+    /// Where the copies of the attached files are kept.
+    let folder: URL
+    private var uploading: Task<Void, Never>?
     private(set) var isSending = false
     /// The chat is being opened only to show its settings.
     private(set) var isOpening = false
@@ -140,15 +146,85 @@ final class ChatWriter {
 
     /// To keep the draft.
     @ObservationIgnored var onText: (String) -> Void = { _ in }
+    @ObservationIgnored var onAttachments: ([Attachment]) -> Void = { _ in }
     /// The new chat is open, and what was being written goes on from there: to be sent, or still a draft.
     @ObservationIgnored var onOpened: (_ chat: String, _ text: String, _ sends: Bool) -> Void = { _, _, _ in }
 
-    init(session: MacSession, project: String, chat: String?, text: String) {
-        (self.session, self.project, self.chat, self.text) = (session, project, chat, text)
+    init(session: MacSession, project: String, chat: String?, text: String, attachments: [Attachment] = [], folder: URL = .temporaryDirectory) {
+        (self.session, self.project, self.chat, self.text, self.attachments, self.folder) = (session, project, chat, text, attachments, folder)
+        upload()
     }
 
-    var canSend: Bool { !isSending && !trimmed.isEmpty }
+    var canSend: Bool { !isSending && (!trimmed.isEmpty || !attachments.isEmpty) && attachments.allSatisfy { state(of: $0) == .ready } }
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    // MARK: Attachments
+
+    /// False if the app on the Mac is too old to take them.
+    var canAttach: Bool { session.features.contains("attachments") }
+
+    func state(of a: Attachment) -> Attachment.State { a.path != nil ? .ready : states[a.id] ?? .waiting }
+    func location(of a: Attachment) -> URL? { a.file.map { folder.appendingPathComponent($0) } }
+
+    func attach(_ new: [Attachment]) {
+        let fresh = new.filter { n in !attachments.contains { $0.id == n.id } }, room = max(0, Attachment.most - attachments.count)
+        attachments += fresh.prefix(room)
+        if fresh.count > room {
+            delete(Array(fresh.dropFirst(room)))
+            problem = "Un messaggio può avere al massimo \(Attachment.most) allegati."
+        }
+        upload()
+    }
+
+    func detach(_ id: String) {
+        guard !isSending else { return }
+        delete(attachments.filter { $0.id == id })
+        attachments.removeAll { $0.id == id }
+        states[id] = nil
+        problem = nil
+    }
+
+    func retry(_ id: String) {
+        guard case .failed = states[id] else { return }
+        states[id] = nil
+        upload()
+    }
+
+    func refuseAttachment(_ problem: String) { self.problem = problem }
+
+    /// The chat was new and now is open: what was attached goes on from here.
+    func takeOver(_ other: ChatWriter) {
+        let (new, known) = (other.attachments, other.states)
+        (other.attachments, other.states) = ([], [:])
+        states.merge(known) { $1 }
+        attachments += new
+        upload()
+    }
+
+    private func delete(_ gone: [Attachment]) {
+        for file in gone.compactMap(location) { try? FileManager.default.removeItem(at: file) }
+    }
+
+    /// One at a time, until none is waiting.
+    private func upload() {
+        guard uploading == nil, attachments.contains(where: { state(of: $0) == .waiting }) else { return }
+        uploading = Task { [weak self, session] in
+            while let (next, file) = self?.nextUpload {
+                await Uploads.send(next, from: file, to: session) { [weak self] state in
+                    guard let self, attachments.contains(where: { $0.id == next.id }) else { return false }
+                    if states[next.id] != state { states[next.id] = state }
+                    return true
+                }
+            }
+            self?.uploading = nil
+        }
+    }
+
+    private var nextUpload: (Attachment, URL)? {
+        attachments.first { state(of: $0) == .waiting }.flatMap { a in location(of: a).map { (a, $0) } }
+    }
+
+    // MARK: Sending
 
     func dropDoubt() { doubt = nil }
 
@@ -186,6 +262,11 @@ final class ChatWriter {
         let message = trimmed
         var params: JSONObject = ["project": project]
         if let chat { params["chat"] = chat; params["text"] = message }
+        let attached = attachments
+        if chat != nil, !attached.isEmpty {
+            params["attachments"] = attached.filter { $0.path == nil }.map(\.id)
+            params["files"] = attached.compactMap(\.path)
+        }
         if confirmed { params["confirmed"] = true }
         switch await session.act(chat == nil ? "chat.open" : "chat.send", params, patience: patience) {
         case .done(let result):
@@ -196,9 +277,17 @@ final class ChatWriter {
                 onOpened(id, message, true)
             } else {
                 text = ""
+                delete(attached)
+                attachments = []
+                states = [:]
                 sent += 1
             }
         case .refused("inUse", let message): (doubt, doubtIsAboutOpening) = (message, false)
+        case .refused("attachmentMissing", _):
+            // The Mac keeps them for a day, and a draft may be older.
+            states = [:]
+            problem = "Sul Mac mancava un allegato: lo sto inviando di nuovo. Quando è pronto, invia il messaggio."
+            upload()
         case .refused(_, let message): problem = message
         case .notArrived: problem = "Il messaggio non è arrivato: controlla il collegamento e invialo di nuovo."
         case .toCheck:

@@ -39,6 +39,7 @@ final class PhoneActions {
     }
 
     private let content: PhoneContent
+    let uploads: PhoneUploads
     private let defaults: UserDefaults
     /// Without what was asked nor the answers: only that it happened.
     private var records: [Record]
@@ -49,13 +50,15 @@ final class PhoneActions {
     /// A chat written to by another program this recently may still be in use there.
     private static let recent: TimeInterval = 120
 
-    init(content: PhoneContent, defaults: UserDefaults) {
+    init(content: PhoneContent, defaults: UserDefaults, uploads: PhoneUploads? = nil) {
         self.content = content
+        self.uploads = uploads ?? PhoneUploads()
         self.defaults = defaults
         records = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([Record].self, from: $0) } ?? []
     }
 
     func forget(_ device: String) {
+        uploads.forget(device: device)
         for r in records where r.device == device { answers[r.id] = nil }
         records.removeAll { $0.device == device }
         save()
@@ -71,7 +74,7 @@ final class PhoneActions {
         running.insert(id)
         defer { running.remove(id) }
         do {
-            let result = try await act(name, Params(o["params"] as? JSONObject ?? [:])) {
+            let result = try await act(name, Params(o["params"] as? JSONObject ?? [:]), device) {
                 guard canWrite() else { throw EngineError(code: "readOnly", message: "Questo telefono può solo leggere. Il permesso si dà dal Mac.") }
             }
             answers[id] = ["state": "done", "result": result]
@@ -116,9 +119,9 @@ final class PhoneActions {
 
     // MARK: Acting
 
-    private func act(_ name: String, _ p: Params, check: @escaping () throws -> Void) async throws -> JSONObject {
+    private func act(_ name: String, _ p: Params, _ device: String, check: @escaping () throws -> Void) async throws -> JSONObject {
         guard let project = content.project(p.optional("project")) else { throw EngineError(code: "unknownProject", message: "Il progetto non è più nell'elenco del Mac.") }
-        if name.hasPrefix("chat.") { return try await chat(name, p, project, check) }
+        if name.hasPrefix("chat.") { return try await chat(name, p, project, device, check) }
         if name.hasPrefix("file.") { return try file(name, p, project) }
         if name.hasPrefix("git.") { return try await git(name, p, project, check) }
         throw Self.unknown(name)
@@ -128,7 +131,7 @@ final class PhoneActions {
 
     private static let onOpenChats: Set = ["chat.unqueue", "chat.sendQueued", "chat.interrupt", "chat.answer", "chat.setMode", "chat.setModel", "chat.stopTask"]
 
-    private func chat(_ name: String, _ p: Params, _ project: Project, _ check: () throws -> Void) async throws -> JSONObject {
+    private func chat(_ name: String, _ p: Params, _ project: Project, _ device: String, _ check: () throws -> Void) async throws -> JSONObject {
         guard let chats = content.source.manager else { throw Self.unknown(name) }
         let id = p.optional("chat")
         if let id, !content.isListed(id, in: project) { throw EngineError(code: "unknownChat", message: "La chat non esiste più.") }
@@ -139,9 +142,15 @@ final class PhoneActions {
         case "chat.open": return ["chat": try await open(id, p, project, chats, check).id]
         case "chat.send":
             guard let id else { throw EngineError.invalid("chat") }
-            let text = try p.string("text"), c = try await open(id, p, project, chats, check)
-            // Only the text: a list of files would let a phone attach anything on the Mac.
-            _ = try await ChatRequests.perform(name, Params(["text": text]), in: c)
+            let text = try p.string("text"), ids = p.values["attachments"] as? [String] ?? [], named = try files(p.values["files"] as? [String] ?? [], in: project)
+            guard ids.count + named.count <= PhoneUploads.maxFiles, Set(ids).count == ids.count else { throw EngineError.invalid("attachments") }
+            let c = try await open(id, p, project, chats, check)
+            let taken = try uploads.take(ids, device: device)
+            do { _ = try await ChatRequests.perform(name, Params(["text": text, "files": taken.map(\.url.path) + named]), in: c) } catch {
+                uploads.putBack(taken)
+                throw error
+            }
+            uploads.forget(taken)
             return ["chat": c.id]
         case _ where Self.onOpenChats.contains(name):
             guard let id, let c = chats.chat(id: id) else { throw EngineError(code: "unknownChat", message: "La chat non è più aperta sul Mac.") }
@@ -151,6 +160,16 @@ final class PhoneActions {
             _ = try await ChatRequests.perform(name, p, in: c)
             return [:]
         default: throw Self.unknown(name)
+        }
+    }
+
+    /// Files of the project that a message names. Claude would read whatever is named here, so nothing else on the Mac may be.
+    private func files(_ paths: [String], in project: Project) throws -> [String] {
+        try paths.map { path in
+            guard !path.hasPrefix("/"), let url = PhoneContent.resolve(path, in: project.path), url.path != realPath(project.path), MessageAttachments.canAttach(url) else {
+                throw EngineError(code: "notAllowed", message: "Da qui si possono allegare solo i file visibili dentro il progetto: controlla che ci siano ancora.")
+            }
+            return url.path
         }
     }
 

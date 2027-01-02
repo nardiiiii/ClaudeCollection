@@ -26,6 +26,7 @@ struct ComposerView: View {
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                AttachmentStrip(writer: writer)
                 HStack(alignment: .bottom, spacing: 8) {
                     box
                     options.padding(.bottom, 6) // level with the buttons inside the box
@@ -101,6 +102,7 @@ struct ComposerView: View {
 
     private var box: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            AttachButton(writer: writer).padding(.leading, -8) // its touch area is wider than the symbol
             ZStack(alignment: .topLeading) {
                 // The prompt of the field would be cut to one line: a suggestion may be longer.
                 if writer.text.isEmpty {

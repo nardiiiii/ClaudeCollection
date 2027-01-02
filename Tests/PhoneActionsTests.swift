@@ -125,11 +125,15 @@ import Testing
     }
 
     /// Whatever files a phone names, they would be read by Claude.
-    @Test func aPhoneCannotAttachFiles() async throws {
+    @Test func aPhoneAttachesOnlyWhatItSentOrSeesInTheProject() async throws {
         let chat = manager.open(path: folder.path, session: nil, installation: ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358"))
         world.transports[0].becomeReady()
-        try await act("chat.send", ["chat": chat.id, "text": "ciao", "files": ["/etc/passwd"]])
-        #expect(world.transports[0].messages == ["ciao"])
+        try write(".env")
+        for files in [["/etc/passwd"], ["../fuori.txt"], [".env"], [""]] {
+            #expect(try await act("chat.send", ["chat": chat.id, "text": "ciao", "files": files])["code"] as? String == "notAllowed")
+        }
+        #expect(try await act("chat.send", ["chat": chat.id, "text": "ciao", "attachments": [id(7)]])["code"] as? String == "attachmentMissing")
+        #expect(world.transports[0].messages.isEmpty)
     }
 
     // MARK: Files
