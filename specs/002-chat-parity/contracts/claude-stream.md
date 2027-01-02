@@ -129,6 +129,8 @@ L'app invia `initialize` e `get_usage`, legge la risposta e chiude stdin. Nessun
 
 Se il servizio risponde "troppe richieste", `rate_limits` è `null` e Claude Code non riprova per 5 minuti. L'app conserva l'ultima lettura e allunga l'attesa: 5, 10, 20, 40, poi 60 minuti.
 
+Se il servizio non risponde, per esempio senza rete, Claude Code dà l'ultima risposta che ha conservato su disco, con esito positivo e senza dire che è vecchia (osservato con la 2.1.358). L'app la riconosce se contiene una finestra già azzerata: allora la scarta tutta e la considera una lettura non riuscita.
+
 ## Non disponibile
 
 `{"subtype":"dictate"}` riceve `unsupported_request`. Claude Code la offre solo quando è avviato dalla propria estensione per VS Code. L'app non deve dichiararsi un'altra applicazione per ottenerla.

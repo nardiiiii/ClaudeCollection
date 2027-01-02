@@ -106,6 +106,26 @@ import Testing
         #expect(store(file, clock).current(.week)?.used == 40)
     }
 
+    /// Without the service Claude Code repeats its last answer as if it were new.
+    @Test func anOldAnswerDoesNotPassForANewReading() async {
+        let clock = Clock(start)
+        let reader = Reader()
+        let old = LimitSnapshot(values: [.week: LimitValue(used: 30, resetsAt: reset),
+                                         .fiveHour: LimitValue(used: 89, resetsAt: start.addingTimeInterval(-60))])
+        let new = LimitSnapshot(values: [.week: LimitValue(used: 31, resetsAt: reset),
+                                         .fiveHour: LimitValue(used: 11, resetsAt: start.addingTimeInterval(3600))])
+        reader.answers = [LimitAnswer(result: .limits(old), account: "A"), LimitAnswer(result: .limits(new), account: "A")]
+        let s = store(temporaryFolder().appendingPathComponent("limits.json"), clock, reader: reader)
+        s.becameActive()
+        #expect(await eventually { !s.isUpdating })
+        #expect(s.current(.week) == nil)
+        advance(clock, 300)
+        s.becameActive()
+        #expect(await eventually { !s.isUpdating })
+        #expect(s.current(.week)?.used == 31)
+        #expect(s.current(.fiveHour)?.used == 11)
+    }
+
     @Test func refusalsDelayTheNextAutomaticAttemptLonger() async {
         let clock = Clock(start)
         let reader = Reader()

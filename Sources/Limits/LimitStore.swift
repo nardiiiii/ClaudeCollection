@@ -184,6 +184,10 @@ final class LimitStore: ObservableObject {
     private func finish(_ answer: LimitAnswer) {
         isUpdating = false
         switch answer.result {
+        // When the service does not answer, Claude Code gives its last saved answer without saying so.
+        // A window already over gives it away: the other values are just as old, and must not pass for new.
+        case .limits(let snapshot) where snapshot.values.values.contains { $0.resetsAt <= now() }:
+            failures += 1
         case .limits(let snapshot):
             failures = 0
             apply(snapshot, account: answer.account)
