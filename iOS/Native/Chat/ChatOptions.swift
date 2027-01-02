@@ -20,13 +20,12 @@ struct ChatOptions: View {
     var body: some View {
         Button { Task { await writer.showOptions(isOpen: isLive) } } label: {
             // Orange says that the context is running out, which would otherwise stay hidden.
-            Group { if writer.isOpening { ProgressView() } else { Image(systemName: "gearshape") } }.frame(width: 24, height: 24)
+            Group { if writer.isOpening { ProgressView() } else { Image(systemName: "gearshape") } }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
-        .frame(minWidth: 44, minHeight: 44)
-        .contentShape(Rectangle())
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.circle)
-        .tint(isNearlyFull ? .orange : .secondary)
+        .buttonStyle(.plain)
+        .foregroundStyle(isNearlyFull ? .orange : .primary)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the symbol, in a button of a fixed size
         .accessibilityLabel("Impostazioni della chat")
         .accessibilityValue([fields?.mode?.label, fields?.modelName, isNearlyFull ? "contesto quasi pieno" : nil].compactMap { $0 }.joined(separator: ", "))

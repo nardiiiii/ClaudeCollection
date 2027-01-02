@@ -9,6 +9,7 @@ struct ComposerView: View {
     var prompts: () -> [String] = { [] }
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @FocusState private var isWriting: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -26,18 +27,25 @@ struct ComposerView: View {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .font(.callout)
                         .foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .card()
                 }
                 if let query = writer.commandQuery { SlashList(writer: writer, query: query, isLive: fields?.isLive == true, isReady: fields?.hasCommands == true) }
                 AttachmentStrip(writer: writer)
-                HStack(alignment: .bottom, spacing: 8) {
-                    box
-                    options.padding(.bottom, 6) // level with the buttons inside the box
+                GlassEffectContainer(spacing: 8) {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        HStack(spacing: 0) {
+                            AttachButton(writer: writer, prompts: prompts)
+                            options
+                        }
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                        box
+                    }
                 }
                 if fields?.mode?.skipsEveryRequest == true {
                     Label("Accesso completo: Claude non chiede conferme", systemImage: "exclamationmark.triangle")
                         .font(.callout)
                         .foregroundStyle(.orange)
+                        .card()
                         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 }
             }
@@ -62,7 +70,7 @@ struct ComposerView: View {
         Label(text, systemImage: symbol)
             .font(.callout)
             .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
     }
 
     @ViewBuilder private var queueView: some View {
@@ -76,6 +84,7 @@ struct ComposerView: View {
                     queueStack(queue)
                 }
             }
+            .card()
         }
     }
 
@@ -103,69 +112,89 @@ struct ComposerView: View {
         }
     }
 
+    /// The field of the system messages: glass, one line tall until the text needs more, with what can be done now at its end.
     private var box: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            AttachButton(writer: writer, prompts: prompts).padding(.leading, -8) // its touch area is wider than the symbol
+        HStack(alignment: .bottom, spacing: 0) {
             ZStack(alignment: .topLeading) {
                 // The prompt of the field would be cut to one line: a suggestion may be longer.
                 if writer.text.isEmpty {
-                    Text(suggestion ?? "Scrivi a Claude").foregroundStyle(.tertiary).lineLimit(3).allowsHitTesting(false).accessibilityHidden(true)
+                    Text(suggestion ?? "Scrivi a Claude").foregroundStyle(Color(uiColor: .placeholderText)).lineLimit(3).allowsHitTesting(false).accessibilityHidden(true)
                 }
-                TextField("", text: $writer.text, axis: .vertical)
+                TextField("", text: editable, axis: .vertical)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1...4 : 1...8)
                     .textFieldStyle(.plain)
+                    .focused($isWriting)
+                    .foregroundStyle(writer.isSending ? .secondary : .primary)
                     .accessibilityLabel("Messaggio per Claude")
-                    .disabled(writer.isSending)
                     .accessibilityHint(suggestion.map { "Suggerimento: \($0)" } ?? "")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, 10)
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
+            .padding(.vertical, 11)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .onTapGesture { isWriting = true } // around the text too
 
             if let suggestion {
                 Button("Usa") { writer.text = suggestion }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
+                    .controlSize(.small)
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .frame(minHeight: 44)
+                    .padding(.trailing, hasButtons ? 0 : 8)
                     .accessibilityLabel("Usa il suggerimento")
             }
 
-            if fields?.canInterrupt == true {
-                Button { call("chat.interrupt") } label: {
-                    Image(systemName: "stop.fill").frame(width: 24, height: 24)
-                }
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the symbol, in a button of a fixed size
-                .accessibilityLabel("Interrompi")
-                .disabled(writer.session.isActing("chat.interrupt", chat: writer.chat ?? ""))
+            if canInterrupt {
+                Button { call("chat.interrupt") } label: { symbol("stop.circle.fill") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white, Color.secondary)
+                    .accessibilityLabel("Interrompi")
+                    .disabled(writer.session.isActing("chat.interrupt", chat: writer.chat ?? ""))
             }
 
-            Button { Task { await writer.send() } } label: {
-                Group { if writer.isSending, !writer.isOpening { ProgressView() } else { Image(systemName: "arrow.up") } }.frame(width: 24, height: 24)
+            if hasMessage {
+                Button { Task { await writer.send() } } label: {
+                    if writer.isSending, !writer.isOpening { ProgressView().frame(width: 44, height: 44) } else { symbol("arrow.up.circle.fill") }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white, canSend ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                .keyboardShortcut(.return, modifiers: .command) // Return alone makes a new line
+                .accessibilityLabel("Invia")
+                .disabled(!canSend)
+                .transition(.scale.combined(with: .opacity))
             }
-            .frame(minWidth: 44, minHeight: 44)
+        }
+        .animation(.calm(.snappy(duration: 0.2)), value: hasMessage)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous))
+    }
+
+    /// At the end of the field, as in Messages; the touch area is wider than the symbol.
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .symbolRenderingMode(.palette)
+            .font(.system(size: 30))
+            .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.circle)
-            .keyboardShortcut(.return, modifiers: .command) // Return alone makes a new line
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .accessibilityLabel("Invia")
-            .disabled(!canSend)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background {
-            RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.background.secondary)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.separator)
-        }
     }
 
     // MARK: Rules
+
+    /// While a message leaves its text stays as it is. The field is not disabled, or the keyboard would close at every message.
+    private var editable: Binding<String> {
+        let writer = writer
+        return Binding { writer.text } set: { if !writer.isSending { writer.text = $0 } }
+    }
+
+    /// There is something to send: without it the button would only take room.
+    private var hasMessage: Bool {
+        writer.isSending || !writer.attachments.isEmpty || !writer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var canInterrupt: Bool { fields?.canInterrupt == true }
+    private var hasButtons: Bool { canInterrupt || hasMessage }
 
     /// What Claude Code proposes, until the user writes something.
     private var suggestion: String? { writer.text.isEmpty && !writer.isSending ? fields?.suggestion : nil }
@@ -189,5 +218,15 @@ struct ComposerView: View {
         var params: JSONObject = ["project": writer.project, "chat": writer.chat ?? ""]
         if let message { params["message"] = message }
         model.act(name, params, on: writer.session)
+    }
+}
+
+private extension View {
+    /// Under what is said around the box: the conversation scrolls behind it.
+    func card() -> some View {
+        padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

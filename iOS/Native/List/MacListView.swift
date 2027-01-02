@@ -23,6 +23,7 @@ struct MacListView: View {
             }
         }
         .listStyle(.sidebar)
+        .environment(\.defaultMinListRowHeight, 44)
         .onAppear { model.isListShown = true }
         .onDisappear { model.isListShown = false }
         .navigationTitle("ClaudeCollection")

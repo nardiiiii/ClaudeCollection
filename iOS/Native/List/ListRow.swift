@@ -8,6 +8,10 @@ struct ListRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .body) private var step: CGFloat = 14
+    /// The same for every symbol, so that the names line up.
+    @ScaledMetric(relativeTo: .body) private var symbolWidth: CGFloat = 26
+    /// Of the arrow that opens a folder, or of the space in its place.
+    private static let disclosureWidth: CGFloat = 28
     @State private var showsHelp = false
     @State private var showsLimits = false
     @State private var renaming = false
@@ -32,21 +36,24 @@ struct ListRow: View {
                     if hasContent {
                         disclosure(name, isOpen: isOpen)
                     } else {
-                        Color.clear.frame(width: 36, height: 44).accessibilityHidden(true)
+                        Color.clear.frame(width: Self.disclosureWidth, height: 1).accessibilityHidden(true)
                     }
                     projectLine(name, project: project, symbol: folderSymbol(project), isFavorite: false)
                 }
             case .chat(let chat, _):
-                chatLine(chat)
+                chatLine(chat).padding(.leading, Self.disclosureWidth) // under the name of its folder
             case .limits(let limits):
                 limitsLine(limits)
             }
         }
-        .padding(.leading, CGFloat(min(row.depth, 6)) * step)
+        // What is in a Mac starts at the same edge as the Mac: only the folders inside others go further in.
+        .padding(.leading, CGFloat(min(max(row.depth - 1, 0), 6)) * step)
+        .padding(.vertical, 2) // for names on more lines
         .frame(minHeight: 44)
-        .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+        // On a narrow screen the list has a margin of its own. Beside the content the highlight needs some room around the row.
+        .listRowInsets(EdgeInsets(top: 0, leading: model.isCompact ? 0 : 10, bottom: 0, trailing: model.isCompact ? 0 : 10))
         .listRowSeparator(.hidden)
-        .listRowBackground(isFront ? Color.accentColor.opacity(0.14) : Color.clear)
+        .listRowBackground(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isFront ? Color.accentColor.opacity(0.14) : Color.clear))
         .sheet(isPresented: $showsLimits) { LimitsView(session: session) }
         .sheet(isPresented: $showsHelp) { MacHelpView(session: session) }
         .alert("Rinomina", isPresented: $renaming) {
@@ -70,8 +77,8 @@ struct ListRow: View {
             if !isSearching { model.list.toggle(row) }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: "desktopcomputer").foregroundStyle(.tint).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+                Image(systemName: "desktopcomputer").foregroundStyle(.tint).frame(width: symbolWidth).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
                     Text(session.name).font(.headline)
                     if let caption = macCaption {
                         Text(caption).font(.caption).foregroundStyle(.secondary)
@@ -133,8 +140,8 @@ struct ListRow: View {
             if let place { model.open(place) } else { model.list.toggle(row) }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: symbol).foregroundStyle(.tint).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+                Image(systemName: symbol).foregroundStyle(.tint).frame(width: symbolWidth).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
                     Text(name).lineLimit(lines)
                     if let caption = caption(project, isFavorite: isFavorite) {
                         Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(lines)
@@ -181,7 +188,7 @@ struct ListRow: View {
     private func limitsLine(_ limits: RemoteLimits) -> some View {
         Button { showsLimits = true } label: {
             HStack(spacing: 10) {
-                Image(systemName: "gauge.with.dots.needle.50percent").foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName: "gauge.with.dots.needle.50percent").foregroundStyle(.secondary).frame(width: symbolWidth).accessibilityHidden(true)
                 LimitsSummary(limits: limits)
                 Spacer(minLength: 0)
             }
@@ -199,7 +206,7 @@ struct ListRow: View {
                 .font(.caption.bold())
                 .rotationEffect(.degrees(isOpen ? 90 : 0))
                 .animation(.calm(.snappy), value: isOpen)
-                .frame(width: 36, height: 44)
+                .frame(width: Self.disclosureWidth, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -36,7 +36,7 @@ struct ChatView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { LinkBar(session: session) }
-        .safeAreaInset(edge: .bottom, spacing: 0) { if session.goneReason == nil || session.view != view { controls } }
+        .safeAreaBar(edge: .bottom, spacing: 0) { if session.goneReason == nil || session.view != view { controls } }
         .sheet(isPresented: $isAnswering) { RequestSheet(session: session, place: view, chatTitle: title, requests: chat?.fields.pending ?? []) }
         .renamesChat(isPresented: $isRenaming, session: session, project: view.project, chat: id, title: title)
         .navigationTitle(title)
@@ -141,11 +141,10 @@ private struct ChatControls<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) { content }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
             .frame(maxWidth: 900)
             .overlay(alignment: .top) { if let clawd { ClawdPerch(chat: clawd.chat, doing: clawd.doing).padding(.horizontal, 14) } }
             .frame(maxWidth: .infinity)
-            .background(.bar)
+            .padding(.bottom, 8)
     }
 }
 
@@ -167,7 +166,7 @@ struct NewChatView: View {
         .scrollBounceBehavior(.basedOnSize)
         .dismissesKeyboard()
         .safeAreaInset(edge: .top, spacing: 0) { LinkBar(session: session) }
-        .safeAreaInset(edge: .bottom, spacing: 0) { ChatControls(clawd: showsClawd ? ("new|" + view.project, [:]) : nil) { ComposerView(writer: model.writer(session, view), fields: nil) } }
+        .safeAreaBar(edge: .bottom, spacing: 0) { ChatControls(clawd: showsClawd ? ("new|" + view.project, [:]) : nil) { ComposerView(writer: model.writer(session, view), fields: nil) } }
         .navigationTitle("Nuova chat")
         .navigationSubtitle([project, session.name].filter { !$0.isEmpty }.joined(separator: " · "))
         .navigationBarTitleDisplayMode(.inline)

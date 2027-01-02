@@ -39,7 +39,7 @@ struct AttachButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.primary)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityLabel("Allega file o riprendi un messaggio")
         .disabled(writer.isSending || !writer.session.isLinked)

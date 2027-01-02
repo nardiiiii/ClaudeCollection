@@ -17,7 +17,7 @@ struct FilesView: View {
         Group {
             if tree.isSearching { results(tree) } else { content(tree) }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .safeAreaBar(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 LinkBar(session: session)
                 SearchField(text: $tree.search, prompt: "Cerca file nel progetto")
@@ -55,6 +55,7 @@ struct FilesView: View {
             List(tree.rows) { row in
                 treeRow(row, tree)
             }
+            .compactRows()
             .scrollDismissesKeyboard(.immediately)
             .onChange(of: tree.revealed, initial: true) { _, path in
                 guard let path else { return }
@@ -73,6 +74,8 @@ struct FilesView: View {
         }
         .buttonStyle(.plain)
         .accessibilityValue(entry.isDirectory ? (row.isOpen ? "Espansa" : "Compressa") : "")
+        .listRowInsets(Self.insets)
+        .listRowSeparator(row.id == tree.rows.first?.id ? .hidden : .automatic, edges: .top) // the search is there
         .contextMenu {
             FileMenu(entry: entry, actions: actions)
         }
@@ -96,7 +99,7 @@ struct FilesView: View {
                     ContentUnavailableView("Nessun risultato", systemImage: "magnifyingglass",
                                            description: Text("Nessun file corrisponde a “\(tree.search)”."))
                 } else {
-                    List(found) { entry in resultRow(entry, tree) }.scrollDismissesKeyboard(.immediately)
+                    List(found) { entry in resultRow(entry, tree) }.compactRows().scrollDismissesKeyboard(.immediately)
                 }
             } else {
                 ProgressView("Ricerca…")
@@ -114,12 +117,17 @@ struct FilesView: View {
             line(entry, location: location)
         }
         .buttonStyle(.plain)
+        .listRowInsets(Self.insets)
+        .listRowSeparator(entry.id == tree.results?.first?.id ? .hidden : .automatic, edges: .top)
         .contextMenu {
             FileMenu(entry: entry, actions: actions)
         }
     }
 
     // MARK: Rows
+
+    /// On the row, not on what is inside its button: there the list does not see them.
+    private static let insets = EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16)
 
     /// One file or folder; `disclosure` is nil where there is no tree to open.
     private func line(_ entry: RemoteEntry, depth: Int = 0, disclosure: Bool? = nil, location: String? = nil) -> some View {
@@ -137,7 +145,7 @@ struct FilesView: View {
                 .foregroundStyle(entry.isDirectory ? Color.accentColor : Color.secondary)
                 .frame(width: iconWidth)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(entry.name)
                     .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                     .truncationMode(.middle)
@@ -206,6 +214,11 @@ struct FilesView: View {
             model.path.append(Place(mac: session.id, view: .file(project: project, path: entry.path)))
         }
     }
+}
+
+extension View {
+    /// Rows from edge to edge and as tall as what they say, as in the Files app: each one keeps its own minimum for the finger.
+    func compactRows() -> some View { listStyle(.plain).environment(\.defaultMinListRowHeight, 44) }
 }
 
 /// The search of a side of a project. The one of the system hangs inside a tab that is inside a navigation stack.

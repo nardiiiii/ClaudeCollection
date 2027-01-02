@@ -1,3 +1,5 @@
+L'elenco dei progetti, quello delle chat e i file mostrano più righe per schermata, con margini più stretti.
+Il campo dei messaggi è ridisegnato come quello di Messaggi. La tastiera resta aperta dopo l'invio e la conversazione resta in fondo quando la tastiera si apre.
 Dal menu di un commit, di un branch, di un tag o di uno stash si fanno le stesse azioni del Mac: merge, rebase, cherry-pick, reset, pull request e altre.
 Nel grafo si cerca un testo e si scelgono i branch da mostrare, anche quelli remoti.
 Si confrontano due commit, o un commit con i file attuali, e si vede il file intero.

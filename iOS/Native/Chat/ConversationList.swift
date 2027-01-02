@@ -20,6 +20,8 @@ struct ConversationList: View {
         var isAtBottom: Bool
         var height: CGFloat
         var inset: CGFloat
+        /// What can be seen: with the keyboard it shrinks before the inset grows.
+        var room: CGFloat
     }
 
     var body: some View {
@@ -57,10 +59,11 @@ struct ConversationList: View {
             position.scrollTo(id: asked, anchor: .top)
         }
         .onScrollGeometryChange(for: Extent.self) { g in
-            Extent(isAtBottom: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY < 40, height: g.contentSize.height, inset: g.contentInsets.bottom)
+            Extent(isAtBottom: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY < 40, height: g.contentSize.height, inset: g.contentInsets.bottom,
+                   room: g.visibleRect.height)
         } action: { old, new in
             // As on the Mac: the anchors stop working while the conversation ends near the edge. The first call has equal values.
-            if isAtBottom, new == old || !new.isAtBottom && (new.height > old.height || new.inset > old.inset) {
+            if isAtBottom, new == old || !new.isAtBottom && (new.height > old.height || new.inset > old.inset || new.room < old.room) {
                 position.scrollTo(edge: .bottom)
             } else if isAtBottom != new.isAtBottom { isAtBottom = new.isAtBottom }
         }

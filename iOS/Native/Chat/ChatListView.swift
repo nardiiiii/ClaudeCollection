@@ -29,7 +29,7 @@ struct ChatListView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .safeAreaBar(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 LinkBar(session: session)
                 if (current ?? kept ?? []).count > 4 { SearchField(text: $filter, prompt: "Filtra chat") }
@@ -52,7 +52,7 @@ struct ChatListView: View {
                 Button("Nuova chat", action: startChat).buttonStyle(.borderedProminent).disabled(!session.canWrite)
             }
         } else {
-            rows(chats).scrollDismissesKeyboard(.immediately)
+            rows(chats).compactRows().scrollDismissesKeyboard(.immediately)
         }
     }
 
@@ -65,6 +65,8 @@ struct ChatListView: View {
             if filter.isEmpty, let last = chats.max(by: { $0.date < $1.date }) {
                 Section {
                     Button("Continua ultima chat", systemImage: "arrow.uturn.forward") { model.path.append(Place(mac: session.id, view: .chat(project: project, id: last.id))) }
+                        .foregroundStyle(.tint)
+                        .listRowSeparator(.hidden)
                 }
             }
             if shown.isEmpty {
@@ -134,6 +136,7 @@ struct ChatListView: View {
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
     }
 
     private func filtered(_ chats: [RemoteChatSummary]) -> [RemoteChatSummary] {

@@ -91,7 +91,7 @@ private struct UserBubble: View {
                     Text(text)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
-                        .background(.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .accessibilityLabel("Tu: \(text)")
                 }
             }
