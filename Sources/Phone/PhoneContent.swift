@@ -358,8 +358,9 @@ final class PhoneContent {
     }
 
     private static func wait(_ isDone: () -> Bool) async {
-        let end = ContinuousClock.now + .seconds(20)
-        while !isDone(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(15)) }
+        // About 20 seconds, counted in turns and not on the clock: after a Mac that was stuck, or asleep, what was read meanwhile
+        // has yet to be taken, and giving up at once would say that the history is empty.
+        for _ in 0..<1_200 where !isDone() { try? await Task.sleep(for: .milliseconds(15)) }
     }
 
     /// Chosen by a phone, it becomes an argument of Git: only the name of a step already listed may pass.
