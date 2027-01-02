@@ -9,6 +9,8 @@ struct ChatOptions: View {
     let fields: RemoteChatFields
     @Environment(AppModel.self) private var model
     @State private var showsContext = false
+    @State private var showsModes = false
+    @State private var showsModels = false
 
     /// Without write access the Mac would refuse the change, so the controls only show the state.
     private var canChange: Bool { session.canWrite && session.isLinked }
@@ -37,68 +39,39 @@ struct ChatOptions: View {
         }
     }
 
-    // MARK: Mode
+    // MARK: Mode and model
 
-    @ViewBuilder
+    /// A panel, not a Menu: when a menu closes the system takes its label away for a moment, and the whole row flashes.
+    private func choice(_ title: String, _ label: String, symbol: String, isShown: Binding<Bool>, options: [Option], onChoose: @escaping (String) -> Void) -> some View {
+        Button { isShown.wrappedValue = true } label: { chip(Label(label, systemImage: symbol)) }
+            .disabled(!canChange || options.isEmpty)
+            .accessibilityLabel("\(title): \(label)")
+            .popover(isPresented: isShown) {
+                OptionPanel(title: title, options: options) { value in
+                    isShown.wrappedValue = false
+                    onChoose(value)
+                }
+                .presentationCompactAdaptation(.popover)
+            }
+    }
+
+    /// Only the modes the Mac offers: full access is never among them on the phone.
     private func modeControl(_ mode: RemoteChatFields.Mode) -> some View {
-        if canChange {
-            Menu {
-                Picker("Permessi", selection: modeBinding) {
-                    ForEach(fields.modes) { m in
-                        Label(m.label, systemImage: m.symbol).tag(m.value)
-                    }
-                }
-            } label: {
-                chip(Label(mode.label, systemImage: mode.symbol))
-            }
-        } else {
-            chip(Label(mode.label, systemImage: mode.symbol))
-        }
-    }
-
-    private var modeBinding: Binding<String> {
-        Binding(get: { fields.mode?.value ?? "" }, set: { value in
-            // Only the modes the Mac offers: full access is never among them on the phone.
-            guard value != fields.mode?.value, fields.modes.contains(where: { $0.value == value }) else { return }
+        choice("Permessi", mode.label, symbol: mode.symbol, isShown: $showsModes,
+               options: fields.modes.map { Option(value: $0.value, name: $0.label, symbol: $0.symbol, isOn: $0.value == mode.value) }) { value in
+            guard value != mode.value else { return }
             model.act("chat.setMode", ["project": project, "chat": chat, "mode": value], on: session)
-        })
-    }
-
-    // MARK: Model
-
-    @ViewBuilder
-    private var modelControl: some View {
-        let title = fields.modelName ?? "Modello"
-        if canChange && !fields.models.isEmpty {
-            Menu {
-                Picker("Modello", selection: modelBinding) {
-                    ForEach(fields.models.filter { !$0.isSecondary }) { modelRow($0) }
-                }
-                let secondary = fields.models.filter { $0.isSecondary }
-                if !secondary.isEmpty {
-                    Menu("Altri modelli") {
-                        Picker("Altri modelli", selection: modelBinding) {
-                            ForEach(secondary) { modelRow($0) }
-                        }
-                    }
-                }
-            } label: {
-                chip(Label(title, systemImage: "cpu"))
-            }
-        } else {
-            chip(Label(title, systemImage: "cpu"))
         }
     }
 
-    private func modelRow(_ m: RemoteChatFields.Model) -> some View {
-        Text(m.isDefault ? "\(m.name) · Predefinito" : m.name).tag(m.value)
-    }
-
-    private var modelBinding: Binding<String> {
-        Binding(get: { fields.modelValue ?? "" }, set: { value in
-            guard value != fields.modelValue, fields.models.contains(where: { $0.value == value }) else { return }
+    private var modelControl: some View {
+        // The older ones last, as on the Mac.
+        let models = fields.models.filter { !$0.isSecondary } + fields.models.filter(\.isSecondary)
+        return choice("Modello", fields.modelName ?? "Modello", symbol: "cpu", isShown: $showsModels,
+                      options: models.map { Option(value: $0.value, name: $0.name, note: $0.isDefault ? "Predefinito" : nil, isOn: $0.value == fields.modelValue) }) { value in
+            guard value != fields.modelValue else { return }
             model.act("chat.setModel", ["project": project, "chat": chat, "model": value], on: session)
-        })
+        }
     }
 
     // MARK: Context
@@ -155,7 +128,59 @@ struct ChatOptions: View {
     }
 }
 
+private struct Option: Identifiable {
+    let value: String, name: String
+    var symbol: String?
+    var note: String?
+    let isOn: Bool
+    var id: String { value }
+}
+
+/// The choices of a setting, with the present one marked.
+private struct OptionPanel: View {
+    let title: String
+    let options: [Option]
+    let onChoose: (String) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.headline).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+                ForEach(options) { option in
+                    Button { onChoose(option.value) } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark").opacity(option.isOn ? 1 : 0).accessibilityHidden(true)
+                            if let symbol = option.symbol { Image(systemName: symbol).foregroundStyle(.secondary).frame(minWidth: 24).accessibilityHidden(true) }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(option.name)
+                                if let note = option.note { Text(note).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(option.isOn ? .isSelected : [])
+                }
+            }
+            .padding(16)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .font(.body)
+        .foregroundStyle(.primary)
+        .frame(idealWidth: 300, maxWidth: 360)
+    }
+}
+
 extension View {
+    /// By dragging the conversation down or touching it, as in Messages.
+    func dismissesKeyboard() -> some View {
+        scrollDismissesKeyboard(.interactively).onTapGesture {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+    }
+
     /// Asks for a new name of a chat. `title` is the present one.
     func renamesChat(isPresented: Binding<Bool>, session: MacSession, project: String, chat: String, title: String) -> some View {
         modifier(RenamesChat(isPresented: isPresented, session: session, project: project, chat: chat, title: title))

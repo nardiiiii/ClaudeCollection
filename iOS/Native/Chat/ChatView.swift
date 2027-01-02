@@ -130,7 +130,7 @@ struct NewChatView: View {
                 .padding(.top, 40)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.interactively)
+        .dismissesKeyboard()
         .safeAreaInset(edge: .top, spacing: 0) { LinkBar(session: session) }
         .safeAreaInset(edge: .bottom, spacing: 0) { ChatControls { ComposerView(writer: model.writer(session, view), fields: nil) } }
         .navigationTitle("Nuova chat")

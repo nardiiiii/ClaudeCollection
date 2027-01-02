@@ -42,6 +42,7 @@ struct ConversationList: View {
             .frame(maxWidth: 900)
             .frame(maxWidth: .infinity)
         }
+        .dismissesKeyboard()
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(isAtBottom ? .bottom : .top, for: .sizeChanges)

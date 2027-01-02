@@ -83,54 +83,55 @@ struct ComposerView: View {
     }
 
     private var box: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if writer.text.isEmpty, let suggestion = fields?.suggestion {
-                // Shown above the field so that one tap takes it; the placeholder stays generic.
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(suggestion)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Usa") { writer.text = suggestion }
-                        .buttonStyle(.bordered)
-                        .frame(minHeight: 44)
+        HStack(alignment: .bottom, spacing: 8) {
+            ZStack(alignment: .topLeading) {
+                // The prompt of the field would be cut to one line: a suggestion may be longer.
+                if writer.text.isEmpty {
+                    Text(suggestion ?? "Scrivi a Claude").foregroundStyle(.tertiary).lineLimit(3).allowsHitTesting(false).accessibilityHidden(true)
                 }
-            }
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField("Scrivi a Claude", text: $writer.text, axis: .vertical)
+                TextField("", text: $writer.text, axis: .vertical)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1...4 : 1...8)
                     .textFieldStyle(.plain)
                     .accessibilityLabel("Messaggio per Claude")
                     .disabled(writer.isSending)
+                    .accessibilityHint(suggestion.map { "Suggerimento: \($0)" } ?? "")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 10)
+            }
+            .padding(.vertical, 10)
 
-                if fields?.canInterrupt == true {
-                    Button { call("chat.interrupt") } label: {
-                        Image(systemName: "stop.fill").frame(width: 24, height: 24)
-                    }
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+            if let suggestion {
+                Button("Usa") { writer.text = suggestion }
                     .buttonStyle(.bordered)
-                    .buttonBorderShape(.circle)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the symbol, in a button of a fixed size
-                    .accessibilityLabel("Interrompi")
-                    .disabled(writer.session.isActing("chat.interrupt", chat: writer.chat ?? ""))
-                }
+                    .buttonBorderShape(.capsule)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Usa il suggerimento")
+            }
 
-                Button { Task { await writer.send() } } label: {
-                    Group { if writer.isSending { ProgressView() } else { Image(systemName: "arrow.up") } }.frame(width: 24, height: 24)
+            if fields?.canInterrupt == true {
+                Button { call("chat.interrupt") } label: {
+                    Image(systemName: "stop.fill").frame(width: 24, height: 24)
                 }
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .buttonBorderShape(.circle)
-                .keyboardShortcut(.return, modifiers: .command) // Return alone makes a new line
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .accessibilityLabel("Invia")
-                .disabled(!canSend)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the symbol, in a button of a fixed size
+                .accessibilityLabel("Interrompi")
+                .disabled(writer.session.isActing("chat.interrupt", chat: writer.chat ?? ""))
             }
+
+            Button { Task { await writer.send() } } label: {
+                Group { if writer.isSending { ProgressView() } else { Image(systemName: "arrow.up") } }.frame(width: 24, height: 24)
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.circle)
+            .keyboardShortcut(.return, modifiers: .command) // Return alone makes a new line
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityLabel("Invia")
+            .disabled(!canSend)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -143,6 +144,9 @@ struct ComposerView: View {
     }
 
     // MARK: Rules
+
+    /// What Claude Code proposes, until the user writes something.
+    private var suggestion: String? { writer.text.isEmpty && !writer.isSending ? fields?.suggestion : nil }
 
     /// A live chat that can take neither a message nor a queued one would refuse it: the button stays off.
     /// A chat that is not live can always be tried, because the Mac opens it.
