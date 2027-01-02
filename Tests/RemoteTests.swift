@@ -210,13 +210,21 @@ import Testing
 
         let patience = ActionPatience(answer: 0.2, pause: 0.1), first = ChatWriter(session: session, project: PhoneContent.id(folder), chat: nil, text: " ciao ")
         var opened: (chat: String, message: String)?
-        first.onOpened = { opened = ($0, $1) }
+        first.onOpened = { opened = ($0, $1); #expect($2) }
         await first.send(patience: patience)
         #expect(manager.chats.map(\.id) == [opened?.chat])
         #expect(first.text.isEmpty && first.problem == nil)
         let second = ChatWriter(session: session, project: first.project, chat: opened?.chat, text: opened?.message ?? "")
         await second.send(patience: patience)
         world.transports.first?.becomeReady()
+        #expect(world.transports.flatMap(\.messages) == ["ciao"])
+
+        // Looking at the settings of a new chat opens it, and what was being written is not sent.
+        let third = ChatWriter(session: session, project: first.project, chat: nil, text: "bozza")
+        var draft: (text: String, sends: Bool)?
+        third.onOpened = { draft = ($1, $2) }
+        await third.showOptions(patience: patience)
+        #expect(manager.chats.count == 2 && draft?.text == "bozza" && draft?.sends == false)
         #expect(world.transports.flatMap(\.messages) == ["ciao"])
 
         // What does not leave stays in the field.

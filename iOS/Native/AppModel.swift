@@ -99,12 +99,12 @@ final class AppModel {
         if let known = writers[key], known.session === session { return known }
         let writer = ChatWriter(session: session, project: view.project, chat: chat, text: local.draft(mac: session.id, chat: draft))
         writer.onText = { [weak self, mac = session.id] in self?.local.setDraft($0, mac: mac, chat: draft) }
-        writer.onOpened = { [weak self, weak session] id, message in
+        writer.onOpened = { [weak self, weak session] id, text, sends in
             guard let self, let session else { return }
             let new = RemoteView.chat(project: view.project, id: id), next = self.writer(session, new)
-            next.text = message
+            next.text = text
             if let i = path.lastIndex(of: Place(mac: session.id, view: view)) { path[i] = Place(mac: session.id, view: new) }
-            Task { await next.send() }
+            if sends { Task { await next.send() } } else { next.wantsOptions = true }
         }
         writers[key] = writer
         return writer

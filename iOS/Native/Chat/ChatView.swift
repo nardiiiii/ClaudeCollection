@@ -8,7 +8,6 @@ struct ChatView: View {
     @State private var kept: RemoteChat?
     @State private var isAnswering = false
     @State private var isRenaming = false
-    @State private var sent = 0
     @Environment(AppModel.self) private var model
 
     private var current: RemoteChat? { session.view == view ? session.chat : nil }
@@ -25,7 +24,7 @@ struct ChatView: View {
                     Button("Riprova") { session.reload() }.buttonStyle(.bordered)
                 }
             } else if let chat, chat.isLoaded {
-                ConversationList(chat: chat, canShowOlder: session.canShowOlder, sent: sent) { session.showOlder() }
+                ConversationList(chat: chat, canShowOlder: session.canShowOlder, sent: model.writer(session, view).sent) { session.showOlder() }
             } else if session.isLinked || session.state == .opening {
                 ProgressView("Apertura della chat…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -74,7 +73,6 @@ struct ChatView: View {
             }
             ComposerView(writer: writer, fields: fields)
         }
-        .onChange(of: writer.isSending) { if !writer.isSending, writer.text.isEmpty { sent += 1 } }
     }
 
     private var heading: some View {

@@ -125,15 +125,23 @@ final class ChatWriter {
     let chat: String?
     var text: String { didSet { if text != oldValue { problem = nil; onText(text) } } }
     private(set) var isSending = false
+    /// The chat is being opened only to show its settings.
+    private(set) var isOpening = false
+    /// How many messages have left.
+    private(set) var sent = 0
     /// Why the last message did not leave. The text is still there.
     private(set) var problem: String?
     /// The chat was in use elsewhere a moment ago: the Mac wants the user to confirm, with these words.
     private(set) var doubt: String?
 
+    /// The settings were asked for: they show as soon as the chat is open on the Mac.
+    var wantsOptions = false
+    private var doubtIsAboutOpening = false
+
     /// To keep the draft.
     @ObservationIgnored var onText: (String) -> Void = { _ in }
-    /// The new chat is open: its first message goes on from there.
-    @ObservationIgnored var onOpened: (String, String) -> Void = { _, _ in }
+    /// The new chat is open, and what was being written goes on from there: to be sent, or still a draft.
+    @ObservationIgnored var onOpened: (_ chat: String, _ text: String, _ sends: Bool) -> Void = { _, _, _ in }
 
     init(session: MacSession, project: String, chat: String?, text: String) {
         (self.session, self.project, self.chat, self.text) = (session, project, chat, text)
@@ -143,6 +151,31 @@ final class ChatWriter {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     func dropDoubt() { doubt = nil }
+
+    /// The user has read `doubt` and goes on.
+    func confirm() async { if doubtIsAboutOpening { await showOptions(confirmed: true) } else { await send(confirmed: true) } }
+
+    /// Only an open chat has a mode, a model and a context: the others are opened first, without writing anything in them.
+    func showOptions(isOpen: Bool = false, confirmed: Bool = false, patience: ActionPatience = ActionPatience()) async {
+        guard !isOpen else { wantsOptions = true; return }
+        guard !isSending else { return }
+        (isSending, isOpening) = (true, true)
+        (problem, doubt) = (nil, nil)
+        defer { (isSending, isOpening) = (false, false) }
+        var params: JSONObject = ["project": project]
+        if let chat { params["chat"] = chat }
+        if confirmed { params["confirmed"] = true }
+        switch await session.act("chat.open", params, patience: patience) {
+        case .done(let result):
+            if chat != nil { wantsOptions = true } else if let id = result.text("chat") {
+                let draft = text
+                text = ""
+                onOpened(id, draft, false)
+            } else { problem = "La chat è stata aperta sul Mac: la trovi nell'elenco." }
+        case .refused("inUse", let message): (doubt, doubtIsAboutOpening) = (message, true)
+        case let outcome: problem = outcome.problem
+        }
+    }
 
     /// `confirmed` only after the user has answered to `doubt`.
     func send(confirmed: Bool = false, patience: ActionPatience = ActionPatience()) async {
@@ -160,9 +193,12 @@ final class ChatWriter {
                 // Without its name the chat is open, but it is not known which one it is.
                 guard let id = result.text("chat") else { problem = "La chat è stata aperta sul Mac: la trovi nell'elenco, con il messaggio ancora da scrivere."; return }
                 text = ""
-                onOpened(id, message)
-            } else { text = "" }
-        case .refused("inUse", let message): doubt = message
+                onOpened(id, message, true)
+            } else {
+                text = ""
+                sent += 1
+            }
+        case .refused("inUse", let message): (doubt, doubtIsAboutOpening) = (message, false)
         case .refused(_, let message): problem = message
         case .notArrived: problem = "Il messaggio non è arrivato: controlla il collegamento e invialo di nuovo."
         case .toCheck:

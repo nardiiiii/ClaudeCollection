@@ -1,40 +1,40 @@
 import SwiftUI
 import UIKit
 
-/// The settings of a chat open on the Mac, behind one button beside the message box: mode, model and context.
+/// The settings of a chat, behind one button beside the message box: mode, model and context.
 /// Everything comes from `fields`: the Mac decides the lists, so none is written here.
 struct ChatOptions: View {
-    let session: MacSession
-    let project: String
-    let chat: String
-    let fields: RemoteChatFields
+    let writer: ChatWriter
+    /// Nil for a new chat or until the conversation is loaded.
+    let fields: RemoteChatFields?
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var isOpen = false
 
     /// Without write access the Mac would refuse the change, so the panel only shows the state.
     private var canChange: Bool { session.canWrite && session.isLinked }
-    private var isNearlyFull: Bool { fields.context?.isNearlyFull == true }
+    private var session: MacSession { writer.session }
+    private var isLive: Bool { fields?.isLive == true }
+    private var isNearlyFull: Bool { fields?.context?.isNearlyFull == true }
+    private var isOpen: Binding<Bool> { Binding { writer.wantsOptions && isLive } set: { writer.wantsOptions = $0 } }
 
     var body: some View {
-        if fields.isLive {
-            Button { isOpen = true } label: {
-                // Orange says that the context is running out, which would otherwise stay hidden.
-                Image(systemName: "gearshape").frame(width: 24, height: 24)
-            }
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.circle)
-            .tint(isNearlyFull ? .orange : .secondary)
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the symbol, in a button of a fixed size
-            .accessibilityLabel("Impostazioni della chat")
-            .accessibilityValue([fields.mode?.label, fields.modelName, isNearlyFull ? "contesto quasi pieno" : nil].compactMap { $0 }.joined(separator: ", "))
-            .popover(isPresented: $isOpen) { panel.presentationCompactAdaptation(.popover) }
+        Button { Task { await writer.showOptions(isOpen: isLive) } } label: {
+            // Orange says that the context is running out, which would otherwise stay hidden.
+            Group { if writer.isOpening { ProgressView() } else { Image(systemName: "gearshape") } }.frame(width: 24, height: 24)
         }
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
+        .tint(isNearlyFull ? .orange : .secondary)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // the symbol, in a button of a fixed size
+        .accessibilityLabel("Impostazioni della chat")
+        .accessibilityValue([fields?.mode?.label, fields?.modelName, isNearlyFull ? "contesto quasi pieno" : nil].compactMap { $0 }.joined(separator: ", "))
+        .disabled(!isLive && (!session.isLinked || writer.isSending))
+        .popover(isPresented: isOpen) { if let fields { panel(fields).presentationCompactAdaptation(.popover) } }
     }
 
-    private var panel: some View {
+    private func panel(_ fields: RemoteChatFields) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 // Only the modes the Mac offers: full access is never among them on the phone.
@@ -56,7 +56,7 @@ struct ChatOptions: View {
                 }
                 if let context = fields.context {
                     Divider().padding(.vertical, 10)
-                    contextPart(context)
+                    contextPart(context, canCompact: fields.canSend && canChange)
                 }
             }
             .padding(16)
@@ -73,7 +73,7 @@ struct ChatOptions: View {
 
     private func row(_ name: String, symbol: String? = nil, note: String? = nil, isOn: Bool, action: @escaping () -> Void) -> some View {
         Button {
-            isOpen = false // if it goes wrong, the alert could not come over the panel
+            writer.wantsOptions = false // if it goes wrong, the alert could not come over the panel
             if !isOn { action() }
         } label: {
             HStack(spacing: 10) {
@@ -94,10 +94,10 @@ struct ChatOptions: View {
     }
 
     private func change(_ action: String, _ key: String, _ value: String) {
-        model.act(action, ["project": project, "chat": chat, key: value], on: session)
+        model.act(action, ["project": writer.project, "chat": writer.chat ?? "", key: value], on: session)
     }
 
-    @ViewBuilder private func contextPart(_ c: RemoteChatFields.Context) -> some View {
+    @ViewBuilder private func contextPart(_ c: RemoteChatFields.Context, canCompact: Bool) -> some View {
         // A capacity of 0 would make the bar undefined.
         let total = max(c.capacity, 1), used = min(c.used, total), percent = min(100, max(0, Int(c.percentage.rounded())))
         VStack(alignment: .leading, spacing: 8) {
@@ -113,11 +113,11 @@ struct ChatOptions: View {
                 Text("Il contesto è quasi pieno. Puoi compattare la conversazione o iniziarne una nuova.").font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             Button("Compatta la conversazione") {
-                isOpen = false
-                model.act("chat.send", ["project": project, "chat": chat, "text": "/compact"], on: session)
+                writer.wantsOptions = false
+                model.act("chat.send", ["project": writer.project, "chat": writer.chat ?? "", "text": "/compact"], on: session)
             }
             .buttonStyle(.bordered)
-            .disabled(!fields.canSend || !canChange)
+            .disabled(!canCompact)
         }
     }
 }

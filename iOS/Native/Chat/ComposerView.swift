@@ -40,7 +40,7 @@ struct ComposerView: View {
         }
         // Outside the branches, so that the question works in every case.
         .alert("Chat già in uso", isPresented: doubtBinding) {
-            Button("Scrivi comunque") { Task { await writer.send(confirmed: true) } }
+            Button("Scrivi comunque") { Task { await writer.confirm() } }
             Button("Annulla", role: .cancel) { writer.dropDoubt() }
         } message: {
             Text(writer.doubt ?? "")
@@ -50,7 +50,8 @@ struct ComposerView: View {
     // MARK: Pieces
 
     @ViewBuilder private var options: some View {
-        if let fields, let chat = writer.chat { ChatOptions(session: writer.session, project: writer.project, chat: chat, fields: fields) }
+        // Who can only read cannot open a chat on the Mac: there is nothing to show until someone else does.
+        if fields?.isLive == true || !writer.session.isReadOnly { ChatOptions(writer: writer, fields: fields) }
     }
 
     private func note(_ text: String, symbol: String) -> some View {
@@ -138,7 +139,7 @@ struct ComposerView: View {
             }
 
             Button { Task { await writer.send() } } label: {
-                Group { if writer.isSending { ProgressView() } else { Image(systemName: "arrow.up") } }.frame(width: 24, height: 24)
+                Group { if writer.isSending, !writer.isOpening { ProgressView() } else { Image(systemName: "arrow.up") } }.frame(width: 24, height: 24)
             }
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
