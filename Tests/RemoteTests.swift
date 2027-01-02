@@ -191,6 +191,83 @@ import Testing
         #expect(session.chat?.isLoaded == true)
     }
 
+    // MARK: Files
+
+    /// Linked to a Mac whose project is a real folder.
+    private func openProject(_ folder: String) async throws -> (server: PhoneServer, session: MacSession, project: String) {
+        let (server, mac) = try await makeMac("Uno", path: folder)
+        let session = MacSession(mac)
+        session.onLost = { $0.found(at: mac.address) }
+        session.activate()
+        for _ in 0..<500 where !session.canWrite { try await Task.sleep(for: .milliseconds(10)) }
+        return (server, session, PhoneContent.id(folder))
+    }
+
+    @Test func openFoldersFollowTheDiskAndTheActions() async throws {
+        let root = URL(fileURLWithPath: realPath(temporaryFolder().path)), fm = FileManager.default
+        try fm.createDirectory(at: root.appendingPathComponent("a/b"), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: root.appendingPathComponent("a/b/fondo.txt"))
+        let (server, session, project) = try await openProject(root.path)
+        defer { session.deactivate(); server.disable() }
+        let files = session.files(of: project)
+        func shows(_ paths: [String]) async -> Bool { await eventually { files.rows.map(\.id) == paths } }
+
+        session.show(.files(project: project))
+        #expect(await shows(["a"]))
+        // A result of the search opens what is above it.
+        files.search = "fondo"
+        #expect(await eventually { files.results?.count == 1 })
+        files.reveal(try #require(files.results?.first))
+        #expect(await shows(["a", "a/b", "a/b/fondo.txt"]))
+
+        let outcome = await files.act("file.create", ["folder": "a/b", "name": "nuovo.txt", "isFolder": false], touching: ["a/b"])
+        #expect(outcome.problem == nil)
+        #expect(await shows(["a", "a/b", "a/b/fondo.txt", "a/b/nuovo.txt"]))
+
+        // What happens while something else is on screen is there when coming back.
+        session.show(.project(project))
+        try fm.removeItem(at: root.appendingPathComponent("a/b"))
+        session.show(.files(project: project))
+        #expect(await shows(["a"]))
+        #expect(await eventually { files.open == ["a"] })
+    }
+
+    @Test func aLongFileIsReadWholeAndStartsAgainIfItChanges() async throws {
+        let root = URL(fileURLWithPath: realPath(temporaryFolder().path)), url = root.appendingPathComponent("lungo.log")
+        let lines = (1...60_000).map { "riga \($0)" } + [String(repeating: "è", count: 5_000)]
+        try Data(lines.joined(separator: "\n").utf8).write(to: url)
+        let (server, session, project) = try await openProject(root.path)
+        defer { session.deactivate(); server.disable() }
+        session.show(.file(project: project, path: "lungo.log"))
+        let file = try #require(session.file)
+        /// The lines as they are in the file, with their numbers.
+        func read() -> [String] {
+            file.parts.flatMap(\.lines).reduce(into: []) { all, line in
+                if let number = line.number { #expect(number == all.count + 1); all.append(line.text) } else { all[all.count - 1] += line.text }
+            }
+        }
+        #expect(await eventually { file.content == .text && file.hasMore })
+        // The stream says "here I am" and the file is read again: what comes next must wait for that.
+        for _ in 0..<200 where file.hasMore { await file.showMore(); try await Task.sleep(for: .milliseconds(10)) }
+        #expect(read() == lines)
+
+        // The end is followed as it grows.
+        await file.toEnd()
+        #expect(file.isAtEnd && file.startsLater)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("\nultima".utf8))
+        try handle.close()
+        for _ in 0..<500 where file.parts.last?.lines.last?.text != "ultima" { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(file.parts.last?.lines.last?.text == "ultima")
+        #expect(file.parts.last?.lines.last?.number == lines.count + 1)
+
+        // Gone from the Mac, it stays readable.
+        try FileManager.default.removeItem(at: url)
+        for _ in 0..<500 where !file.isMissing { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(file.isMissing && file.content == .text)
+    }
+
     // MARK: Actions
 
     /// The Mac takes longer than the phone waits: the chat is still opened once, and its first message sent once.

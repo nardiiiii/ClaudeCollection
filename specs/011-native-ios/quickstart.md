@@ -42,6 +42,12 @@ Se 1 o 2 non riescono si passa a `UICollectionView` (research R6) **prima** di c
 
 Nel simulatore, contro un Mac finto che ripete risposte registrate (2027-01-02): nuova chat con il primo messaggio, consenso a una modifica con le differenze, comando, domanda, piano, coda, comando in background con il suo output, modello e contesto, aspetto scuro, testo massimo. Non provati: una sessione vera con Claude, agenti, arresto di un comando, menu di modalità e modello, avviso "Chat già in uso", VoiceOver.
 
+## File, Git e limiti (storie 3 e 5)
+
+Nel simulatore, contro un Mac finto con un progetto e un repository veri (2027-01-02): albero dei file, cartelle aperte, ricerca, scelta della cartella per spostare, conferma del Cestino, codice colorato, Markdown, immagine, registro di 40.000 righe fino in fondo e seguito mentre cresce, cronologia con grafo, modifiche, commit, differenze, limiti con il grafico, aspetto scuro. Nell'elenco dei file compilati nell'app non c'è nessuno di quelli vietati. Non provati: push e pull, iPad, VoiceOver, e con il dito scorrimento, pressione lunga e passaggio tra le schede; cronologia e file con il testo massimo dopo l'ultima correzione.
+
+Il campo di ricerca di sistema (`searchable`) dentro una scheda, a sua volta dentro una pila di navigazione, blocca l'app: nelle schede del progetto si usa `SearchField`.
+
 ## Prova P: notifiche con il sideload, prima del passo 7
 
 1. Installa da AltStore con l'account a pagamento una versione di prova con l'estensione.

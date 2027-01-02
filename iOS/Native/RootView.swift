@@ -69,12 +69,16 @@ struct RootView: View {
     @ViewBuilder private func destination(_ place: Place) -> some View {
         if let session = model.list.session(place.mac) {
             switch place.view {
-            case .project(let project): ChatListView(session: session, project: project).id(place)
+            case .project, .files, .git: ProjectView(session: session, view: place.view).id(place.mac + "|" + place.view.project)
             case .chat: ChatView(session: session, view: place.view).id(place)
             case .newChat: NewChatView(session: session, view: place.view).id(place)
             case .agent: AgentView(session: session, view: place.view).id(place)
             case .shell: ShellView(session: session, view: place.view).id(place)
-            default: EmptyView()
+            case .file(let project, let path): FileView(session: session, project: project, path: path).id(place)
+            case .changes(let project, let all): ChangesView(session: session, project: project, allBranches: all).id(place)
+            case .commit(let project, let all, let id): CommitView(session: session, project: project, allBranches: all, id: id).id(place)
+            case .difference(let project, _, let commit, let file, let path):
+                DifferenceView(session: session, project: project, commit: commit, file: file, path: path).id(place)
             }
         }
     }

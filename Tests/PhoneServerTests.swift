@@ -163,6 +163,45 @@ import Testing
         let list = await content.answer("/api/git", ["project": id])
         #expect(String(decoding: list.body, as: UTF8.self).contains("Primo"))
     }
+
+    /// Installed apps are weeks older than the Mac and read these fields: taking one away breaks them without a word. New ones are fine.
+    @Test func whatTheFirstAppReadsIsStillSent() async throws {
+        let repo = try TemporaryRepository()
+        try repo.write("uno\n", to: "testo.txt")
+        try repo.commit("Primo")
+        try repo.write("due\n", to: "testo.txt")
+        let project = Project(name: "Prova", path: repo.path, root: "/", location: "", isContainer: false, chats: [])
+        let chat = temporaryFolder().appendingPathComponent("chat-1.jsonl")
+        try Data((#"{"type":"user","uuid":"u1","timestamp":"2026-01-01T10:00:00.000Z","message":{"role":"user","content":"Ciao"}}"# + "\n").utf8).write(to: chat)
+        let content = PhoneContent(source: PhoneSource(projects: { [project] }, listChats: { _ in [ChatFile(url: chat, modified: .now, sizeBytes: 1)] }))
+        func ask(_ path: String, _ values: [String: String] = [:]) async throws -> Any {
+            try JSONSerialization.jsonObject(with: await content.answer(path, values.merging(["project": PhoneContent.id(repo.path)]) { $1 }).body)
+        }
+        func check(_ found: Any?, has names: String, _ what: String) {
+            let missing = Set(names.split(separator: " ").map(String.init)).subtracting((found as? JSONObject ?? [:]).keys)
+            #expect(missing.isEmpty, "\(what)")
+        }
+        let overview = try #require(try await ask("/api/overview") as? JSONObject)
+        check(overview, has: "accent projects rows favorites limits", "elenco")
+        check((overview["projects"] as? JSONObject)?.values.first, has: "name path isContainer chats isFavorite location inside date activity", "progetto")
+        check((overview["rows"] as? [Any])?.first, has: "key name depth project", "riga")
+        check((try await ask("/api/chats") as? [Any])?.first, has: "id title last date activity", "chat")
+        check((try await ask("/api/files", ["path": ""]) as? [Any])?.first, has: "name path isDirectory size date version", "file")
+        check((try await ask("/api/search", ["text": "testo"]) as? [Any])?.first, has: "name path isDirectory size date version", "ricerca")
+        check(try await ask("/api/file", ["path": "testo.txt"]), has: "kind text firstLine continuesLine start next version", "testo")
+
+        let git = try #require(try await ask("/api/git") as? JSONObject), fields = git["fields"] as? JSONObject
+        check(fields, has: "phase error problem repository isInside head upstream operation changes fileCount history", "Git")
+        check((fields?["changes"] as? [Any])?.first, has: "id path name folder group kind oldPath added removed isBinary", "modifica")
+        let commit = try #require((git["rows"] as? [JSONObject])?.last)
+        check(commit, has: "id subject author date refs lane color width incoming outgoing", "commit")
+        let id = try #require(commit["id"] as? String)
+        let opened = (try await ask("/api/git", ["commit": id]) as? JSONObject)?["fields"] as? JSONObject
+        check(opened?["commit"], has: "id parents author email date message isMerge files", "commit aperto")
+        let change = try #require((fields?["changes"] as? [JSONObject])?.first?["id"] as? String)
+        let difference = (try await ask("/api/git", ["change": change]) as? JSONObject)?["fields"] as? JSONObject
+        check(difference?["changeContent"], has: "kind diff", "differenze")
+    }
 }
 
 private extension String {

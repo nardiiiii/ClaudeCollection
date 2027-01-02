@@ -12,6 +12,8 @@ struct MacRow: Identifiable {
         /// `project` is nil for a folder that only holds others.
         case folder(name: String, project: RemoteOverview.Project?, isOpen: Bool, hasContent: Bool)
         case chat(RemoteOverview.OpenChat, isLast: Bool)
+        /// Of the subscription used on that Mac.
+        case limits(RemoteLimits)
     }
     /// The same path may be on two Macs: the Mac is part of it.
     let id: String
@@ -209,7 +211,8 @@ final class MacList {
         // While the Mac is being looked for again its lists stay, with what is wrong above them.
         let notice = session.isLinked || session.state == .reconnecting || session.state == .opening ? []
             : [MacRow(id: id("status"), session: session, kind: .status, depth: 1)]
-        return notice + withChats(folders, overview)
+        let limits = overview.limits.map { [MacRow(id: id("limits"), session: session, kind: .limits($0), depth: 1)] } ?? []
+        return notice + limits + withChats(folders, overview)
     }
 
     private func withChats(_ folders: [MacRow], _ overview: RemoteOverview) -> [MacRow] {

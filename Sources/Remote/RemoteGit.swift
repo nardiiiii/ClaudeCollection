@@ -157,7 +157,6 @@ final class RemoteGit {
         case "git.changed":
             received.merge(o.object("fields") ?? [:]) { $1 }
             fields = RemoteGitFields(received)
-            readings += 1
         case "git.history":
             let from = min(max(o.whole("from") ?? 0, 0), rows.count)
             rows = rows[..<from] + o.list("rows").map(RemoteCommitRow.init)

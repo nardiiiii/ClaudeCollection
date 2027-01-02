@@ -8,6 +8,7 @@ struct ListRow: View {
     @Environment(AppModel.self) private var model
     @ScaledMetric(relativeTo: .body) private var step: CGFloat = 14
     @State private var showsHelp = false
+    @State private var showsLimits = false
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmingUnlink = false
@@ -34,6 +35,8 @@ struct ListRow: View {
                 }
             case .chat(let chat, _):
                 chatLine(chat)
+            case .limits(let limits):
+                limitsLine(limits)
             }
         }
         .padding(.leading, CGFloat(min(row.depth, 6)) * step)
@@ -41,6 +44,7 @@ struct ListRow: View {
         .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
         .listRowSeparator(.hidden)
         .listRowBackground(isFront ? Color.accentColor.opacity(0.14) : Color.clear)
+        .sheet(isPresented: $showsLimits) { LimitsView(session: session) }
         .sheet(isPresented: $showsHelp) { MacHelpView(session: session) }
         .alert("Rinomina", isPresented: $renaming) {
             TextField("Nome", text: $newName)
@@ -169,6 +173,20 @@ struct ListRow: View {
         .buttonStyle(.plain)
     }
 
+    /// The limit to worry about; all of them are one tap away.
+    private func limitsLine(_ limits: RemoteLimits) -> some View {
+        Button { showsLimits = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "gauge.with.dots.needle.50percent").foregroundStyle(.secondary).accessibilityHidden(true)
+                LimitsSummary(limits: limits)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Mostra i limiti di Claude")
+    }
+
     private func disclosure(_ name: String, isOpen: Bool) -> some View {
         Button {
             model.list.toggle(row)
@@ -222,8 +240,9 @@ struct ListRow: View {
 
     /// Highlighted when it is the view in front.
     private var isFront: Bool {
-        guard let mine = place, let front = model.front else { return false }
-        return mine == front
+        guard let mine = place, let front = model.front, mine.mac == front.mac else { return false }
+        // A project stays highlighted on its files and on its history too.
+        return mine.view == front.view || mine.view.isSide && front.view.isSide && mine.view.project == front.view.project
     }
 
     private var index: Int? { model.list.sessions.firstIndex { $0.id == session.id } }

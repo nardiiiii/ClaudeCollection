@@ -121,8 +121,8 @@
 
 **Prova indipendente**: `quickstart.md`, "Per storia", 3.
 
-- [ ] T043 [US3] Verificare che nell'eseguibile iOS non ci siano i file vietati e che ogni richiesta di `iOS/Native/` e `Sources/Remote/` passi da `Sources/Link/MacConnection.swift`, tranne le immagini scelte dall'utente in `iOS/Native/Chat/Pictures.swift` (FR-013–FR-016, FR-018)
-- [ ] T044 [US3] Scrivere in `Tests/RemoteTests.swift` i casi di azione con risposta persa, e in `Tests/PhoneServerTests.swift` la compatibilità: i campi letti dall'app 1.0.1 ci sono ancora (FR-024)
+- [X] T043 [US3] Verificare che nell'eseguibile iOS non ci siano i file vietati e che ogni richiesta di `iOS/Native/` e `Sources/Remote/` passi da `Sources/Link/MacConnection.swift`, tranne le immagini scelte dall'utente in `iOS/Native/Chat/Pictures.swift` (FR-013–FR-016, FR-018)
+- [X] T044 [US3] Scrivere in `Tests/RemoteTests.swift` i casi di azione con risposta persa, e in `Tests/PhoneServerTests.swift` la compatibilità: i campi letti dall'app 1.0.1 ci sono ancora (FR-024)
 
 ---
 
@@ -132,13 +132,13 @@
 
 **Prova indipendente**: le prove delle storie 6, 7 e 8 di `specs/009-phone-live`.
 
-- [ ] T045 [US5] Creare `Sources/Remote/RemoteFiles.swift`: cartelle aperte, ricerca, lettura a parti con versione, novità del disco
-- [ ] T046 [P] [US5] Creare `iOS/Native/Files/FilesView.swift`: elenco, ricerca, menu della pressione lunga con crea, rinomina, duplica, sposta, Cestino con conferma
-- [ ] T047 [P] [US5] Creare `iOS/Native/Files/FileView.swift`: testo a parti fino a 20 MB, Markdown, immagini, file cambiato o sparito
-- [ ] T048 [P] [US5] Creare `iOS/Native/Git/GitView.swift` e `iOS/Native/Git/GraphColumn.swift`: intestazione, modifiche, cronologia con grafo, push e pull con conferma ed esito
-- [ ] T049 [P] [US5] Creare `iOS/Native/Git/CommitView.swift`: messaggio, tutti i branch e tag, file e differenze con `iOS/Native/Chat/DiffView.swift`
-- [ ] T050 [P] [US5] Creare `iOS/Native/Limits/LimitsView.swift`: limiti di ogni Mac con testi, barre e grafico ricevuti, aperti dalla riga del Mac
-- [ ] T051 [US5] Unire Chat, File e Git nella vista del progetto in `iOS/Native/ProjectView.swift`, conservando posizione e cartelle aperte
+- [X] T045 [US5] Creare `Sources/Remote/RemoteFiles.swift`: cartelle aperte, ricerca, lettura a parti con versione, novità del disco
+- [X] T046 [P] [US5] Creare `iOS/Native/Files/FilesView.swift`: elenco, ricerca, menu della pressione lunga con crea, rinomina, duplica, sposta, Cestino con conferma
+- [X] T047 [P] [US5] Creare `iOS/Native/Files/FileView.swift`: testo a parti fino a 20 MB, Markdown, immagini, file cambiato o sparito
+- [X] T048 [P] [US5] Creare `iOS/Native/Git/GitView.swift` e `iOS/Native/Git/GraphColumn.swift`: intestazione, modifiche, cronologia con grafo, push e pull con conferma ed esito
+- [X] T049 [P] [US5] Creare `iOS/Native/Git/CommitView.swift`: messaggio, tutti i branch e tag, file e differenze con `iOS/Native/Chat/DiffView.swift`
+- [X] T050 [P] [US5] Creare `iOS/Native/Limits/LimitsView.swift`: limiti di ogni Mac con testi, barre e grafico ricevuti, aperti dalla riga del Mac
+- [X] T051 [US5] Unire Chat, File e Git nella vista del progetto in `iOS/Native/ProjectView.swift`, conservando posizione e cartelle aperte
 
 ---
 

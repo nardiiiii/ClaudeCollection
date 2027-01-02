@@ -16,7 +16,6 @@ struct ChatListView: View {
 
     /// The list may still be the one of the project open before.
     private var current: [RemoteChatSummary]? { session.view == .project(project) ? session.chats : nil }
-    private var name: String { session.overview?.projects[project]?.name ?? "" }
 
     var body: some View {
         Group {
@@ -29,13 +28,10 @@ struct ChatListView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { LinkBar(session: session) }
-        .navigationTitle(name)
-        .navigationSubtitle(session.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Nuova chat", systemImage: "square.and.pencil", action: startChat).disabled(!session.canWrite)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                LinkBar(session: session)
+                if (current ?? kept ?? []).count > 4 { SearchField(text: $filter, prompt: "Filtra chat") }
             }
         }
         .onChange(of: current, initial: true) { _, new in
@@ -54,10 +50,8 @@ struct ChatListView: View {
             } actions: {
                 Button("Nuova chat", action: startChat).buttonStyle(.borderedProminent).disabled(!session.canWrite)
             }
-        } else if chats.count > 4 {
-            rows(chats).searchable(text: $filter, prompt: "Filtra chat")
         } else {
-            rows(chats)
+            rows(chats).scrollDismissesKeyboard(.immediately)
         }
     }
 

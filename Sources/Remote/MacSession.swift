@@ -14,10 +14,42 @@ enum RemoteView: Codable, Equatable, Hashable {
     case files(project: String)
     case file(project: String, path: String)
     case git(project: String, allBranches: Bool)
+    // Opened from the history, which goes on being followed: closing them finds it where it was.
+    case changes(project: String, allBranches: Bool)
+    case commit(project: String, allBranches: Bool, id: String)
+    /// What a file changed in a commit, or outside of any.
+    case difference(project: String, allBranches: Bool, commit: String?, file: String, path: String)
+
+    /// What the Mac is asked to send while this is on screen.
+    var followed: RemoteView {
+        switch self {
+        case .changes(let p, let all), .commit(let p, let all, _), .difference(let p, let all, _, _, _): .git(project: p, allBranches: all)
+        default: self
+        }
+    }
+
+    /// One of the sides of a project, not something opened from there.
+    var isSide: Bool {
+        switch self {
+        case .project, .files, .git: true
+        default: false
+        }
+    }
+
+    /// The side of the project it is opened from.
+    var side: RemoteView {
+        switch self {
+        case .project, .files, .git: self
+        case .file(let p, _): .files(project: p)
+        case .changes, .commit, .difference: followed
+        default: .project(project)
+        }
+    }
 
     var project: String {
         switch self {
-        case .project(let p), .newChat(let p), .chat(let p, _), .agent(let p, _, _), .shell(let p, _, _), .files(let p), .file(let p, _), .git(let p, _): p
+        case .project(let p), .newChat(let p), .chat(let p, _), .agent(let p, _, _), .shell(let p, _, _), .files(let p), .file(let p, _), .git(let p, _),
+             .changes(let p, _), .commit(let p, _, _), .difference(let p, _, _, _, _): p
         }
     }
 
@@ -30,7 +62,7 @@ enum RemoteView: Codable, Equatable, Hashable {
         case .shell(_, let chat, let item): [("view", "shell"), ("chat", chat), ("item", item)]
         case .files: [("view", "files")]
         case .file(_, let path): [("view", "file"), ("path", path)]
-        case .git(_, let allBranches): [("view", "git"), ("all", allBranches ? "1" : "0"), ("rows", count.map(String.init))]
+        case .git(_, let allBranches), .changes(_, let allBranches), .commit(_, let allBranches, _), .difference(_, let allBranches, _, _, _): [("view", "git"), ("all", allBranches ? "1" : "0"), ("rows", count.map(String.init))]
         }
         return [("project", project)] + all.compactMap { name, value in value.map { (name, $0) } }
     }
@@ -69,13 +101,10 @@ final class MacSession: Identifiable {
     private(set) var chat: RemoteChat?
     private(set) var shell: RemoteShell?
     private(set) var git: RemoteGit?
+    private(set) var file: RemoteFile?
     private(set) var chats: [RemoteChatSummary]?
     /// Why the open view is no more, in the words of the Mac.
     private(set) var goneReason: String?
-    /// The folders to read again, and a number that goes up with each change.
-    private(set) var changedFolders: (folders: [String], isAll: Bool, number: Int) = ([], false, 0)
-    /// The open file: its new version, nil if it is no more. The number goes up with each change.
-    private(set) var changedFile: (version: String?, number: Int) = (nil, 0)
 
     /// What was asked and has no outcome yet.
     private(set) var acting: [RemoteAction] = []
@@ -84,6 +113,9 @@ final class MacSession: Identifiable {
     private var count: Int?
     /// The last conversations seen, newest first: coming back shows them at once, and the next snapshot brings them up to date.
     @ObservationIgnored private var recent: [(view: RemoteView, chat: RemoteChat, count: Int)] = []
+    /// The last history seen, for the same reason.
+    @ObservationIgnored private var recentGit: (view: RemoteView, git: RemoteGit, count: Int)?
+    @ObservationIgnored private var folders: [String: RemoteFolders] = [:]
     private var following: Task<Void, Never>?
     /// The stream is there or on its way: the address of the Mac is known.
     private var isFollowing = false
@@ -219,7 +251,7 @@ final class MacSession: Identifiable {
         patience?.cancel()
         self.state = state
         overview = nil
-        recent = []
+        (recent, recentGit, folders) = ([], nil, [:])
         clearView()
     }
 
@@ -256,10 +288,12 @@ final class MacSession: Identifiable {
 
     /// Opens a view in place of the one before. Nil leaves only the lists, as for the Macs that are not in front.
     func show(_ view: RemoteView?) {
+        let view = view?.followed
         guard view != self.view else { return }
         if let old = self.view, let chat, chat.isLoaded, let count, goneReason == nil {
             recent = [(old, chat, count)] + recent.prefix(7)
         }
+        if let old = self.view, let git, git.isLoaded, let count, goneReason == nil { recentGit = (old, git, count) }
         self.view = view
         clearView()
         switch view {
@@ -268,13 +302,16 @@ final class MacSession: Identifiable {
             let seen = recent.firstIndex { $0.view == view }.map { recent.remove(at: $0) }
             (chat, count) = (seen?.chat ?? RemoteChat(), seen?.count ?? Self.chatCount)
         case .shell: shell = RemoteShell()
-        case .git: (git, count) = (RemoteGit(), Self.gitCount)
-        case .files, .file, nil: break
+        case .git:
+            let seen = recentGit.flatMap { $0.view == view ? $0 : nil }
+            (git, count) = (seen?.git ?? RemoteGit(), seen?.count ?? Self.gitCount)
+        case .file(let project, let path): file = RemoteFile(session: self, project: project, path: path)
+        case .files, .changes, .commit, .difference, nil: break
         }
         reopen()
     }
 
-    private func clearView() { (chat, shell, git, chats, goneReason, count) = (nil, nil, nil, nil, nil, nil) }
+    private func clearView() { (chat, shell, git, file, chats, goneReason, count) = (nil, nil, nil, nil, nil, nil, nil) }
 
     /// Messages before the first one, or older commits. What is on screen stays until they arrive.
     func showOlder() {
@@ -284,7 +321,17 @@ final class MacSession: Identifiable {
         self.count = min(count * (chat != nil ? 4 : 3), most)
         reopen()
     }
+    /// How many items, or rows, were asked for: fewer on screen means that there are no others.
+    var wantedCount: Int? { count }
     var canShowOlder: Bool { count.map { $0 < (chat != nil ? 20_000 : 10_000) } ?? false }
+
+    /// The files of a project, with the folders left open. They follow the disk while `.files` is the open view.
+    func files(of project: String) -> RemoteFolders {
+        if let known = folders[project] { return known }
+        let new = RemoteFolders(session: self, project: project)
+        folders[project] = new
+        return new
+    }
 
     /// The view could not be found any more, and the user tries again.
     func reload() {
@@ -352,12 +399,17 @@ final class MacSession: Identifiable {
         case "hello":
             canWrite = o.flag("canWrite")
             boot = o.text("boot")
+            // From here on the news tell of every change: what was read before may be old.
+            if case .files(let project) = view { files(of: project).changed(isAll: true) }
+            file?.reread()
         case "access": canWrite = o.flag("canWrite")
         case "overview": overview = RemoteOverview(o)
         case "gone": goneReason = o.text("reason") ?? "Non è più disponibile sul Mac."
         case "chats": chats = o.list("chats").map(RemoteChatSummary.init)
-        case "files.changed": changedFolders = (o.texts("folders"), o.flag("all"), changedFolders.number + 1)
-        case "file.changed": changedFile = (o.text("version"), changedFile.number + 1)
+        case "files.changed":
+            guard let view else { break }
+            files(of: view.project).changed(o.texts("folders"), isAll: o.flag("all"), hasNames: o.flag("names"))
+        case "file.changed": file?.changed(version: o.flag("isMissing") ? nil : o.text("version"))
         default:
             chat?.apply(event)
             shell?.apply(event)
@@ -375,10 +427,22 @@ final class MacSession: Identifiable {
 
     enum QuestionFailure: Error { case notLinked, status(Int) }
 
+    static func isGone(_ error: Error) -> Bool { if case QuestionFailure.status(404) = error { true } else { false } }
+
+    /// Why a question had no answer, for the user.
+    static func words(for error: Error) -> String {
+        switch error {
+        case QuestionFailure.notLinked: "Il Mac non è collegato."
+        case QuestionFailure.status(404): "Non è più disponibile sul Mac."
+        case QuestionFailure.status: "Il Mac non ha potuto rispondere. Riprova."
+        default: "Il Mac non risponde. Riprova."
+        }
+    }
+
     /// What is not in the news: a long text, a picture, a folder. Always to this Mac, with its own key.
-    func ask(_ path: String, _ values: [(String, String)], atMost maximum: Int = 32 << 20) async throws -> Data {
+    func ask(_ path: String, _ values: [(String, String)], silence: TimeInterval = 10, atMost maximum: Int = 32 << 20) async throws -> Data {
         guard state == .linked || state == .reconnecting else { throw QuestionFailure.notLinked }
-        let (status, body) = try await MacConnection.ask(host, MacRequest(target: Self.target(path, values), key: mac.key), within: 5, atMost: maximum)
+        let (status, body) = try await MacConnection.ask(host, MacRequest(target: Self.target(path, values), key: mac.key), within: 5, silence: silence, atMost: maximum)
         guard status == 200 else { throw QuestionFailure.status(status) }
         return body
     }
@@ -394,6 +458,25 @@ final class MacSession: Identifiable {
         values += [("item", item), ("key", key)]
         guard let data = try? await ask("/api/text", values) else { return nil }
         return ((try? JSONSerialization.jsonObject(with: data)) as? JSONObject)?.text("text")
+    }
+
+    // Git may take its time on a large repository: longer than the Mac itself waits for it.
+    private func gitFields(_ values: [(String, String)]) async throws -> RemoteGitFields {
+        let data = try await ask("/api/git", values, silence: 60)
+        guard let fields = ((try? JSONSerialization.jsonObject(with: data)) as? JSONObject)?.object("fields") else { throw LinkFailure.broken }
+        return RemoteGitFields(fields)
+    }
+
+    /// A commit never changes: it is asked for once. Either it or why it cannot be read.
+    func commit(_ id: String, project: String) async throws -> (commit: RemoteCommit?, problem: String?) {
+        let fields = try await gitFields([("project", project), ("commit", id)])
+        return (fields.commit, fields.commitProblem)
+    }
+
+    /// What a file changed in a commit or, without one, outside of any. `file` is `RemoteGitFile.id`.
+    func difference(_ file: String, commit: String?, project: String) async throws -> RemoteGitContent? {
+        if let commit { return try await gitFields([("project", project), ("commit", commit), ("file", file)]).fileContent }
+        return try await gitFields([("project", project), ("change", file)]).changeContent
     }
 
     func picture(_ path: String, project: String) async -> Data? { try? await ask("/api/picture", [("project", project), ("path", path)]) }

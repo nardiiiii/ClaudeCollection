@@ -64,18 +64,19 @@ final class AppModel {
 
     // MARK: Navigation
 
-    /// A chat keeps the list of its project behind it, as when it is opened from there.
+    /// What is opened from a side of the project, such as a chat, keeps it behind, as when it is opened from there.
     func open(_ place: Place) {
-        switch place.view {
-        case .project, .files, .git:
-            detail = place
-            path = []
-        default:
-            detail = Place(mac: place.mac, view: .project(place.view.project))
-            path = [place]
-        }
+        detail = Place(mac: place.mac, view: place.view.side)
+        path = place.view.isSide ? [] : [place]
         column = .detail
         isListShown = false
+        follow()
+    }
+
+    /// Another side of the project on screen: its chats, its files or its history.
+    func turn(to side: RemoteView) {
+        guard let detail, side.isSide, side.project == detail.view.project else { return }
+        self.detail = Place(mac: detail.mac, view: side)
         follow()
     }
 
