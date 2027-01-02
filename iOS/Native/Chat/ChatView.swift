@@ -10,6 +10,7 @@ struct ChatView: View {
     @State private var isRenaming = false
     /// The Mac wants the user to confirm, with these words.
     @State private var closingDoubt: String?
+    @AppStorage(ClawdSettings.isShownKey) private var showsClawd = true
     @Environment(AppModel.self) private var model
 
     private var current: RemoteChat? { session.view == view ? session.chat : nil }
@@ -26,7 +27,8 @@ struct ChatView: View {
                     Button("Riprova") { session.reload() }.buttonStyle(.bordered)
                 }
             } else if let chat, chat.isLoaded {
-                ConversationList(chat: chat, canShowOlder: session.canShowOlder, sent: model.writer(session, view).sent) { session.showOlder() }
+                ConversationList(chat: chat, canShowOlder: session.canShowOlder, sent: model.writer(session, view).sent,
+                                 perch: hasClawd ? 36 : 0, isCrowded: hasClawd && !chat.clawd.list("helpers").isEmpty) { session.showOlder() }
             } else if session.isLinked || session.state == .opening {
                 ProgressView("Apertura della chat…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -78,6 +80,9 @@ struct ChatView: View {
         }
     }
 
+    /// In the terminal there is nothing he can follow.
+    private var hasClawd: Bool { showsClawd && chat?.fields.isInTerminal != true }
+
     private var prompts: [String] {
         PromptHistory.newestFirst((chat?.items ?? []).compactMap { item in
             if case .user(let text, _, _, _) = item.content, !text.isEmpty { text } else { nil }
@@ -89,7 +94,7 @@ struct ChatView: View {
         let writer = model.writer(session, view), fields = chat?.isLoaded == true ? chat?.fields : nil
         // Like the bars of the system these stop growing, or they would hide the conversation. What is asked is whole in its sheet.
         let most = DynamicTypeSize.accessibility2
-        return ChatControls {
+        return ChatControls(clawd: fields != nil && hasClawd ? (id, chat?.clawd ?? [:]) : nil) {
             if let fields {
                 JobStrip(jobs: fields.jobs) { job in
                     let item = job.id
@@ -129,6 +134,8 @@ struct ChatView: View {
 
 /// What stands at the bottom of a chat.
 private struct ChatControls<Content: View>: View {
+    /// The chat Clawd follows and what he does there. Nil without him.
+    let clawd: (chat: String, doing: JSONObject)?
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -136,6 +143,7 @@ private struct ChatControls<Content: View>: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: 900)
+            .overlay(alignment: .top) { if let clawd { ClawdPerch(chat: clawd.chat, doing: clawd.doing).padding(.horizontal, 14) } }
             .frame(maxWidth: .infinity)
             .background(.bar)
     }
@@ -145,6 +153,7 @@ private struct ChatControls<Content: View>: View {
 struct NewChatView: View {
     let session: MacSession
     let view: RemoteView
+    @AppStorage(ClawdSettings.isShownKey) private var showsClawd = true
     @Environment(AppModel.self) private var model
 
     private var project: String { session.overview?.projects[view.project]?.name ?? "" }
@@ -158,7 +167,7 @@ struct NewChatView: View {
         .scrollBounceBehavior(.basedOnSize)
         .dismissesKeyboard()
         .safeAreaInset(edge: .top, spacing: 0) { LinkBar(session: session) }
-        .safeAreaInset(edge: .bottom, spacing: 0) { ChatControls { ComposerView(writer: model.writer(session, view), fields: nil) } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { ChatControls(clawd: showsClawd ? ("new|" + view.project, [:]) : nil) { ComposerView(writer: model.writer(session, view), fields: nil) } }
         .navigationTitle("Nuova chat")
         .navigationSubtitle([project, session.name].filter { !$0.isEmpty }.joined(separator: " · "))
         .navigationBarTitleDisplayMode(.inline)

@@ -5,6 +5,7 @@ struct MacListView: View {
     @Environment(AppModel.self) private var model
     let onAddMac: () -> Void
     @State private var text = ""
+    @FocusState private var isTyping: Bool
 
     private var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -26,6 +27,8 @@ struct MacListView: View {
         .onDisappear { model.isListShown = false }
         .navigationTitle("ClaudeCollection")
         .searchable(text: $text, prompt: "Cerca un progetto")
+        .searchFocused($isTyping)
+        .onChange(of: model.wantsSearch, initial: true) { if model.wantsSearch { (isTyping, model.wantsSearch) = (true, false) } }
         .overlay {
             if let results, results.rows.isEmpty { ContentUnavailableView.search(text: query) }
         }

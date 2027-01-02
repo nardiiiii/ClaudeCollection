@@ -11,6 +11,7 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var isWorkingOnLock = false
     @State private var lockProblem: String?
+    @AppStorage(ClawdSettings.isShownKey) private var showsClawd = true
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Sconosciuta"
@@ -77,6 +78,11 @@ struct SettingsView: View {
                     Text("Protezione")
                 } footer: {
                     Text("Chiede il riconoscimento all'apertura e dopo 5 minuti fuori dall'app, e nasconde i contenuti nell'elenco delle app aperte.")
+                }
+
+                Section("Clawd") {
+                    Toggle("Mostra Clawd sopra il campo dei messaggi", isOn: $showsClawd)
+                    NavigationLink("Guardaroba") { ClawdWardrobeView() }
                 }
 
                 Section("App") {

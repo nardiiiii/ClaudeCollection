@@ -26,6 +26,10 @@ final class AppModel {
     var path: [Place] = [] { didSet { if path != oldValue { follow() } } }
     /// Only to go there: after a step back from a chat the system calls it the list, while the chats of the project are on screen.
     var column = NavigationSplitViewColumn.sidebar
+    /// On a wide screen the user can hide the list.
+    var columns = NavigationSplitViewVisibility.automatic
+    /// Asked with the keyboard: the list takes it back once its search has the cursor.
+    var wantsSearch = false
     /// On a narrow screen, as the list itself says when it comes and goes.
     var isListShown = true { didSet { if isListShown != oldValue { follow() } } }
     /// False while the list and what is open stand side by side.
@@ -126,7 +130,33 @@ final class AppModel {
     func turn(to side: RemoteView) {
         guard let detail, side.isSide, side.project == detail.view.project else { return }
         self.detail = Place(mac: detail.mac, view: side)
+        if case .git = side { history = self.detail }
         follow()
+    }
+
+    enum Side { case chats, files, git }
+    /// The last history on screen, with the branches chosen there.
+    @ObservationIgnored private var history: Place?
+
+    /// With the keyboard, from wherever the user is in the project.
+    func leap(to side: Side) {
+        guard let detail else { return }
+        let project = detail.view.project
+        path = []
+        switch side {
+        case .chats: turn(to: .project(project))
+        case .files: turn(to: .files(project: project))
+        case .git:
+            let known = history.flatMap { $0.mac == detail.mac && $0.view.project == project ? $0.view : nil }
+            turn(to: known ?? .git(project: project, scope: GitScope()))
+        }
+        column = .detail
+    }
+
+    func search() {
+        columns = .all
+        column = .sidebar
+        wantsSearch = true
     }
 
     /// The view in front.

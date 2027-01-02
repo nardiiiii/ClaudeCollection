@@ -178,7 +178,7 @@
 
 - [X] T064 [US6] Aggiungere `GET /api/commands` in `Sources/Phone/PhoneContent.swift` e `chat.close` e `chat.perform` in `Sources/Phone/PhoneActions.swift` (`contracts/mac-api.md`)
 - [X] T065 [US6] Aggiungere a `iOS/Native/Chat/ComposerView.swift` l'elenco "/" con `SlashSearch`, i messaggi già inviati con `PromptHistory`, il messaggio suggerito; e a `iOS/Native/Chat/ChatView.swift` chiusura, ripresa dopo un errore e "Continua ultima chat" (FR-039)
-- [ ] T066 [P] [US6] Creare `iOS/Native/Chat/ClawdView.swift` e `iOS/Native/Chat/ClawdWardrobeView.swift` con `ClawdScript`, fermo se il sistema riduce il movimento, con interruttore in `iOS/Native/SettingsView.swift` (`data-model.md`, `Preferenze.showsClawd`, `Preferenze.clawdOutfit`)
+- [X] T066 [P] [US6] Creare `iOS/Native/Chat/ClawdView.swift` e `iOS/Native/Chat/ClawdWardrobeView.swift` con `ClawdScript`, fermo se il sistema riduce il movimento, con interruttore in `iOS/Native/SettingsView.swift` (`data-model.md`, `Preferenze.showsClawd`, `Preferenze.clawdOutfit`)
 
 **Progetti, file e Git**
 
@@ -186,7 +186,7 @@
 - [ ] T068 [US6] Aggiungere `project.create`, `project.rename`, `project.duplicate`, `project.trash`, `project.favorite` e `git.fetch` in `Sources/Phone/PhoneActions.swift`, con fiducia solo per la cartella appena creata (FR-021, FR-035, FR-036, FR-038)
 - [ ] T069 [P] [US6] Creare `iOS/Native/List/ProjectMenu.swift` con nuovo progetto, nome, duplica, Cestino e preferiti, conferme e avvisi del Mac
 - [ ] T070 [US6] Aggiungere `GET /api/download` in `Sources/Phone/PhoneContent.swift` e la ricezione su file in `Sources/Link/MacConnection.swift`; anteprima, condivisione e pulizia delle copie in `iOS/Native/Files/ShareFile.swift` (FR-037)
-- [ ] T071 [P] [US6] Aggiungere "Controlla il remoto" a `iOS/Native/Git/GitView.swift`, con il motivo del rifiuto
+- [X] T071 [P] [US6] Aggiungere "Controlla il remoto" a `iOS/Native/Git/GitView.swift`, con il motivo del rifiuto — **fatto con "Fetch…" nel menu Git di `specs/013-git-actions`**
 - [ ] T072 [US6] Scrivere `Tests/PhoneUploadsTests.swift` e i casi sui progetti in `Tests/PhoneActionsTests.swift` secondo il piano, poi eseguire `swift test` una volta
 
 ---
@@ -216,8 +216,8 @@
 
 **Prova indipendente**: `quickstart.md`, "Per storia", 8.
 
-- [ ] T080 [US8] Rifinire in `iOS/Native/RootView.swift` il passaggio tra una e due colonne con rotazione, finestra stretta e iPhone Duo, senza perdere vista e bozza (FR-006)
-- [ ] T081 [P] [US8] Aggiungere in `iOS/Native/Keys.swift` invio con ⌘↩, ricerca, nuova chat, interruzione e cambio tra Chat, File e Git
+- [X] T080 [US8] Rifinire in `iOS/Native/RootView.swift` il passaggio tra una e due colonne con rotazione, finestra stretta e iPhone Duo, senza perdere vista e bozza (FR-006)
+- [X] T081 [P] [US8] Aggiungere in `iOS/Native/Keys.swift` invio con ⌘↩, ricerca, nuova chat, interruzione e cambio tra Chat, File e Git
 
 ---
 

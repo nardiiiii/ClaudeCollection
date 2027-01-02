@@ -56,7 +56,11 @@ Dal telefono si può:
 
 Con il `+` accanto al messaggio si allegano foto, scatti e file del telefono, fino a 10 per messaggio e 50 MB ciascuno, e i file visibili del progetto. Quelli del telefono vengono copiati sul Mac nella cartella degli allegati, da cui non vengono mai eliminati. Serve ClaudeCollection 1.19 o successivo sul Mac.
 
-Non ancora sul telefono: creare progetti e Clawd. Sono funzioni che mancano ancora, non scelte.
+Sopra il campo dei messaggi c'è **Clawd**, come sul Mac: tenendolo premuto si apre il guardaroba o lo si nasconde. L'abbigliamento si sceglie su ogni dispositivo.
+
+Con una tastiera collegata: ⌘N nuova chat, ⌘1, ⌘2 e ⌘3 Chat, File e Git, ⌘F cerca un progetto, ⌘R aggiorna, ⌘. interrompe Claude, ⌘↩ invia, ⌘, apre le impostazioni.
+
+Non ancora sul telefono: creare progetti e cambiare i tasti delle scorciatoie. Sono funzioni che mancano ancora, non scelte.
 
 Restano sul Mac di proposito: l'accesso completo, la fiducia verso una cartella (una chat in una cartella non ancora approvata si apre dal Mac), il terminale incorporato, le anteprime HTML e i file nascosti. Della vista Git: eliminare i file nuovi non tracciati, che non passerebbero dal Cestino, cambiare l'autore dei commit per tutti i repository e il rebase interattivo, che si fa nel terminale. Eliminare un file va sempre nel Cestino, anche dal telefono.
 

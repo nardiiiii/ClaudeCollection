@@ -6,6 +6,10 @@ struct ConversationList: View {
     let canShowOlder: Bool
     /// Goes up when the user sends something: whoever was reading above wants to see it.
     var sent = 0
+    /// Left free under the last message, for Clawd.
+    var perch: CGFloat = 0
+    /// His minis reach the middle, where the button to go down is.
+    var isCrowded = false
     let onOlder: () -> Void
     @State private var isAtBottom = true
     /// The first message when older ones were asked for: until it changes they are on their way.
@@ -39,6 +43,7 @@ struct ConversationList: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 16)
+            .padding(.bottom, perch)
             .frame(maxWidth: 900)
             .frame(maxWidth: .infinity)
         }
@@ -68,7 +73,7 @@ struct ConversationList: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if !isAtBottom, !chat.items.isEmpty { jumpButton.controlSize(.large).padding(.bottom, 8) }
+            if !isAtBottom, !chat.items.isEmpty { jumpButton.controlSize(.large).padding(.bottom, isCrowded ? 76 : 8) }
         }
     }
 

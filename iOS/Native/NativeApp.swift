@@ -8,6 +8,6 @@ struct NativeApp: App {
     init() { _model = State(initialValue: AppModel()) }
 
     var body: some Scene {
-        WindowGroup { RootView().environment(model) }
+        WindowGroup { RootView().environment(model) }.commands { Keys(model: model) }
     }
 }

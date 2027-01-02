@@ -65,7 +65,7 @@ struct RootView: View {
 
     private var split: some View {
         @Bindable var model = model
-        return NavigationSplitView(preferredCompactColumn: $model.column) {
+        return NavigationSplitView(columnVisibility: $model.columns, preferredCompactColumn: $model.column) {
             MacListView(onAddMac: addMac)
         } detail: {
             NavigationStack(path: $model.path) {

@@ -52,6 +52,10 @@ Il campo di ricerca di sistema (`searchable`) dentro una scheda, a sua volta den
 
 Nel simulatore (2027-01-02): app 1.0.1 collegata a un Mac finto, poi la 2.0.0 installata sopra: nessun codice, il Mac è la prima riga, aperta. Blocco sopra un foglio aperto, impostazioni in chiaro, in scuro e con il testo massimo, richiesta del permesso per le notifiche. Non provati: l'aggiornamento su un iPhone vero, le notifiche e il tocco che apre la chat, lo sblocco con Face ID, VoiceOver, la 1.0.1 con il Mac nuovo nell'uso di tutti i giorni.
 
+## Clawd, iPad e tastiera (storie 6 e 8)
+
+Nel simulatore, contro un Mac finto (2027-01-02): Clawd al lavoro con due agenti su iPhone Duo chiuso, iPhone 16 Pro Max e iPad; guardaroba in chiaro e in scuro, con un look scelto; rotazione da una a due colonne e ritorno con la chat e la bozza al loro posto; salto a File e ricerca con il cursore, chiamati dal codice. Non provati: i tasti di una tastiera vera e i menu dell'iPad, iPhone Duo aperto, finestra stretta su iPad, tocco su Clawd e pressione lunga, movimento ridotto.
+
 ## Prova P: notifiche con il sideload, prima del passo 7
 
 1. Installa da AltStore con l'account a pagamento una versione di prova con l'estensione.

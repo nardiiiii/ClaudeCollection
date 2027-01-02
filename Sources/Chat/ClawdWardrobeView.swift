@@ -159,26 +159,3 @@ struct ClawdPicture: View {
         return image
     }
 }
-
-private extension ClawdWardrobe.Tab {
-    var title: String {
-        switch self {
-        case .crews: "Squadre"
-        case .sets: "Completi"
-        case .hat: "Cappelli"
-        case .clothes: "Vestiti"
-        case .accessory: "Accessori"
-        case .favourites: "Preferiti"
-        }
-    }
-}
-
-private extension ClawdWardrobe.Part {
-    var title: String {
-        switch self {
-        case .everyone: "Tutti"
-        case .him: "Solo Clawd"
-        case .minis: "Solo i mini"
-        }
-    }
-}

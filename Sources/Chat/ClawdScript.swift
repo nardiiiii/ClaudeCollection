@@ -1,5 +1,6 @@
 import Foundation
 import JavaScriptCore
+import SwiftUI
 
 /// What the user chose about Clawd. Outfits and favourites are text that only clawd.js reads.
 enum ClawdSettings {
@@ -94,6 +95,71 @@ final class ClawdStage: ObservableObject {
             guard let x = values[i] as? Double, let y = values[i + 1] as? Double, let w = values[i + 2] as? Double, let h = values[i + 3] as? Double,
                   let color = values[i + 4] as? String else { return nil }
             return Piece(rect: CGRect(x: x, y: y, width: w, height: h), color: color)
+        }
+    }
+}
+
+/// What a stage shows, in the two apps of Apple.
+struct ClawdDrawing: View {
+    @ObservedObject var stage: ClawdStage
+    let unit: CGFloat
+    @Environment(\.displayScale) private var scale
+
+    /// One of his pixels: whole on the screen, or the edges blur.
+    static func unit(scale: CGFloat) -> CGFloat { max(1, (1.4 * scale).rounded()) / scale }
+
+    var body: some View {
+        Canvas { context, _ in
+            for piece in stage.pieces { context.fill(Path(Self.place(piece.rect, unit: unit, scale: scale)), with: .color(Self.color(piece.color))) }
+        }
+        .frame(width: (ClawdStage.width + Double(stage.room) * ClawdStage.helperWidth) * unit, height: ClawdStage.height * unit)
+        // Only what is painted: the messages under the rest stay within reach.
+        .contentShape(Painted(pieces: stage.pieces, unit: unit))
+    }
+
+    private static func place(_ r: CGRect, unit: CGFloat, scale: CGFloat) -> CGRect {
+        func snap(_ n: CGFloat) -> CGFloat { (n * unit * scale).rounded() / scale }
+        let x = snap(r.minX), y = snap(r.minY)
+        return CGRect(x: x, y: y, width: snap(r.maxX) - x, height: snap(r.maxY) - y)
+    }
+
+    private static var colors: [String: Color] = [:]
+    private static func color(_ hex: String) -> Color {
+        if let known = colors[hex] { return known }
+        let n = Int(hex.dropFirst(), radix: 16) ?? 0
+        let color = Color(red: Double(n >> 16 & 255) / 255, green: Double(n >> 8 & 255) / 255, blue: Double(n & 255) / 255)
+        colors[hex] = color
+        return color
+    }
+
+    private struct Painted: Shape {
+        let pieces: [ClawdStage.Piece]
+        let unit: CGFloat
+        nonisolated func path(in _: CGRect) -> Path {
+            Path { p in for piece in pieces { p.addRect(piece.rect.applying(CGAffineTransform(scaleX: unit, y: unit))) } }
+        }
+    }
+}
+
+extension ClawdWardrobe.Tab {
+    var title: String {
+        switch self {
+        case .crews: "Squadre"
+        case .sets: "Completi"
+        case .hat: "Cappelli"
+        case .clothes: "Vestiti"
+        case .accessory: "Accessori"
+        case .favourites: "Preferiti"
+        }
+    }
+}
+
+extension ClawdWardrobe.Part {
+    var title: String {
+        switch self {
+        case .everyone: "Tutti"
+        case .him: "Solo Clawd"
+        case .minis: "Solo i mini"
         }
     }
 }

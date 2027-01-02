@@ -15,13 +15,10 @@ struct ClawdPerch: View {
         }
     }
 
-    /// One of his pixels: whole on the screen, or the edges blur.
-    static func unit(scale: CGFloat) -> CGFloat { max(1, (1.4 * scale).rounded()) / scale }
-
     /// What he takes away from the row of the agents, which shares the space above the box.
     static func reserved(for chat: LiveChat, boxWidth: CGFloat, scale: CGFloat) -> CGFloat {
         guard ClawdScript.library != nil else { return 0 }
-        let unit = unit(scale: scale), helpers = min(chat.clawdDoing.helpers.count, room(boxWidth: boxWidth, unit: unit))
+        let unit = ClawdDrawing.unit(scale: scale), helpers = min(chat.clawdDoing.helpers.count, room(boxWidth: boxWidth, unit: unit))
         return (ClawdStage.width + Double(helpers) * ClawdStage.helperWidth) * unit + 12
     }
 
@@ -39,18 +36,13 @@ private struct Clawd: View {
     @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var isStill
 
-    private var unit: CGFloat { ClawdPerch.unit(scale: scale) }
+    private var unit: CGFloat { ClawdDrawing.unit(scale: scale) }
     private var room: Int { ClawdPerch.room(boxWidth: boxWidth, unit: unit) }
 
     var body: some View {
         let doing = chat.clawdDoing
         let unit = unit
-        Canvas { context, _ in
-            for piece in stage.pieces { context.fill(Path(Self.place(piece.rect, unit: unit, scale: scale)), with: .color(Self.color(piece.color))) }
-        }
-        .frame(width: (ClawdStage.width + Double(stage.room) * ClawdStage.helperWidth) * unit, height: ClawdStage.height * unit)
-        // Only what is painted: the messages under the rest stay within reach.
-        .contentShape(Painted(pieces: stage.pieces, unit: unit))
+        ClawdDrawing(stage: stage, unit: unit)
         .onTapGesture { stage.click(CGPoint(x: $0.x / unit, y: $0.y / unit), isStill: isStill) }
         .contextMenu {
             Button("Guardaroba…", systemImage: "tshirt") { showsWardrobe = true }
@@ -69,29 +61,6 @@ private struct Clawd: View {
                 stage.next(isWatched: NSApp.isActive, isStill: isStill)
                 try? await Task.sleep(for: ClawdStage.frame)
             }
-        }
-    }
-
-    private static func place(_ r: CGRect, unit: CGFloat, scale: CGFloat) -> CGRect {
-        func snap(_ n: CGFloat) -> CGFloat { (n * unit * scale).rounded() / scale }
-        let x = snap(r.minX), y = snap(r.minY)
-        return CGRect(x: x, y: y, width: snap(r.maxX) - x, height: snap(r.maxY) - y)
-    }
-
-    private static var colors: [String: Color] = [:]
-    private static func color(_ hex: String) -> Color {
-        if let known = colors[hex] { return known }
-        let n = Int(hex.dropFirst(), radix: 16) ?? 0
-        let color = Color(red: Double(n >> 16 & 255) / 255, green: Double(n >> 8 & 255) / 255, blue: Double(n & 255) / 255)
-        colors[hex] = color
-        return color
-    }
-
-    private struct Painted: Shape {
-        let pieces: [ClawdStage.Piece]
-        let unit: CGFloat
-        nonisolated func path(in _: CGRect) -> Path {
-            Path { p in for piece in pieces { p.addRect(piece.rect.applying(CGAffineTransform(scaleX: unit, y: unit))) } }
         }
     }
 }
