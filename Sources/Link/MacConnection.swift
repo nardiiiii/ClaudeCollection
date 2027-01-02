@@ -187,13 +187,13 @@ final class MacConnection: @unchecked Sendable {
         } onCancel: { cancel() }
     }
 
-    /// A short question with its whole answer.
-    static func ask(_ host: MacHost, _ request: MacRequest, within seconds: TimeInterval, atMost maximum: Int = 1 << 20) async throws -> (status: Int, body: Data) {
+    /// A short question with its whole answer. `silence` is how long to wait without hearing anything, once connected.
+    static func ask(_ host: MacHost, _ request: MacRequest, within seconds: TimeInterval, silence: TimeInterval = 10, atMost maximum: Int = 1 << 20) async throws -> (status: Int, body: Data) {
         let c = MacConnection(host)
         defer { c.cancel() }
         try await c.open(within: seconds)
         // The Mac may stop answering halfway; a long answer may take its time, as long as it goes on.
-        func patience() -> Task<Void, Error> { Task { try await Task.sleep(for: .seconds(10)); c.cancel() } }
+        func patience() -> Task<Void, Error> { Task { try await Task.sleep(for: .seconds(silence)); c.cancel() } }
         var limit = patience()
         defer { limit.cancel() }
         let head = try await c.send(request)

@@ -104,8 +104,8 @@ import Testing
     // MARK: Link
 
     /// A Mac with one project, always at the same path, and a phone already linked to it.
-    private func makeMac(_ name: String, manager: ChatManager? = nil) async throws -> (server: PhoneServer, mac: KnownMac) {
-        let project = Project(name: name, path: "/lavoro/prova", root: "/lavoro", location: "", isContainer: false, chats: [])
+    private func makeMac(_ name: String, manager: ChatManager? = nil, path: String = "/lavoro/prova") async throws -> (server: PhoneServer, mac: KnownMac) {
+        let project = Project(name: name, path: path, root: URL(fileURLWithPath: path).deletingLastPathComponent().path, location: "", isContainer: false, chats: [])
         let server = PhoneServer(defaults: temporaryDefaults(), identityFile: temporaryFolder().appendingPathComponent("identity"), port: 0,
                                  networks: { [LocalNetwork(address: IPv4("127.0.0.1")!, prefix: 30)] },
                                  source: PhoneSource(projects: { [project] }, manager: manager, listChats: { _ in [] }, chatFolder: temporaryFolder().path))
@@ -189,5 +189,41 @@ import Testing
         session.show(nil)
         session.show(view)
         #expect(session.chat?.isLoaded == true)
+    }
+
+    // MARK: Actions
+
+    /// The Mac takes longer than the phone waits: the chat is still opened once, and its first message sent once.
+    @Test func anAnswerThatIsLostNeverRepeatsTheAction() async throws {
+        let world = FakeWorld(), defaults = temporaryDefaults(), folder = realPath(temporaryFolder().path)
+        let manager = ChatManager(defaults: defaults, locate: {
+            try? await Task.sleep(for: .seconds(1))
+            return ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358")
+        }, makeBackend: { _, _, _, _ in world.backend })
+        FolderTrust.trust(folder, defaults: defaults)
+        let (server, mac) = try await makeMac("Uno", manager: manager, path: folder)
+        let session = MacSession(mac)
+        session.onLost = { $0.found(at: mac.address) }
+        session.activate()
+        defer { session.deactivate() }
+        for _ in 0..<500 where !session.canWrite { try await Task.sleep(for: .milliseconds(10)) }
+
+        let patience = ActionPatience(answer: 0.2, pause: 0.1), first = ChatWriter(session: session, project: PhoneContent.id(folder), chat: nil, text: " ciao ")
+        var opened: (chat: String, message: String)?
+        first.onOpened = { opened = ($0, $1) }
+        await first.send(patience: patience)
+        #expect(manager.chats.map(\.id) == [opened?.chat])
+        #expect(first.text.isEmpty && first.problem == nil)
+        let second = ChatWriter(session: session, project: first.project, chat: opened?.chat, text: opened?.message ?? "")
+        await second.send(patience: patience)
+        world.transports.first?.becomeReady()
+        #expect(world.transports.flatMap(\.messages) == ["ciao"])
+
+        // What does not leave stays in the field.
+        server.disable()
+        second.text = "ancora"
+        await second.send(patience: patience)
+        #expect(second.text == "ancora" && second.problem != nil)
+        #expect(session.acting.isEmpty)
     }
 }

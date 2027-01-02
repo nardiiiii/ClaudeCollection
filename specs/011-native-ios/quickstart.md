@@ -38,6 +38,10 @@ Nel simulatore (2027-01-01, non sostituisce l'iPhone vero): 2.007 messaggi scors
 
 Se 1 o 2 non riescono si passa a `UICollectionView` (research R6) **prima** di costruire il resto.
 
+## Scrittura (passo 6)
+
+Nel simulatore, contro un Mac finto che ripete risposte registrate (2027-01-02): nuova chat con il primo messaggio, consenso a una modifica con le differenze, comando, domanda, piano, coda, comando in background con il suo output, modello e contesto, aspetto scuro, testo massimo. Non provati: una sessione vera con Claude, agenti, arresto di un comando, menu di modalità e modello, avviso "Chat già in uso", VoiceOver.
+
 ## Prova P: notifiche con il sideload, prima del passo 7
 
 1. Installa da AltStore con l'account a pagamento una versione di prova con l'estensione.

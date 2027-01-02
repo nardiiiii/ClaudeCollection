@@ -7,6 +7,9 @@ struct ToolRow: View {
     /// Id of the element: needed to ask the Mac for a text that arrived cut.
     let item: String
     var isLatestChecklist = true
+    @Environment(AppModel.self) private var model
+    @Environment(\.macSession) private var session
+    @Environment(\.chatPlace) private var place
     @State private var isExpanded = false
     @State private var showsAllImages = false
     @ScaledMetric(relativeTo: .callout) private var symbolWidth: CGFloat = 20
@@ -48,11 +51,23 @@ struct ToolRow: View {
             if isExpanded, hasDetails, checklist == nil {
                 details
             }
+            job
         }
         .font(.callout)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    /// What an agent or a command in the background does is not in the conversation.
+    @ViewBuilder private var job: some View {
+        if let background = tool.background, let session, case .chat(let project, let chat) = place {
+            Button(background == .agent ? "Mostra il lavoro dell'agente" : "Mostra l'output del comando") {
+                model.path.append(Place(mac: session.id, view: background == .agent ? .agent(project: project, chat: chat, item: item) : .shell(project: project, chat: chat, item: item)))
+            }
+            .buttonStyle(.borderless)
+            .frame(minHeight: 44, alignment: .leading)
+        }
     }
 
     // MARK: Header

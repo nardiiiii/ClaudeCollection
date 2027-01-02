@@ -4,6 +4,8 @@ import SwiftUI
 struct ConversationList: View {
     let chat: RemoteChat
     let canShowOlder: Bool
+    /// Goes up when the user sends something: whoever was reading above wants to see it.
+    var sent = 0
     let onOlder: () -> Void
     @State private var isAtBottom = true
     /// The first message when older ones were asked for: until it changes they are on their way.
@@ -23,14 +25,6 @@ struct ConversationList: View {
                 if fields.hasOlder { older(first) }
                 ForEach(chat.items) { item in
                     MessageRow(item: item, isLatestChecklist: item.id == fields.latestChecklist).equatable()
-                }
-                ForEach(fields.pending) { request in
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(request.title).fontWeight(.medium)
-                            Text("Claude aspetta una risposta: per ora si dà dal Mac.").font(.callout).foregroundStyle(.secondary)
-                        }
-                    } icon: { Image(systemName: "questionmark.bubble.fill").foregroundStyle(.orange) }
                 }
                 if let activity = fields.activity {
                     HStack(spacing: 8) {
@@ -64,6 +58,7 @@ struct ConversationList: View {
                 position.scrollTo(edge: .bottom)
             } else if isAtBottom != new.isAtBottom { isAtBottom = new.isAtBottom }
         }
+        .onChange(of: sent) { jump() }
         .overlay {
             if chat.items.isEmpty, fields.pending.isEmpty {
                 if fields.isLoadingHistory { ProgressView("Apertura della chat…") } else {
@@ -94,12 +89,8 @@ struct ConversationList: View {
         }
     }
 
-    @ViewBuilder private var jumpButton: some View {
-        if chat.fields.pending.isEmpty {
-            Button(action: jump) { Label("Vai in fondo", systemImage: "arrow.down").labelStyle(.iconOnly) }.buttonStyle(.glass).buttonBorderShape(.circle)
-        } else {
-            Button(action: jump) { Label("Claude aspetta una risposta", systemImage: "questionmark.bubble.fill") }.buttonStyle(.glassProminent)
-        }
+    private var jumpButton: some View {
+        Button(action: jump) { Label("Vai in fondo", systemImage: "arrow.down").labelStyle(.iconOnly) }.buttonStyle(.glass).buttonBorderShape(.circle)
     }
 
     private func jump() { withAnimation { position.scrollTo(edge: .bottom) } }

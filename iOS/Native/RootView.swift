@@ -42,6 +42,13 @@ struct RootView: View {
 
     private var columns: some View {
         @Bindable var model = model
+        return split.alert("Azione non riuscita", isPresented: Binding { model.actionProblem != nil } set: { if !$0 { model.actionProblem = nil } }) {
+            Button("OK") {}
+        } message: { Text(model.actionProblem ?? "") }
+    }
+
+    private var split: some View {
+        @Bindable var model = model
         return NavigationSplitView(preferredCompactColumn: $model.column) {
             MacListView {
                 model.forgetPairingProblem()
@@ -64,6 +71,9 @@ struct RootView: View {
             switch place.view {
             case .project(let project): ChatListView(session: session, project: project).id(place)
             case .chat: ChatView(session: session, view: place.view).id(place)
+            case .newChat: NewChatView(session: session, view: place.view).id(place)
+            case .agent: AgentView(session: session, view: place.view).id(place)
+            case .shell: ShellView(session: session, view: place.view).id(place)
             default: EmptyView()
             }
         }

@@ -104,12 +104,12 @@
 
 **Prova indipendente**: `quickstart.md`, "Per storia", 1, anche con VoiceOver e testo massimo.
 
-- [ ] T037 [US1] Creare `Sources/Remote/RemoteActions.swift`: `data-model.md`, `Azione.id` e `Azione.stato`; esito chiesto dopo 15 secondi, mai una ripetizione, rifiuto immediato senza collegamento. Ogni azione resta legata alla sessione da cui nasce
-- [ ] T038 [US1] Creare `iOS/Native/Chat/RequestView.swift`: consensi, piani e domande con contenuto intero e differenze, Mac e progetto in vista, pulsanti fuori dalla conversazione e raggiungibili con il testo massimo (FR-022, FR-031)
-- [ ] T039 [P] [US1] Creare `iOS/Native/Chat/ComposerView.swift`: campo che cresce, bozza salvata, coda, "Invia subito", interrompi; sola lettura spiegata
-- [ ] T040 [P] [US1] Creare `iOS/Native/Chat/ChatOptions.swift`: modalità, modello, contesto, rinomina; accesso completo mai offerto
-- [ ] T041 [P] [US1] Creare `iOS/Native/Chat/TaskViews.swift`: agenti e comandi in background, con output dal vivo e arresto
-- [ ] T042 [US1] Collegare le nuove viste in `iOS/Native/Chat/ChatView.swift`, compresi nuova chat, ripresa di una salvata e avviso `inUse`
+- [X] T037 [US1] Creare `Sources/Remote/RemoteActions.swift`: `data-model.md`, `Azione.id` e `Azione.stato`; esito chiesto dopo 15 secondi, mai una ripetizione, rifiuto immediato senza collegamento. Ogni azione resta legata alla sessione da cui nasce
+- [X] T038 [US1] Creare `iOS/Native/Chat/RequestView.swift`: consensi, piani e domande con contenuto intero e differenze, Mac e progetto in vista, pulsanti fuori dalla conversazione e raggiungibili con il testo massimo (FR-022, FR-031)
+- [X] T039 [P] [US1] Creare `iOS/Native/Chat/ComposerView.swift`: campo che cresce, bozza salvata, coda, "Invia subito", interrompi; sola lettura spiegata
+- [X] T040 [P] [US1] Creare `iOS/Native/Chat/ChatOptions.swift`: modalità, modello, contesto, rinomina; accesso completo mai offerto
+- [X] T041 [P] [US1] Creare `iOS/Native/Chat/TaskViews.swift`: agenti e comandi in background, con output dal vivo e arresto
+- [X] T042 [US1] Collegare le nuove viste in `iOS/Native/Chat/ChatView.swift`, compresi nuova chat, ripresa di una salvata e avviso `inUse`
 
 **Controllo**: una sessione intera di lavoro dal telefono, senza toccare il Mac.
 

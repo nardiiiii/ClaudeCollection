@@ -6,6 +6,8 @@ enum NotFoundReason: Equatable { case offline, denied, noMac(isTooLarge: Bool) }
 /// What the phone shows of a Mac, besides its lists.
 enum RemoteView: Codable, Equatable, Hashable {
     case project(String)
+    /// A chat still to be opened. The Mac only knows its project.
+    case newChat(project: String)
     case chat(project: String, id: String)
     case agent(project: String, chat: String, item: String)
     case shell(project: String, chat: String, item: String)
@@ -15,14 +17,14 @@ enum RemoteView: Codable, Equatable, Hashable {
 
     var project: String {
         switch self {
-        case .project(let p), .chat(let p, _), .agent(let p, _, _), .shell(let p, _, _), .files(let p), .file(let p, _), .git(let p, _): p
+        case .project(let p), .newChat(let p), .chat(let p, _), .agent(let p, _, _), .shell(let p, _, _), .files(let p), .file(let p, _), .git(let p, _): p
         }
     }
 
     /// `count` is how many items of a conversation, or rows of the history.
     func values(count: Int?) -> [(String, String)] {
         let all: [(String, String?)] = switch self {
-        case .project: [("view", "project")]
+        case .project, .newChat: [("view", "project")]
         case .chat(_, let id): [("view", "chat"), ("chat", id), ("count", count.map(String.init))]
         case .agent(_, let chat, let item): [("view", "agent"), ("chat", chat), ("item", item), ("count", count.map(String.init))]
         case .shell(_, let chat, let item): [("view", "shell"), ("chat", chat), ("item", item)]
@@ -75,6 +77,9 @@ final class MacSession: Identifiable {
     /// The open file: its new version, nil if it is no more. The number goes up with each change.
     private(set) var changedFile: (version: String?, number: Int) = (nil, 0)
 
+    /// What was asked and has no outcome yet.
+    private(set) var acting: [RemoteAction] = []
+
     /// How much of a long view is wanted.
     private var count: Int?
     /// The last conversations seen, newest first: coming back shows them at once, and the next snapshot brings them up to date.
@@ -103,6 +108,8 @@ final class MacSession: Identifiable {
     var name: String { mac.shownName }
     var host: MacHost { MacHost(address: mac.address, port: mac.port, identity: mac.identity) }
     var isLinked: Bool { state == .linked }
+    /// Only once the Mac has said so: a moment before nothing is known.
+    var isReadOnly: Bool { boot != nil && !canWrite }
 
     // MARK: Life
 
@@ -256,7 +263,7 @@ final class MacSession: Identifiable {
         self.view = view
         clearView()
         switch view {
-        case .project: break
+        case .project, .newChat: break
         case .chat, .agent:
             let seen = recent.firstIndex { $0.view == view }.map { recent.remove(at: $0) }
             (chat, count) = (seen?.chat ?? RemoteChat(), seen?.count ?? Self.chatCount)
@@ -357,6 +364,12 @@ final class MacSession: Identifiable {
             git?.apply(event)
         }
     }
+
+    // MARK: Actions
+
+    /// Only for `act`, in RemoteActions.swift.
+    func began(_ action: RemoteAction) { acting.append(action) }
+    func ended(_ id: String) { acting.removeAll { $0.id == id } }
 
     // MARK: Questions
 

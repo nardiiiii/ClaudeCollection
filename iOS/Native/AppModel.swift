@@ -20,6 +20,11 @@ final class AppModel {
     /// False while the list and what is open stand side by side.
     var isCompact = true { didSet { if isCompact != oldValue { follow() } } }
 
+    /// What is being written, by Mac and chat: a message on its way outlives its view.
+    @ObservationIgnored private var writers: [String: ChatWriter] = [:]
+    /// Something asked to a Mac that did not go well.
+    var actionProblem: String?
+
     private(set) var isPairing = false
     private(set) var pairingProblem: String?
 
@@ -84,7 +89,37 @@ final class AppModel {
         list.show(opened?.view, on: opened.flatMap { list.session($0.mac) })
     }
 
+    // MARK: Writing
+
+    /// For a chat, or for a new one of the project.
+    func writer(_ session: MacSession, _ view: RemoteView) -> ChatWriter {
+        var chat: String?
+        if case .chat(_, let id) = view { chat = id }
+        let draft = chat ?? "new|" + view.project, key = session.id + "|" + draft
+        if let known = writers[key], known.session === session { return known }
+        let writer = ChatWriter(session: session, project: view.project, chat: chat, text: local.draft(mac: session.id, chat: draft))
+        writer.onText = { [weak self, mac = session.id] in self?.local.setDraft($0, mac: mac, chat: draft) }
+        writer.onOpened = { [weak self, weak session] id, message in
+            guard let self, let session else { return }
+            let new = RemoteView.chat(project: view.project, id: id), next = self.writer(session, new)
+            next.text = message
+            if let i = path.lastIndex(of: Place(mac: session.id, view: view)) { path[i] = Place(mac: session.id, view: new) }
+            Task { await next.send() }
+        }
+        writers[key] = writer
+        return writer
+    }
+
+    /// For what has no place of its own to say that it went wrong.
+    func act(_ name: String, _ params: JSONObject, on session: MacSession) {
+        Task {
+            guard let problem = await session.act(name, params).problem else { return }
+            actionProblem = list.sessions.count > 1 ? "\(session.name): \(problem)" : problem
+        }
+    }
+
     func unlink(_ session: MacSession) {
+        writers = writers.filter { $0.value.session !== session }
         if detail?.mac == session.id {
             (detail, path) = (nil, [])
             column = .sidebar
@@ -150,4 +185,6 @@ extension EnvironmentValues {
     /// The Mac and the project of the conversation on screen: where its pictures and long texts are asked for.
     @Entry var macSession: MacSession?
     @Entry var projectID = ""
+    /// The chat on screen, nil inside an agent: what its agents and commands do is opened from there.
+    @Entry var chatPlace: RemoteView?
 }

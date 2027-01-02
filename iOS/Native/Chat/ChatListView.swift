@@ -33,10 +33,17 @@ struct ChatListView: View {
         .navigationTitle(name)
         .navigationSubtitle(session.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Nuova chat", systemImage: "square.and.pencil", action: startChat).disabled(!session.canWrite)
+            }
+        }
         .onChange(of: current, initial: true) { _, new in
             if let new { kept = new }
         }
     }
+
+    private func startChat() { model.path.append(Place(mac: session.id, view: .newChat(project: project))) }
 
     @ViewBuilder private func list(_ chats: [RemoteChatSummary]) -> some View {
         if chats.isEmpty {
@@ -44,6 +51,8 @@ struct ChatListView: View {
                 Label("Ancora nessuna chat", systemImage: "bubble.left.and.bubble.right")
             } description: {
                 Text("Inizia la prima conversazione con Claude su questo progetto.")
+            } actions: {
+                Button("Nuova chat", action: startChat).buttonStyle(.borderedProminent).disabled(!session.canWrite)
             }
         } else if chats.count > 4 {
             rows(chats).searchable(text: $filter, prompt: "Filtra chat")
