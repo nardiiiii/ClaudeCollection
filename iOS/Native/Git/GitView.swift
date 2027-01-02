@@ -64,6 +64,7 @@ struct GitView: View {
     let session: MacSession
     let project: String
     @Binding var scope: GitScope
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(AppModel.self) private var model
     /// The last history received: the Mac drops it while another view is open, and the rows must not flash back.
     @State private var kept: RemoteGit?
@@ -167,7 +168,7 @@ struct GitView: View {
             .environment(\.defaultMinListRowHeight, 0)
             .onChange(of: runner.scrollTarget) { _, id in
                 guard let id else { return }
-                withAnimation { proxy.scrollTo(id, anchor: .top) }
+                withAnimation(.calm(.default)) { proxy.scrollTo(id, anchor: .top) }
                 runner.scrollTarget = nil
             }
         }
@@ -306,7 +307,9 @@ struct GitView: View {
                 }
                 .font(.callout)
             }
-            HStack(spacing: 8) {
+            // With the largest texts the menu takes the whole width, and nothing would be left to write in.
+            let line = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            line {
                 branchMenu(fields)
                 if hasFeature {
                     TextField("Cerca nel grafo", text: $query)

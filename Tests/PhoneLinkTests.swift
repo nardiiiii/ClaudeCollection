@@ -11,6 +11,16 @@ import Testing
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private var identityFile: URL { folder.appendingPathComponent("identity") }
 
+    /// Apple carries the notices: it must not be able to read them, nor anyone to pass one for another Mac's.
+    @Test func aNoticeOpensOnlyWithItsKeyAndItsLink() throws {
+        let notice = Notice(mac: "Casa", project: "Diario", title: "Grafici", kind: "finished", projectID: "p", chat: "c", attention: "a"), key = NoticeBox.newKey()
+        let box = try NoticeBox.close(notice, key: key, link: "l")
+        #expect(try NoticeBox.open(box, key: key, link: "l") == notice)
+        #expect(throws: (any Error).self) { try NoticeBox.open(box, key: NoticeBox.newKey(), link: "l") }
+        #expect(throws: (any Error).self) { try NoticeBox.open(box, key: key, link: "m") }
+        #expect(try Data(base64Encoded: box)?.range(of: Data("Grafici".utf8)) == nil)
+    }
+
     private func makeServer() -> PhoneServer {
         PhoneServer(defaults: defaults, identityFile: identityFile, port: 0,
                     networks: { [LocalNetwork(address: IPv4("127.0.0.1")!, prefix: 24)] }, source: PhoneSource(projects: { [] }))

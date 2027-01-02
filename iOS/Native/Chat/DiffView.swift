@@ -41,7 +41,7 @@ struct DiffView: View, Equatable {
 
     private var header: some View {
         Button {
-            withAnimation(.snappy(duration: 0.2)) { isOpen.toggle() }
+            withAnimation(.calm(.snappy(duration: 0.2))) { isOpen.toggle() }
         } label: {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "chevron.right")

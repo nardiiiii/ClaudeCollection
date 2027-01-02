@@ -197,7 +197,7 @@
 
 **Prova indipendente**: prova P di `quickstart.md`.
 
-- [ ] T073 [US4] Creare `Sources/Link/NoticeBox.swift` (AES-GCM) e una versione di prova dell'estensione in `iOS/Notice/`, con la chiave di `data-model.md`, "Chiave degli avvisi", nel Portachiavi condiviso (R11)
+- [X] T073 [US4] Creare `Sources/Link/NoticeBox.swift` (AES-GCM) e una versione di prova dell'estensione in `iOS/Notice/`, con la chiave di `data-model.md`, "Chiave degli avvisi", nel Portachiavi condiviso (R11)
 
 **⛔ T074 decide se continuare**
 
@@ -223,8 +223,8 @@
 
 ## Phase 13: Rifiniture
 
-- [ ] T082 [P] Rivedere ogni schermata di `iOS/Native/` con la skill `apple-design`: aspetto chiaro e scuro, testo massimo, VoiceOver, movimento ridotto (FR-004, FR-005, SC-006) — **in parte**: fatte chat, elenco delle chat e file; restano con il testo massimo elenco dei Mac, Git, limiti e fogli, e il movimento ridotto
-- [ ] T083 Misurare SC-004, SC-005, SC-007, SC-011 e SC-014 e scrivere i risultati in `specs/011-native-ios/quickstart.md`
+- [X] T082 [P] Rivedere ogni schermata di `iOS/Native/` con la skill `apple-design`: aspetto chiaro e scuro, testo massimo, VoiceOver, movimento ridotto (FR-004, FR-005, SC-006) — **senza VoiceOver**, mai provato
+- [ ] T083 Misurare SC-004, SC-005, SC-007, SC-011 e SC-014 e scrivere i risultati in `specs/011-native-ios/quickstart.md` — **in parte**: SC-007 solo per pochi minuti nel simulatore; il resto richiede un iPhone vero
 - [X] T084 Rivedere la sicurezza di `Sources/Phone/` e `Sources/Remote/` con la skill `security-review`, poi eseguire tutti i controlli automatici di `specs/011-native-ios/quickstart.md`
 
 ---

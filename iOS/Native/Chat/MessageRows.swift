@@ -107,7 +107,7 @@ private struct ThinkingRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.snappy(duration: 0.2)) { isExpanded.toggle() } } label: {
+            Button { withAnimation(.calm(.snappy(duration: 0.2))) { isExpanded.toggle() } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "brain").frame(width: symbolWidth)
                     Text("Ragionamento").lineLimit(1).layoutPriority(1)

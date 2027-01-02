@@ -4,31 +4,37 @@ import Observation
 /// One file of a change or a commit: its kind, its name, where it is and how many lines moved.
 struct GitFileRow: View {
     let file: RemoteGitFile
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let kind = Self.kind(file.kind)
+        // With the largest texts the numbers go below: beside them only the ends of a name would be left.
+        let isLarge = textSize.isAccessibilitySize, lines = isLarge ? 3 : 1
+        let line = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: kind.symbol)
                 .foregroundStyle(kind.color)
                 .frame(minWidth: 24)
                 .accessibilityLabel(kind.name)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(file.name).lineLimit(1).truncationMode(.middle).fontWeight(file.needsReview ? .semibold : nil)
-                if let location = place {
-                    Text(location).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            line {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(file.name).lineLimit(lines).truncationMode(.middle).fontWeight(file.needsReview ? .semibold : nil)
+                    if let location = place {
+                        Text(location).font(.callout).foregroundStyle(.secondary).lineLimit(lines).truncationMode(.middle)
+                    }
                 }
-            }
-            Spacer(minLength: 8)
-            if file.isBinary {
-                Text("Binario").font(.callout).foregroundStyle(.secondary)
-            } else if (file.added ?? 0) > 0 || (file.removed ?? 0) > 0 {
-                HStack(spacing: 6) {
-                    Text("+\(file.added ?? 0)").foregroundStyle(.green)
-                    Text("\u{2212}\(file.removed ?? 0)").foregroundStyle(.red)
+                if !isLarge { Spacer(minLength: 8) }
+                if file.isBinary {
+                    Text("Binario").font(.callout).foregroundStyle(.secondary)
+                } else if (file.added ?? 0) > 0 || (file.removed ?? 0) > 0 {
+                    HStack(spacing: 6) {
+                        Text("+\(file.added ?? 0)").foregroundStyle(.green)
+                        Text("\u{2212}\(file.removed ?? 0)").foregroundStyle(.red)
+                    }
+                    .font(.callout.monospacedDigit())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(file.added ?? 0) righe aggiunte, \(file.removed ?? 0) tolte")
                 }
-                .font(.callout.monospacedDigit())
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(file.added ?? 0) righe aggiunte, \(file.removed ?? 0) tolte")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

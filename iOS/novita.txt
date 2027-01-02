@@ -5,4 +5,5 @@ Sopra il campo dei messaggi c'è Clawd, che recita quello che Claude sta facendo
 Con una tastiera collegata si usano le scorciatoie, per esempio ⌘N per una nuova chat e ⌘F per cercare un progetto.
 Tenendo premuto un progetto si può rinominare, duplicare, mettere nel Cestino o tra i preferiti. Si creano anche progetti nuovi.
 Un file del progetto si può vedere in anteprima, condividere e salvare sul telefono.
+Con il testo molto grande nomi, limiti e ricerca nel grafo si leggono per intero, e chi riduce il movimento non vede più animazioni.
 Per le azioni Git serve ClaudeCollection 1.21 o successivo sul Mac, per quelle sui progetti la 1.23, per copiare i file la 1.24; il resto funziona dalla 1.17.

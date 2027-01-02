@@ -67,16 +67,19 @@ private struct LimitBar: View {
 /// What a row of the list of Macs shows: the window to worry about, with its words.
 struct LimitsSummary: View {
     let limits: RemoteLimits
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         if !limits.isAvailable {
             unavailable
         } else if let w = critical {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                let isLarge = textSize.isAccessibilitySize
+                let line = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+                line {
                     Text(w.name)
-                    Spacer(minLength: 8)
-                    Text(w.percent ?? "–").fontWeight(.semibold).monospacedDigit()
+                    if !isLarge { Spacer(minLength: 8) }
+                    Text(w.percent ?? "–").fontWeight(.semibold).monospacedDigit().fixedSize()
                 }
                 .font(.subheadline)
                 LimitBar(window: w, height: 4)
@@ -166,7 +169,7 @@ struct LimitsView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(w.name).font(.headline)
                 Spacer(minLength: 8)
-                Text(w.percent ?? "–").font(.title3.weight(.semibold)).monospacedDigit()
+                Text(w.percent ?? "–").font(.title3.weight(.semibold)).monospacedDigit().fixedSize()
             }
             LimitBar(window: w, height: 22, showsProjection: true)
             Text(caption(w)).font(.subheadline).foregroundStyle(.secondary)

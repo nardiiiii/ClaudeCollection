@@ -58,7 +58,7 @@ struct FilesView: View {
             .scrollDismissesKeyboard(.immediately)
             .onChange(of: tree.revealed, initial: true) { _, path in
                 guard let path else { return }
-                withAnimation { proxy.scrollTo(path, anchor: .center) }
+                withAnimation(.calm(.default)) { proxy.scrollTo(path, anchor: .center) }
                 tree.forgetRevealed()
             }
         }
@@ -129,7 +129,7 @@ struct FilesView: View {
                     .font(.caption.bold())
                     .foregroundStyle(.tertiary)
                     .rotationEffect(.degrees(disclosure ? 90 : 0))
-                    .animation(.snappy, value: disclosure)
+                    .animation(.calm(.snappy), value: disclosure)
                     .opacity(entry.isDirectory ? 1 : 0)
                     .accessibilityHidden(true)
             }
@@ -201,7 +201,7 @@ struct FilesView: View {
     /// A folder opens and closes; a file opens its page.
     private func open(_ entry: RemoteEntry, _ tree: RemoteFolders) {
         if entry.isDirectory {
-            withAnimation(.snappy) { tree.toggle(entry) }
+            withAnimation(.calm(.snappy)) { tree.toggle(entry) }
         } else {
             model.path.append(Place(mac: session.id, view: .file(project: project, path: entry.path)))
         }

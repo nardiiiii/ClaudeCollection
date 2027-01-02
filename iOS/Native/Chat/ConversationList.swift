@@ -99,5 +99,5 @@ struct ConversationList: View {
         Button(action: jump) { Label("Vai in fondo", systemImage: "arrow.down").labelStyle(.iconOnly) }.buttonStyle(.glass).buttonBorderShape(.circle)
     }
 
-    private func jump() { withAnimation { position.scrollTo(edge: .bottom) } }
+    private func jump() { withAnimation(.calm(.default)) { position.scrollTo(edge: .bottom) } }
 }

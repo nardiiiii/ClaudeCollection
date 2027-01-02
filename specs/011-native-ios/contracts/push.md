@@ -34,7 +34,7 @@ Host `api.push.apple.com` o `api.sandbox.push.apple.com`, secondo `environment`.
  "l":"<link>","e":"<AES-GCM, base64>"}
 ```
 
-`e` contiene `mac`, `project`, `title`, `kind`, `chat` e `attention`. Mai testo di Claude, comandi o nomi di file.
+`e` contiene `mac`, `project`, `title`, `kind`, `projectID`, `chat` e `attention`, legati a `l`: con un altro `l` non si apre (`NoticeBox`). Mai testo di Claude, comandi o nomi di file.
 
 ## Sul telefono
 

@@ -86,6 +86,9 @@ struct SettingsView: View {
                 }
 
                 Section("App") {
+#if NOTICE_TRIAL
+                    NavigationLink("Prova notifiche") { NoticeTrialView() }
+#endif
                     LabeledContent("Versione", value: appVersion)
                 }
             }

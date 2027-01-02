@@ -20,7 +20,7 @@ struct ToolRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if hasDetails {
-                Button { withAnimation(.snappy(duration: 0.2)) { isExpanded.toggle() } } label: { header(showsChevron: true) }
+                Button { withAnimation(.calm(.snappy(duration: 0.2))) { isExpanded.toggle() } } label: { header(showsChevron: true) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(accessibilityLabel)
                     .accessibilityHint(isExpanded ? "Nasconde i dettagli" : "Mostra i dettagli")

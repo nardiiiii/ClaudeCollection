@@ -6,6 +6,7 @@ struct ListRow: View {
     var isSearching = false
 
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .body) private var step: CGFloat = 14
     @State private var showsHelp = false
     @State private var showsLimits = false
@@ -14,6 +15,8 @@ struct ListRow: View {
     @State private var confirmingUnlink = false
 
     private var session: MacSession { row.session }
+    /// One line at the largest sizes would show only the beginning of a name.
+    private var lines: Int { textSize.isAccessibilitySize ? 3 : 1 }
 
     var body: some View {
         Group {
@@ -87,7 +90,7 @@ struct ListRow: View {
                         .font(.caption.bold())
                         .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
-                        .animation(.snappy, value: isOpen)
+                        .animation(.calm(.snappy), value: isOpen)
                         .accessibilityHidden(true)
                 }
             }
@@ -132,9 +135,9 @@ struct ListRow: View {
             HStack(spacing: 10) {
                 Image(systemName: symbol).foregroundStyle(.tint).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).lineLimit(1)
+                    Text(name).lineLimit(lines)
                     if let caption = caption(project, isFavorite: isFavorite) {
-                        Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(lines)
                     }
                 }
                 Spacer(minLength: 8)
@@ -160,7 +163,7 @@ struct ListRow: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "bubble.left").foregroundStyle(.secondary).accessibilityHidden(true)
-                Text(chat.title).lineLimit(1)
+                Text(chat.title).lineLimit(lines)
                 Spacer(minLength: 8)
                 if let kind = chat.attention?.kind {
                     Image(systemName: kind.symbol).foregroundStyle(kind.tint).accessibilityLabel(kind.label)
@@ -195,7 +198,7 @@ struct ListRow: View {
             Image(systemName: "chevron.right")
                 .font(.caption.bold())
                 .rotationEffect(.degrees(isOpen ? 90 : 0))
-                .animation(.snappy, value: isOpen)
+                .animation(.calm(.snappy), value: isOpen)
                 .frame(width: 36, height: 44)
                 .contentShape(Rectangle())
         }
@@ -325,11 +328,6 @@ extension RemoteOverview.Attention.Kind {
         }
     }
 
-    var label: String {
-        switch self {
-        case .needsAnswer: "Aspetta una tua risposta"
-        case .finished: "Ha finito"
-        case .failed: "Si è fermata per un errore"
-        }
-    }
+    /// The same words as in the notifications that arrive with the app closed.
+    var label: String { Notice.words(rawValue) ?? "" }
 }

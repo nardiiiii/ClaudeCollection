@@ -64,17 +64,21 @@ Nel simulatore, contro un Mac finto (2027-01-02): foglio del nuovo progetto, dom
 
 Nel simulatore, contro un Mac finto (2027-01-02): avanzamento della copia, anteprima di un PDF, foglio di condivisione e salvataggio, aperti dal codice; una copia rimasta viene cancellata alla riapertura. `PhoneUploadsTests` prova contro il server vero che il file arriva intero e che quelli nascosti o fuori dal progetto sono rifiutati. Non provati: il tocco sui pulsanti, il salvataggio fino in fondo, la cancellazione della copia alla chiusura, un file grande sul Wi-Fi.
 
-Aspetto: chat, elenco delle chat, file e anteprima in chiaro, in scuro e con il testo massimo; con il testo massimo le righe di chat e file ora vanno a capo. Restano da rivedere con il testo massimo l'elenco dei Mac, la vista Git, i limiti e i fogli, e tutto con il movimento ridotto.
+Aspetto: chat, elenco delle chat, file e anteprima in chiaro, in scuro e con il testo massimo; con il testo massimo le righe di chat e file ora vanno a capo. Poi, contro il server vero con questo repository: elenco dei Mac, Git, commit, modifiche, limiti, impostazioni, nuovo progetto, aiuto, collegamento e menu Git con il testo massimo, in parte anche in scuro. Corretti: la ricerca nel grafo che spariva, i nomi tagliati di progetti, file e limiti, le animazioni che ignoravano il movimento ridotto (`Animation.calm`; corrette leggendo il codice, non guardate in movimento). Non provato: VoiceOver.
+
+Rete (SC-007, in parte): in circa un minuto di uso nel simulatore, l'unico indirizzo contattato dall'app era quello del Mac.
 
 Sicurezza: riletti `PhoneServer`, `PhoneActions`, `PhoneUploads`, la lettura dei file in `PhoneContent`, `MacConnection` e i comandi Git raggiungibili dal telefono. Nessuna vulnerabilità sfruttabile trovata. Controlli automatici riusciti: 295 test del Mac, 195 del motore, app per iPhone compilata.
 
 ## Prova P: notifiche con il sideload, prima del passo 7
 
-1. Installa da AltStore con l'account a pagamento una versione di prova con l'estensione.
+1. Crea la versione di prova con `./scripts/make_ipa.sh --prova-notifiche` e installa da AltStore, con l'account a pagamento, il file `dist/ClaudeCollection-<versione>-prova-notifiche.ipa`. Non va mai pubblicata: l'app pubblicata non contiene l'estensione.
 2. Nel sito Apple, su `local.claudeprojects.ios.<team>`, attiva Push Notifications. Poi rinnova l'app da AltStore.
-3. Nell'app, le impostazioni dicono che gli avvisi arrivano anche ad app chiusa.
-4. Invia una prova dal Mac con l'app chiusa e il telefono bloccato, poi dopo un riavvio e uno sblocco.
+3. Nell'app, Impostazioni → Prova notifiche: ambiente presente, Portachiavi funzionante, registrazione riuscita. Tocca "Copia i dati per il Mac".
+4. Sul Mac esegui `./scripts/prova-notifica.sh CHIAVE.p8 KEY_ID TEAM_ID` e incolla i dati: invia una prova con l'app chiusa e il telefono bloccato, poi dopo un riavvio e uno sblocco.
 5. Ripeti con SideStore.
+
+Già provato nel simulatore (2027-01-02): la chiave si salva nel Portachiavi condiviso e le notifiche arrivano con il testo generico. Il simulatore non ha avviato l'estensione, quindi la decifratura nella notifica è ancora da vedere.
 
 | Esito | Conseguenza |
 |-------|-------------|
