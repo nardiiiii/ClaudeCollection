@@ -20,6 +20,7 @@ final class GitStore: ObservableObject {
         let graph: GraphRow
         var id: String { commit.id }
         var isUncommitted: Bool { id == GitStore.uncommitted }
+        var isStash: Bool { commit.references.first?.kind == .stash }
     }
 
     @Published private(set) var phase = Phase.loading
@@ -52,14 +53,35 @@ final class GitStore: ObservableObject {
             loadHistoryIfNeeded()
         }
     }
+    @Published var showsRemoteBranches: Bool {
+        didSet {
+            guard showsRemoteBranches != oldValue else { return }
+            defaults.set(showsRemoteBranches, forKey: Self.remoteBranchesKey)
+            loadHistoryIfNeeded()
+        }
+    }
+    /// The only branches of the graph, by `GitReference.id`, until another project is opened. Empty: the choice above decides.
+    @Published private(set) var branchFilter: Set<String> = []
+    /// Goes up when the list has to bring the selected step on screen.
+    @Published private(set) var revealRequests = 0
 
     @Published var selectedCommit: GitCommit.ID? {
-        didSet { if selectedCommit != oldValue { loadCommit() } }
+        didSet { if selectedCommit != oldValue { comparison = nil; loadCommit() } }
     }
     @Published private(set) var commit: GitCommitDetail?
+    /// The selected step is compared with this commit, instead of showing what it changed.
+    private var comparison: Comparison?
+    private struct Comparison: Equatable {
+        let from: String
+        /// Nil for the files on disk.
+        let to: String?
+    }
+    /// How the selected file is shown.
+    private var fileMode = FileMode.change
+    private enum FileMode { case change, whole, current }
     @Published private(set) var commitProblem: GitError?
     @Published var selectedFile: GitChange.ID? {
-        didSet { if selectedFile != oldValue { loadFile() } }
+        didSet { if selectedFile != oldValue { fileMode = .change; loadFile() } }
     }
     @Published private(set) var fileContent: Content?
 
@@ -74,6 +96,12 @@ final class GitStore: ObservableObject {
     /// The one of the repository on screen, running or failed.
     var transfer: TransferState? { repository.flatMap { transfers[$0.root] } }
 
+    /// Title of the action under way in each repository. One at a time, and never together with a transfer.
+    @Published var actions: [String: String] = [:]
+    var action: String? { repository.flatMap { actions[$0.root] } }
+    /// Files already seen of the commits under review.
+    @Published var reviews: [String: Set<String>] = [:]
+
     private struct RemoteCheck {
         var last = Date.distantPast
         var failures = 0
@@ -81,7 +109,7 @@ final class GitStore: ObservableObject {
     }
     /// By root, as the transfers.
     @Published private var checks: [String: RemoteCheck] = [:]
-    private var fetches: [String: Task<Void, Never>] = [:]
+    private(set) var fetches: [String: Task<Void, Never>] = [:]
     /// Why the remote could not be asked: the comparison with it may be old.
     var remoteProblem: String? { repository.flatMap { checks[$0.root]?.problem } }
 
@@ -89,11 +117,14 @@ final class GitStore: ObservableObject {
     @Published private(set) var isProjectInsideRepository = false
     private(set) var projectPath: String?
     private var isVisible = false
-    private var git: GitCommand?
-    private var references: [GitReference] = []
+    private(set) var git: GitCommand?
+    private(set) var references: [GitReference] = []
+    private(set) var remotes: [GitRemote] = []
+    private(set) var stashes: [GitStash] = []
+    private let showsStashes: Bool
     /// What the loaded history was built from.
     private var historySource: HistorySource?
-    private var shownAllBranches: Bool?
+    private var shownScope: Scope?
     private var graph = GraphState()
 
     private var refreshTask: Task<Void, Never>?
@@ -117,18 +148,27 @@ final class GitStore: ObservableObject {
     private static let remoteInterval: TimeInterval = 60
 
     private let defaults: UserDefaults
+    /// What the user decided about the repositories, the same on the Mac and on its phones: reviews, sites and issues.
+    let records: UserDefaults
+    /// Showing a file of a commit under review marks it as seen. A phone asks for the files one by one, and says it by itself.
+    private let marksSeenFiles: Bool
     private let locate: () async throws -> String
-    private static let scopeKey = "gitAllBranches"
+    private static let scopeKey = "gitAllBranches", remoteBranchesKey = "gitRemoteBranches"
     /// Takes the place of a commit id for the changes that are not in a commit yet.
     nonisolated static let uncommitted = "uncommitted"
     /// Large, because Git reads it in a moment, while adding rows to a long list stops its scrolling.
     nonisolated static let pageSize = 10_000
 
-    init(defaults: UserDefaults = .standard, isLive: Bool = false, locate: @escaping () async throws -> String = GitCommand.locate) {
+    init(defaults: UserDefaults = .standard, isLive: Bool = false, showsStashes: Bool = true, records: UserDefaults? = nil, marksSeenFiles: Bool = true, locate: @escaping () async throws -> String = GitCommand.locate) {
         self.defaults = defaults
         self.isLive = isLive
+        self.showsStashes = showsStashes
+        self.records = records ?? defaults
+        self.marksSeenFiles = marksSeenFiles
         self.locate = locate
         showsAllBranches = defaults.object(forKey: Self.scopeKey) as? Bool ?? true
+        showsRemoteBranches = defaults.object(forKey: Self.remoteBranchesKey) as? Bool ?? true
+        reviews = Self.savedReviews(self.records)
     }
 
     // MARK: Refresh
@@ -159,7 +199,7 @@ final class GitStore: ObservableObject {
         (selectedChange, selectedCommit, selectedFile) = (nil, nil, nil)
         (changeContent, commit, commitProblem, fileContent) = (nil, nil, nil, nil)
         clearHistory()
-        references = []
+        (references, remotes, stashes, branchFilter) = ([], [], [], [])
     }
 
     private func clearHistory() {
@@ -187,10 +227,14 @@ final class GitStore: ObservableObject {
         refreshTask = Task {
             do {
                 let (git, repository, prefix) = try await GitCommand.open(path, binary: try await locate())
-                let loaded = try await Self.load(git, repository, prefix: prefix)
+                let loaded = try await Self.load(git, repository, prefix: prefix, stashes: showsStashes)
                 guard !Task.isCancelled else { return }
                 self.git = git
-                references = loaded.references
+                (references, remotes, stashes) = (loaded.references, loaded.remotes, loaded.stashes)
+                let saved = Self.savedReviews(records) // a phone may have changed them
+                if reviews != saved { reviews = saved }
+                let kept = branchFilter.intersection(references.map(\.id))
+                if kept != branchFilter { branchFilter = kept }
                 if self.repository != repository { self.repository = repository }
                 if isProjectInsideRepository == prefix.isEmpty { isProjectInsideRepository = !prefix.isEmpty }
                 if status != loaded.status { status = loaded.status }
@@ -199,6 +243,7 @@ final class GitStore: ObservableObject {
                 keepChangeSelected()
                 loadChange()
                 loadHistoryIfNeeded()
+                if let comparison, comparison.to == nil, commit != nil { loadCommit(quietly: true) }
                 watchDisk()
                 if wantsRemote {
                     wantsRemote = false
@@ -222,13 +267,15 @@ final class GitStore: ObservableObject {
     /// Until the last refresh is over, however it ends.
     func refreshed() async { await refreshTask?.value }
 
-    private nonisolated static func load(_ git: GitCommand, _ repository: GitRepository, prefix: String) async throws
-        -> (status: GitStatus, references: [GitReference]) {
+    private nonisolated static func load(_ git: GitCommand, _ repository: GitRepository, prefix: String, stashes: Bool) async throws
+        -> (status: GitStatus, references: [GitReference], remotes: [GitRemote], stashes: [GitStash]) {
         async let statusData = git.run(["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--ignore-submodules=dirty"])
         async let unstagedData = git.run(["diff"] + GitCommand.diffOptions + ["--numstat", "-z"])
         async let stagedData = git.run(["diff", "--cached"] + GitCommand.diffOptions + ["--numstat", "-z"])
         async let referenceData = git.run(["for-each-ref", "--format=%(refname)%1f%(objectname)%1f%(*objectname)%1f%(symref)",
                                            "refs/heads", "refs/remotes", "refs/tags"])
+        async let remoteData = git.run(["remote", "-v"])
+        async let stashData = stashes ? git.run(["stash", "list", "-z", "--no-color", "--format=%H%x1f%P%x1f%an%x1f%ct%x1f%gs"]) : Data()
         var status = GitParser.status(try await statusData)
         let unstaged = GitParser.counts(try await unstagedData), staged = GitParser.counts(try await stagedData)
         for i in status.changes.indices {
@@ -243,7 +290,8 @@ final class GitStore: ObservableObject {
             status.changes[i].isOutsideProject = !change.path.hasPrefix(prefix)
         }
         status.operation = operation(in: repository.gitDirectory)
-        return (status, GitParser.references(try await referenceData, branch: status.head.branch))
+        return (status, GitParser.references(try await referenceData, branch: status.head.branch), GitParser.remotes(try await remoteData),
+                GitParser.stashes(try await stashData))
     }
 
     private nonisolated static func operation(in directory: String) -> GitStatus.Operation? {
@@ -316,7 +364,7 @@ final class GitStore: ObservableObject {
 
     /// Never cancelled: stopped halfway, Git could leave its locks in the repository.
     private func checkRemote(after interval: TimeInterval) {
-        guard isLive, isFollowing, isVisible, let git, let root = repository?.root, fetches[root] == nil, transfers[root]?.isRunning != true,
+        guard isLive, isFollowing, isVisible, let git, let root = repository?.root, fetches[root] == nil, !isBusy(root),
               Date.now.timeIntervalSince(checks[root]?.last ?? .distantPast) >= interval else { return }
         fetches[root] = Task {
             var check = checks[root] ?? RemoteCheck()
@@ -340,9 +388,14 @@ final class GitStore: ObservableObject {
 
     // MARK: Sending and receiving
 
+    func isBusy(_ root: String) -> Bool { transfers[root]?.isRunning == true || Self.working.contains(root) }
+    /// Repositories where something is being done, by this store or by the one of a phone.
+    static var working: Set<String> = []
+
     func start(_ kind: GitCommand.Transfer) {
-        guard let git, let root = repository?.root, transfers[root]?.isRunning != true else { return }
+        guard let git, let root = repository?.root, !isBusy(root) else { return }
         transfers[root] = TransferState(kind: kind)
+        Self.working.insert(root)
         Task {
             await fetches[root]?.value // both write the remote branches
             do {
@@ -351,6 +404,7 @@ final class GitStore: ObservableObject {
             } catch {
                 transfers[root]?.problem = GitCommand.explanation(of: error)
             }
+            Self.working.remove(root)
             chatFinished(in: root) // reads the repository again, if it is still on screen
         }
     }
@@ -426,7 +480,7 @@ final class GitStore: ObservableObject {
     }
     private var shownChange: GitChange.ID?
 
-    private nonisolated static func content(of change: GitChange, git: GitCommand, arguments: [String], commit: String? = nil) async -> Content {
+    private nonisolated static func content(of change: GitChange, git: GitCommand, arguments: [String], commits: [String] = []) async -> Content {
         // The name went through a replacement: Git would not find it.
         if change.path.contains("\u{FFFD}") { return .message("Il nome del file non è leggibile come testo: il diff non si può mostrare.") }
         let kind: FileDiff.Kind = switch change.kind {
@@ -436,7 +490,7 @@ final class GitStore: ObservableObject {
         default: .updated
         }
         do {
-            let data = try await git.run(arguments + GitCommand.diffOptions + ["--unified=3"] + (commit.map { [$0] } ?? [])
+            let data = try await git.run(arguments + GitCommand.diffOptions + ["--unified=3"] + commits
                                          + ["--"] + (change.oldPath.map { [$0] } ?? []) + [change.path])
             return switch GitParser.patch(data, path: change.path, kind: kind) {
             case .diff(let diff): .diff(diff)
@@ -450,12 +504,19 @@ final class GitStore: ObservableObject {
 
     // MARK: History
 
+    private struct Scope: Equatable {
+        let allBranches: Bool
+        let remoteBranches: Bool
+        let filter: Set<String>
+    }
+
     private struct HistorySource: Equatable {
         let references: [GitReference]
         let tips: [String]
         let head: String?
         let hasChanges: Bool
-        let allBranches: Bool
+        let scope: Scope
+        let stashes: [GitStash]
 
         /// First step of the graph, joined to the current commit.
         func start(_ graph: inout GraphState) -> [HistoryRow] {
@@ -467,16 +528,22 @@ final class GitStore: ObservableObject {
 
     private func loadHistoryIfNeeded() {
         guard let git, let status else { return }
+        let scope = Scope(allBranches: showsAllBranches, remoteBranches: showsRemoteBranches, filter: branchFilter)
+        let shown = references.filter { $0.kind != .remoteBranch || showsRemoteBranches || branchFilter.contains($0.id) }
         // Tips and not names, so that a commit made between two pages does not move the rows.
-        let tips = showsAllBranches ? Array(Set(references.map(\.target) + [status.head.commit].compactMap { $0 })).sorted()
-            : [status.head.commit].compactMap { $0 }
-        let source = HistorySource(references: references, tips: tips, head: status.head.commit, hasChanges: !status.changes.isEmpty, allBranches: showsAllBranches)
+        let tips: [String], head = status.head.commit
+        if !branchFilter.isEmpty { tips = Array(Set(shown.filter { branchFilter.contains($0.id) }.map(\.target))).sorted() }
+        else if showsAllBranches { tips = Array(Set(shown.map(\.target) + [head].compactMap { $0 })).sorted() }
+        else { tips = [head].compactMap { $0 } }
+        // Among chosen branches the changes have a place only above the commit they start from.
+        let hasPlace = branchFilter.isEmpty || head.map(tips.contains) ?? true
+        let source = HistorySource(references: shown, tips: tips, head: head, hasChanges: !status.changes.isEmpty && hasPlace, scope: scope, stashes: stashes)
         guard source != historySource || historyProblem != nil else { return }
         historyTask?.cancel()
-        let isNew = !isHistoryLoaded || source.allBranches != shownAllBranches
+        let isNew = !isHistoryLoaded || source.scope != shownScope
         historySource = source
         isLoadingPage = true
-        let count = max(Self.pageSize, history.count)
+        let count = max(Self.pageSize, history.count { !$0.isUncommitted && !$0.isStash })
         var graph = GraphState()
         let start = source.start(&graph)
         // The changes do not wait for the commits, which take long in a huge repository.
@@ -487,9 +554,9 @@ final class GitStore: ObservableObject {
                 let page = try await Self.page(git, source, skip: 0, count: count, graph: graph)
                 guard !Task.isCancelled else { return }
                 if isNew { historyVersion += 1 }
-                shownAllBranches = source.allBranches
+                shownScope = source.scope
                 history = start + page.rows
-                (self.graph, hasOlderCommits) = (page.graph, page.rows.count == count)
+                (self.graph, hasOlderCommits) = (page.graph, page.isFull)
                 (isHistoryLoaded, historyProblem, isLoadingPage) = (true, nil, false)
                 if let selectedCommit, !history.contains(where: { $0.id == selectedCommit }) { self.selectedCommit = nil }
             } catch {
@@ -501,13 +568,13 @@ final class GitStore: ObservableObject {
     func loadOlderCommits() {
         guard hasOlderCommits, !isLoadingPage, historyProblem == nil, let git, let source = historySource else { return }
         isLoadingPage = true
-        let skip = history.count { !$0.isUncommitted }, graph = graph
+        let skip = history.count { !$0.isUncommitted && !$0.isStash }, graph = graph
         historyTask = Task {
             do {
                 let page = try await Self.page(git, source, skip: skip, count: Self.pageSize, graph: graph)
                 guard !Task.isCancelled else { return }
                 history += page.rows
-                (self.graph, hasOlderCommits, isLoadingPage) = (page.graph, page.rows.count == Self.pageSize, false)
+                (self.graph, hasOlderCommits, isLoadingPage) = (page.graph, page.isFull, false)
             } catch {
                 historyFailed(error)
             }
@@ -521,43 +588,180 @@ final class GitStore: ObservableObject {
     }
 
     private nonisolated static func page(_ git: GitCommand, _ source: HistorySource, skip: Int, count: Int, graph: GraphState) async throws
-        -> (rows: [HistoryRow], graph: GraphState) {
-        guard !source.tips.isEmpty else { return ([], graph) }
+        -> (rows: [HistoryRow], graph: GraphState, isFull: Bool) {
+        guard !source.tips.isEmpty else { return ([], graph, false) }
         let data = try await git.run(["log", "--stdin", "--date-order", "--no-color", "--skip=\(skip)", "-n", "\(count)", "-z",
                                       "--format=%H%x1f%P%x1f%an%x1f%ct%x1f%s"],
                                      input: Data((source.tips.joined(separator: "\n") + "\n").utf8))
-        let commits = GitParser.commits(data, references: source.references)
+        var commits = GitParser.commits(data, references: source.references)
+        let isFull = commits.count == count
+        if !source.stashes.isEmpty {
+            // Each one right above the commit it was made on, in whatever page that is.
+            let stashes = Dictionary(grouping: source.stashes.map(\.commit), by: { $0.parents[0] })
+            commits = commits.flatMap { (stashes[$0.id] ?? []) + [$0] }
+        }
         var graph = graph
-        return (zip(commits, graph.rows(for: commits)).map(HistoryRow.init), graph)
+        return (zip(commits, graph.rows(for: commits)).map(HistoryRow.init), graph, isFull)
     }
 
-    private func loadCommit() {
+    /// `quietly` leaves the old files on screen until the new ones are ready.
+    private func loadCommit(quietly: Bool = false) {
         commitTask?.cancel()
-        (commit, commitProblem, selectedFile) = (nil, nil, nil)
+        if !quietly { (commit, commitProblem, selectedFile) = (nil, nil, nil) }
         guard let git, let id = selectedCommit, id != Self.uncommitted else { return }
+        let comparison = comparison, newFiles = stashes.first { $0.commit.id == id }?.newFiles
         commitTask = Task {
             do {
-                async let message = git.run(["show", "-s", "-z", "--no-color", "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%ct%x1f%B", id])
-                async let files = git.run(["show"] + GitCommand.diffOptions + ["--first-parent", "--format=", "--raw", "--numstat", "-z", id])
-                let detail = GitParser.detail(try await message, files: try await files)
+                let detail = if let comparison { try await Self.compare(comparison, git: git) } else { try await Self.detail(of: id, newFiles: newFiles, git: git) }
                 guard !Task.isCancelled else { return }
+                if quietly, commit == detail { return }
                 commit = detail
                 if detail == nil { commitProblem = .failed("Il commit non è leggibile.") }
-                selectedFile = detail?.files.first?.id
+                if quietly, detail?.files.contains(where: { $0.id == selectedFile }) == true { loadFile(quietly: true) } else { selectedFile = detail?.files.first?.id }
             } catch {
                 if !Task.isCancelled { commitProblem = error as? GitError ?? .failed(error.localizedDescription) }
             }
         }
     }
 
-    private func loadFile() {
+    private static let fileList = ["--raw", "--numstat", "-z"]
+
+    private nonisolated static func detail(of id: String, newFiles: String?, git: GitCommand) async throws -> GitCommitDetail? {
+        async let message = git.run(["show", "-s", "-z", "--no-color", "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%ct%x1f%B", id])
+        async let files = git.run(["show"] + GitCommand.diffOptions + ["--first-parent", "--format="] + fileList + [id])
+        var detail = GitParser.detail(try await message, files: try await files)
+        if let newFiles {
+            detail?.files += GitParser.changedFiles(try await git.run(["show"] + GitCommand.diffOptions + ["--format="] + fileList + [newFiles])).map {
+                var file = $0
+                file.revision = newFiles
+                return file
+            }
+        }
+        return detail
+    }
+
+    private nonisolated static func compare(_ comparison: Comparison, git: GitCommand) async throws -> GitCommitDetail {
+        let data = try await git.run(["diff"] + GitCommand.diffOptions + fileList + [comparison.from] + [comparison.to].compactMap { $0 } + ["--"])
+        return GitCommitDetail(id: comparison.to ?? "", parents: [], author: "", email: "", date: .distantPast, message: "",
+                               files: GitParser.changedFiles(data), comparedWith: comparison.from)
+    }
+
+    /// Shows what changes from one commit to the other, or to the files on disk. The older one comes first.
+    func compare(_ id: String, with other: String?) {
+        let old: Comparison
+        if let selected = other, selected != id, selected != Self.uncommitted {
+            if selectedCommit == nil { selectedCommit = id }
+            func place(_ id: String) -> Int { history.firstIndex { $0.id == id } ?? 0 }
+            old = place(id) > place(selected) ? Comparison(from: id, to: selected) : Comparison(from: selected, to: id)
+        } else {
+            old = Comparison(from: id, to: nil)
+            selectedCommit = id
+        }
+        comparison = old
+        loadCommit()
+    }
+
+    func endComparison() {
+        guard comparison != nil else { return }
+        comparison = nil
+        loadCommit()
+    }
+
+    func showWholeFile(_ path: String) { show(path, as: .whole) }
+    func compareWithCurrent(_ path: String) { show(path, as: .current) }
+    func showChange(_ path: String) { show(path, as: .change) }
+
+    private func show(_ path: String, as mode: FileMode) {
+        guard let file = commit?.files.first(where: { $0.path == path }) else { return }
+        selectedFile = file.id
+        fileMode = mode
+        loadFile()
+    }
+
+    /// Commit where the files of the list are as it shows them; nil for the files on disk.
+    private func revision(of file: GitChange) -> String? {
+        guard let commit, !commit.id.isEmpty else { return nil }
+        return file.revision ?? commit.id
+    }
+
+    private func loadFile(quietly: Bool = false) {
         fileTask?.cancel()
         guard let git, let commit, let file = commit.files.first(where: { $0.id == selectedFile }) else { fileContent = nil; return }
-        fileContent = .loading
+        if !quietly { fileContent = .loading }
+        let revision = revision(of: file), mode = fileMode
+        if marksSeenFiles { markReviewed(file.path, in: commit) }
         fileTask = Task {
-            let content = await Self.content(of: file, git: git, arguments: ["show", "--first-parent", "--format="], commit: commit.id)
-            if !Task.isCancelled { fileContent = content }
+            let content: Content
+            switch mode {
+            case .whole where revision != nil: content = await Self.whole(file, at: revision!, git: git)
+            case .current where revision != nil: content = await Self.content(of: file.asModified, git: git, arguments: ["diff"], commits: [revision!])
+            default:
+                content = if let from = commit.comparedWith {
+                    await Self.content(of: file, git: git, arguments: ["diff"], commits: [from] + [revision].compactMap { $0 })
+                } else {
+                    await Self.content(of: file, git: git, arguments: ["show", "--first-parent", "--format="], commits: [revision ?? commit.id])
+                }
+            }
+            if !Task.isCancelled, fileContent != content { fileContent = content }
         }
+    }
+
+    /// The whole file as it was, with no line marked as changed.
+    private nonisolated static func whole(_ file: GitChange, at commit: String, git: GitCommand) async -> Content {
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("git-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: copy) }
+        do {
+            try await git.run(["cat-file", "blob", "\(commit):\(file.path)"]).write(to: copy)
+            return FileDiff.untracked(path: copy.path, shownAs: file.path).map { .diff($0.asContext()) } ?? .message("Il file non è leggibile.")
+        } catch {
+            return .message((error as? GitError ?? .failed(error.localizedDescription)).explanation)
+        }
+    }
+
+    // MARK: Looking for steps
+
+    func setFilter(_ ids: Set<String>) {
+        guard ids != branchFilter else { return }
+        branchFilter = ids
+        loadHistoryIfNeeded()
+    }
+
+    func reveal(_ id: String) {
+        selectedCommit = id
+        revealRequests += 1
+    }
+
+    /// Selects the next step whose message, author, hash or references hold the text, going round at the end. Only the steps
+    /// read so far. Returns the place of the selected one, from 1, and how many there are.
+    func find(_ text: String, backwards: Bool = false, staying: Bool = false) -> (place: Int, count: Int) {
+        let found = places(of: text)
+        guard !found.isEmpty else { return (0, 0) }
+        let current = history.firstIndex { $0.id == selectedCommit } ?? -1
+        let place = if staying { found.firstIndex { $0 >= current } ?? 0 }
+            else if backwards { found.lastIndex { $0 < current } ?? found.count - 1 }
+            else { found.firstIndex { $0 > current } ?? 0 }
+        reveal(history[found[place]].id)
+        return (place + 1, found.count)
+    }
+
+    /// Where in the history the text is.
+    func places(of text: String) -> [Int] {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return [] }
+        func has(_ field: String) -> Bool { field.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        let hash = text.count < 4 ? "-" : text.lowercased() // a shorter one would be found in half of the commits
+        return history.indices.filter { i in
+            let c = history[i].commit
+            return !history[i].isUncommitted && (c.id.hasPrefix(hash) || has(c.subject) || has(c.author) || c.references.contains { has($0.name) })
+        }
+    }
+}
+
+private extension GitChange {
+    var asModified: GitChange {
+        var copy = self
+        (copy.kind, copy.oldPath) = (.modified, nil)
+        return copy
     }
 }
 
@@ -594,6 +798,7 @@ extension GitError {
         case .unsafeOwner: "La cartella appartiene a un altro utente \(Self.computer) e Git, per sicurezza, non la legge. Se ti fidi, autorizzala dal terminale con git config --global --add safe.directory seguito dal percorso."
         case .notOnThisMac: "Il contenuto non è su questo computer: è un partial clone."
         case .timedOut: "Git non ha risposto in tempo."
+        case .refused(let text): text
         case .failed(let text): text.isEmpty ? "Git non è riuscito a leggere il repository." : "Git non è riuscito a leggere il repository: \(text)"
         }
     }

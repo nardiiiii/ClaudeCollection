@@ -88,10 +88,10 @@ struct RootView: View {
             case .agent: AgentView(session: session, view: place.view).id(place)
             case .shell: ShellView(session: session, view: place.view).id(place)
             case .file(let project, let path): FileView(session: session, project: project, path: path).id(place)
-            case .changes(let project, let all): ChangesView(session: session, project: project, allBranches: all).id(place)
-            case .commit(let project, let all, let id): CommitView(session: session, project: project, allBranches: all, id: id).id(place)
-            case .difference(let project, _, let commit, let file, let path):
-                DifferenceView(session: session, project: project, commit: commit, file: file, path: path).id(place)
+            case .changes(let project, let scope): ChangesView(session: session, project: project, scope: scope).id(place)
+            case .commit(let project, let scope, let id, let with): CommitView(session: session, project: project, scope: scope, id: id, with: with).id(place)
+            case .difference(let project, _, let commit, let file, let path, let with, let mode):
+                DifferenceView(session: session, project: project, commit: commit, file: file, path: path, with: with, mode: mode).id(place)
             }
         }
     }

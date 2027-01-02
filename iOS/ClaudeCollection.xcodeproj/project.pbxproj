@@ -25,6 +25,7 @@
 		C20000000000000000000214 /* WebRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000114 /* WebRenderer.swift */; };
 		C20000000000000000000215 /* SlashSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000115 /* SlashSearch.swift */; };
 		C20000000000000000000216 /* PromptHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000116 /* PromptHistory.swift */; };
+		C20000000000000000000220 /* GitActionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000120 /* GitActionModels.swift */; };
 		C20000000000000000000217 /* ClawdScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000117 /* ClawdScript.swift */; };
 		C20000000000000000000218 /* ToolDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000118 /* ToolDetails.swift */; };
 		C20000000000000000000219 /* ToolResultViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000119 /* ToolResultViews.swift */; };
@@ -51,6 +52,7 @@
 		C20000000000000000000114 /* WebRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WebRenderer.swift; path = ../Sources/Chat/WebRenderer.swift; sourceTree = "<group>"; };
 		C20000000000000000000115 /* SlashSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SlashSearch.swift; path = ../Sources/Chat/SlashSearch.swift; sourceTree = "<group>"; };
 		C20000000000000000000116 /* PromptHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PromptHistory.swift; path = ../Sources/Chat/PromptHistory.swift; sourceTree = "<group>"; };
+		C20000000000000000000120 /* GitActionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GitActionModels.swift; path = ../Sources/Git/GitActionModels.swift; sourceTree = "<group>"; };
 		C20000000000000000000117 /* ClawdScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ClawdScript.swift; path = ../Sources/Chat/ClawdScript.swift; sourceTree = "<group>"; };
 		C20000000000000000000118 /* ToolDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ToolDetails.swift; path = ../Sources/Chat/ToolDetails.swift; sourceTree = "<group>"; };
 		C20000000000000000000119 /* ToolResultViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ToolResultViews.swift; path = ../Sources/Chat/ToolResultViews.swift; sourceTree = "<group>"; };
@@ -131,6 +133,7 @@
 				C20000000000000000000114 /* WebRenderer.swift */,
 				C20000000000000000000115 /* SlashSearch.swift */,
 				C20000000000000000000116 /* PromptHistory.swift */,
+				C20000000000000000000120 /* GitActionModels.swift */,
 				C20000000000000000000117 /* ClawdScript.swift */,
 				C20000000000000000000118 /* ToolDetails.swift */,
 				C20000000000000000000119 /* ToolResultViews.swift */,
@@ -222,6 +225,7 @@
 				C20000000000000000000214 /* WebRenderer.swift in Sources */,
 				C20000000000000000000215 /* SlashSearch.swift in Sources */,
 				C20000000000000000000216 /* PromptHistory.swift in Sources */,
+				C20000000000000000000220 /* GitActionModels.swift in Sources */,
 				C20000000000000000000217 /* ClawdScript.swift in Sources */,
 				C20000000000000000000218 /* ToolDetails.swift in Sources */,
 				C20000000000000000000219 /* ToolResultViews.swift in Sources */,
@@ -273,7 +277,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.claudeprojects.ios;
 				PRODUCT_NAME = ClaudeCollection;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -294,7 +298,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = local.claudeprojects.ios;
 				PRODUCT_NAME = ClaudeCollection;
 				TARGETED_DEVICE_FAMILY = "1,2";

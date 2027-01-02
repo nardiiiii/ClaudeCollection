@@ -1,10 +1,19 @@
 import SwiftUI
+import AppKit
 
-/// The Git view of a project: it only reads, except for the buttons that send and receive. The graph on the left, from the changes not in a commit yet down to the
+/// The Git view of a project. It reads the repository and, from menus and dialogs, runs the actions of `GitActions`: the ones
+/// that send and receive, the changes, the history. The graph on the left, from the changes not in a commit yet down to the
 /// first commit; what is in the selected step on the right.
 struct GitView: View {
     @ObservedObject var git: GitStore
     let project: Project
+    @StateObject private var runner: GitActionRunner
+
+    init(git: GitStore, project: Project) {
+        self.git = git
+        self.project = project
+        _runner = StateObject(wrappedValue: GitActionRunner(git: git))
+    }
 
     var body: some View {
         Group {
@@ -18,6 +27,15 @@ struct GitView: View {
         .onAppear { git.show(project.path) }
         .onChange(of: project.path) { git.show(project.path) }
         .onDisappear { git.hide(project.path) }
+        .sheet(item: $runner.form) { request in
+            GitFormSheet(request: request) { values in runner.submit(request, values: values) }
+        }
+        .alert(runner.notice?.title ?? "", isPresented: Binding(get: { runner.notice != nil }, set: { if !$0 { runner.notice = nil } }),
+               presenting: runner.notice) { _ in
+            Button("OK") {}
+        } message: { notice in
+            Text(notice.text)
+        }
     }
 
     private func unavailable(_ error: GitError) -> some View {
@@ -34,13 +52,14 @@ struct GitView: View {
 
     @ViewBuilder private var content: some View {
         VStack(spacing: 0) {
-            GitBar(git: git)
+            GitBar(git: git, runner: runner)
+                .id(project.path) // the search starts again for another project
             Divider()
             HSplitView {
-                HistoryList(git: git)
+                HistoryList(git: git, runner: runner)
                     .frame(minWidth: 250, idealWidth: 340, maxWidth: 620, maxHeight: .infinity)
                 Group {
-                    if git.selectedCommit == GitStore.uncommitted { ChangesDetail(git: git) } else { CommitDetail(git: git) }
+                    if git.selectedCommit == GitStore.uncommitted { ChangesDetail(git: git, runner: runner) } else { CommitDetail(git: git, runner: runner) }
                 }
                 .frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity)
                 .layoutPriority(1)
@@ -53,6 +72,7 @@ struct GitView: View {
 
 private struct GitBar: View {
     @ObservedObject var git: GitStore
+    let runner: GitActionRunner
 
     var body: some View {
         HStack(spacing: 14) {
@@ -65,8 +85,18 @@ private struct GitBar: View {
                 }
             }
             if let upstream = git.status?.upstream { upstreamView(upstream) }
-            if let name = operationName {
-                Label("\(name) in corso", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            if let name = git.status?.operation?.label {
+                Menu { GitOperationMenu(git: git, run: runner.run) } label: {
+                    Label("\(name) in corso", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+            if let action = git.action {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini)
+                    Text(action)
+                }
             }
             Spacer(minLength: 0)
             if let problem = git.problem {
@@ -80,12 +110,15 @@ private struct GitBar: View {
                     .foregroundStyle(.secondary)
                     .help("Il progetto fa parte del repository \(repository.root)")
             }
-            Picker("Branch", selection: $git.showsAllBranches) {
-                Text("Tutti i branch").tag(true)
-                Text("Solo branch corrente").tag(false)
+            Menu { GitRepositoryMenu(git: git, run: runner.run) } label: {
+                Label("Repository", systemImage: "ellipsis.circle")
             }
-            .labelsHidden()
+            .menuStyle(.borderlessButton)
             .fixedSize()
+            .help("Azioni sul repository")
+            HistorySearch(git: git)
+            Menu { BranchFilterMenu(git: git) } label: { Text(branchLabel) }
+                .fixedSize()
         }
         .lineLimit(1)
         .font(.callout)
@@ -112,7 +145,7 @@ private struct GitBar: View {
             }
         }
         .controlSize(.small)
-        .disabled(isRunning)
+        .disabled(isRunning || git.action != nil)
         .help(help + " Il numero segue l'ultimo fetch.")
     }
 
@@ -136,15 +169,77 @@ private struct GitBar: View {
         }
     }
 
-    private var operationName: String? {
-        switch git.status?.operation {
-        case .merge: "Merge"
-        case .rebase: "Rebase"
-        case .cherryPick: "Cherry-pick"
-        case .revert: "Revert"
-        case .bisect: "Bisect"
-        case nil: nil
+    private var branchLabel: String {
+        if git.branchFilter.count == 1, let id = git.branchFilter.first, let name = git.references.first(where: { $0.id == id })?.name { return name }
+        if !git.branchFilter.isEmpty { return "\(git.branchFilter.count) branch scelti" }
+        return git.showsAllBranches ? "Tutti i branch" : "Solo branch corrente"
+    }
+}
+
+/// The choice of the branches shown in the graph. Computed only when it is opened.
+private struct BranchFilterMenu: View {
+    let git: GitStore
+
+    var body: some View {
+        Toggle("Tutti i branch", isOn: Binding(get: { git.branchFilter.isEmpty && git.showsAllBranches }, set: { on in
+            if on { git.setFilter([]); git.showsAllBranches = true }
+        }))
+        Toggle("Solo branch corrente", isOn: Binding(get: { git.branchFilter.isEmpty && !git.showsAllBranches }, set: { on in
+            if on { git.setFilter([]); git.showsAllBranches = false }
+        }))
+        Divider()
+        Toggle("Mostra branch remoti", isOn: Binding(get: { git.showsRemoteBranches }, set: { git.showsRemoteBranches = $0 }))
+        Divider()
+        ForEach(git.references.filter { $0.kind == .branch || $0.kind == .remoteBranch }) { reference in
+            Toggle(reference.name, isOn: Binding(get: { git.branchFilter.contains(reference.id) }, set: { on in
+                var ids = git.branchFilter
+                if on { ids.insert(reference.id) } else { ids.remove(reference.id) }
+                git.setFilter(ids)
+            }))
         }
+    }
+}
+
+/// Search of the steps by message, author, hash or reference. Its state starts again for each project.
+private struct HistorySearch: View {
+    let git: GitStore
+    @State private var text = ""
+    @State private var found: (place: Int, count: Int) = (0, 0)
+
+    var body: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Cerca nel grafo", text: $text)
+                    .textFieldStyle(.plain)
+                    .onSubmit { move(backwards: NSEvent.modifierFlags.contains(.shift)) }
+                if !text.isEmpty {
+                    Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Cancella ricerca")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.quaternary.opacity(0.6), in: Capsule())
+            .frame(maxWidth: 220)
+            if !text.isEmpty {
+                Text(found.count == 0 ? "Nessuno" : "\(found.place)/\(found.count)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Button { move(backwards: true) } label: { Image(systemName: "chevron.up") }
+                    .buttonStyle(.borderless)
+                    .help("Precedente")
+                Button { move(backwards: false) } label: { Image(systemName: "chevron.down") }
+                    .buttonStyle(.borderless)
+                    .help("Successivo")
+            }
+        }
+        .onChange(of: text) { found = git.find(text, staying: true) }
+    }
+
+    private func move(backwards: Bool) {
+        found = git.find(text, backwards: backwards)
     }
 }
 
@@ -153,6 +248,7 @@ private struct GitBar: View {
 /// The first step of the graph: what a commit made now could hold.
 private struct ChangesDetail: View {
     @ObservedObject var git: GitStore
+    let runner: GitActionRunner
 
     var body: some View {
         VSplitView {
@@ -162,7 +258,11 @@ private struct ChangesDetail: View {
                         ForEach(files) { file in
                             ChangeRow(file: file, lines: git.lines(of: file))
                                 .task(id: git.revision) { await git.countLines(of: file) }
-                                .contextMenu { FileActions(git: git, file: file) }
+                                .contextMenu {
+                                    FileActions(git: git, file: file)
+                                    Divider()
+                                    GitFileMenu(git: git, id: file.id, run: runner.run)
+                                }
                         }
                     }
                 }
@@ -192,12 +292,14 @@ private struct ChangesDetail: View {
 private struct ChangeRow: View {
     let file: GitChange
     let lines: GitChange.Lines
+    /// Still to be reviewed.
+    var isBold = false
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: icon).foregroundStyle(color).frame(width: 16).help(kindName)
             VStack(alignment: .leading, spacing: 1) {
-                Text(URL(fileURLWithPath: file.path).lastPathComponent).lineLimit(1).truncationMode(.middle)
+                Text(URL(fileURLWithPath: file.path).lastPathComponent).bold(isBold).lineLimit(1).truncationMode(.middle)
                 if !place.isEmpty {
                     Text(place).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
@@ -315,6 +417,7 @@ private struct FilePane: View {
 
 private struct HistoryList: View {
     @ObservedObject var git: GitStore
+    let runner: GitActionRunner
 
     var body: some View {
         if !git.history.isEmpty {
@@ -330,17 +433,22 @@ private struct HistoryList: View {
 
     private var list: some View {
         let current = git.status?.head.commit, count = git.status?.fileCount ?? 0
-        return List(selection: $git.selectedCommit) {
-            ForEach(git.history) { row in
-                HistoryRowView(row: row, isCurrent: row.id == current, count: count)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
+        return ScrollViewReader { proxy in
+            List(selection: $git.selectedCommit) {
+                ForEach(git.history) { row in
+                    HistoryRowView(row: row, isCurrent: row.id == current, count: count, git: git, runner: runner)
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                }
+                footer.listRowSeparator(.hidden)
             }
-            footer.listRowSeparator(.hidden)
+            .listStyle(.plain)
+            .id(git.historyVersion)
+            .environment(\.defaultMinListRowHeight, CommitRow.height)
+            .onChange(of: git.revealRequests) {
+                if let id = git.selectedCommit { proxy.scrollTo(id, anchor: .center) }
+            }
         }
-        .listStyle(.plain)
-        .id(git.historyVersion)
-        .environment(\.defaultMinListRowHeight, CommitRow.height)
     }
 
     @ViewBuilder private var footer: some View {
@@ -363,15 +471,18 @@ private struct HistoryRowView: View {
     let row: GitStore.HistoryRow
     let isCurrent: Bool
     let count: Int
+    let git: GitStore
+    let runner: GitActionRunner
 
     var body: some View {
         // The stack makes it one view for the list, which would otherwise build all the rows, by the thousands, to count them.
         HStack(spacing: 0) {
             if row.isUncommitted {
                 UncommittedRow(graph: row.graph, count: count)
+                    .contextMenu { GitStepMenu(git: git, id: row.id, run: runner.run) }
             } else {
                 CommitRow(row: row, isCurrent: isCurrent)
-                    .contextMenu { Button("Copia hash") { Store.copy(row.id) } }
+                    .contextMenu { GitStepMenu(git: git, id: row.id, run: runner.run) }
             }
         }
     }
@@ -403,7 +514,7 @@ private struct CommitRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            GraphView(row: row.graph, isCurrent: isCurrent)
+            GraphView(row: row.graph, isCurrent: isCurrent, isHollow: row.isStash)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     ForEach(row.commit.references.prefix(2)) { ReferenceBadge(reference: $0) }
@@ -456,6 +567,7 @@ private struct ReferenceBadge: View {
         case .branch: "arrow.triangle.branch"
         case .remoteBranch: "cloud"
         case .tag: "tag"
+        case .stash: "tray"
         }
     }
     private var kind: String {
@@ -463,6 +575,7 @@ private struct ReferenceBadge: View {
         case .branch: reference.isCurrent ? "Branch corrente: " : "Branch: "
         case .remoteBranch: "Branch remoto: "
         case .tag: "Tag: "
+        case .stash: "Stash: "
         }
     }
 }
@@ -471,7 +584,7 @@ private struct ReferenceBadge: View {
 private struct GraphView: View {
     let row: GraphRow
     let isCurrent: Bool
-    /// Not a commit yet.
+    /// Not a commit yet, or a stash.
     var isHollow = false
     private static let columns = 8, step: CGFloat = 12
     private static let colors: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .brown, .indigo]
@@ -513,6 +626,7 @@ private struct GraphView: View {
 
 private struct CommitDetail: View {
     @ObservedObject var git: GitStore
+    let runner: GitActionRunner
 
     var body: some View {
         if let commit = git.commit {
@@ -520,22 +634,30 @@ private struct CommitDetail: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(commit.message.isEmpty ? "Senza messaggio" : commit.message).textSelection(.enabled)
-                            if commit.isMerge {
-                                Text("Merge commit: il diff è rispetto al primo parent (\(commit.parents[0].prefix(7))).")
+                            if let from = commit.comparedWith {
+                                Text("Confronto").fontWeight(.semibold)
+                                Text("Da \(from.prefix(7)) a \(commit.id.isEmpty ? "file attuali" : String(commit.id.prefix(7)))")
                                     .foregroundStyle(.secondary)
-                            }
-                            Text("\(commit.author) <\(commit.email)>, \(commit.date.formatted(date: .long, time: .shortened))")
+                                Button("Chiudi confronto") { git.endComparison() }
+                            } else {
+                                let isStash = git.history.first(where: { $0.id == commit.id })?.isStash == true
+                                Text(commit.message.isEmpty ? "Senza messaggio" : commit.message).textSelection(.enabled)
+                                if commit.isMerge, !isStash {
+                                    Text("Merge commit: il diff è rispetto al primo parent (\(commit.parents[0].prefix(7))).")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text("\(commit.author) <\(commit.email)>, \(commit.date.formatted(date: .long, time: .shortened))")
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                                HStack(spacing: 6) {
+                                    Text(commit.id).monospaced().lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                                    Button("Copia hash", systemImage: "doc.on.doc") { Store.copy(commit.id) }
+                                        .labelStyle(.iconOnly)
+                                        .buttonStyle(.borderless)
+                                        .help("Copia hash")
+                                }
                                 .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                            HStack(spacing: 6) {
-                                Text(commit.id).monospaced().lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                                Button("Copia hash", systemImage: "doc.on.doc") { Store.copy(commit.id) }
-                                    .labelStyle(.iconOnly)
-                                    .buttonStyle(.borderless)
-                                    .help("Copia hash")
                             }
-                            .foregroundStyle(.secondary)
                         }
                         .font(.callout)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -549,7 +671,12 @@ private struct CommitDetail: View {
                         List(selection: $git.selectedFile) {
                             Section("File cambiati (\(commit.files.count))") {
                                 ForEach(commit.files) { file in
-                                    ChangeRow(file: file, lines: file.lines).contextMenu { FileActions(git: git, file: file) }
+                                    ChangeRow(file: file, lines: file.lines, isBold: git.needsReview(file))
+                                        .contextMenu {
+                                            FileActions(git: git, file: file)
+                                            Divider()
+                                            GitFileMenu(git: git, id: file.id, run: runner.run)
+                                        }
                                 }
                             }
                         }

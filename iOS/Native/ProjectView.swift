@@ -6,14 +6,14 @@ struct ProjectView: View {
     let view: RemoteView
     @Environment(AppModel.self) private var model
     /// Chosen in the history and kept while the other sides are shown.
-    @State private var allBranches: Bool
+    @State private var scope: GitScope
     @State private var actions: FileActions
 
     init(session: MacSession, view: RemoteView) {
         self.session = session
         self.view = view
         _actions = State(initialValue: FileActions(session: session, project: view.project))
-        if case .git(_, let all) = view { _allBranches = State(initialValue: all) } else { _allBranches = State(initialValue: true) }
+        if case .git(_, let scope) = view { _scope = State(initialValue: scope) } else { _scope = State(initialValue: GitScope()) }
     }
 
     private enum Side: Hashable { case chats, files, git }
@@ -31,7 +31,7 @@ struct ProjectView: View {
             switch side {
             case .chats: model.turn(to: .project(project))
             case .files: model.turn(to: .files(project: project))
-            case .git: model.turn(to: .git(project: project, allBranches: allBranches))
+            case .git: model.turn(to: .git(project: project, scope: scope))
             }
         }
     }
@@ -56,7 +56,7 @@ struct ProjectView: View {
             Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: Side.chats) { ChatListView(session: session, project: project) }
             Tab("File", systemImage: "folder", value: Side.files) { FilesView(session: session, project: project, actions: actions) }
             Tab("Git", systemImage: "arrow.triangle.branch", value: Side.git) {
-                GitView(session: session, project: project, allBranches: $allBranches)
+                GitView(session: session, project: project, scope: $scope)
             }
         }
         // Here and not inside: what a tab says about the bar does not reach the navigation stack around it.
@@ -65,6 +65,6 @@ struct ProjectView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .primaryAction) { newItem } }
         .fileActions(actions)
-        .onChange(of: allBranches) { model.turn(to: .git(project: project, allBranches: allBranches)) }
+        .onChange(of: scope) { model.turn(to: .git(project: project, scope: scope)) }
     }
 }

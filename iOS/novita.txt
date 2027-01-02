@@ -1,5 +1,4 @@
-Scrivendo / compare l'elenco dei comandi di Claude in quella chat.
-Dal pulsante + si riprende un messaggio già inviato.
-Dal menu in alto a destra si può chiudere una chat; dopo un errore si può inviare di nuovo il messaggio o riprendere la chat.
-Nell'elenco delle chat c'è "Continua ultima chat".
-Per queste novità serve ClaudeCollection 1.20 o successivo sul Mac; il resto funziona dalla 1.17.
+Dal menu di un commit, di un branch, di un tag o di uno stash si fanno le stesse azioni del Mac: merge, rebase, cherry-pick, reset, pull request e altre.
+Nel grafo si cerca un testo e si scelgono i branch da mostrare, anche quelli remoti.
+Si confrontano due commit, o un commit con i file attuali, e si vede il file intero.
+Per queste novità serve ClaudeCollection 1.21 o successivo sul Mac; il resto funziona dalla 1.17.

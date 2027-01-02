@@ -23,7 +23,7 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - **Rinomina le chat** dalla matita in alto nella chat, con un doppio clic sul titolo o dal menu del tasto destro nella barra laterale e negli elenchi; il nome vale anche in Claude Code nel terminale
 - Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; si aggiorna da sola quando i file cambiano sul disco e la ricerca per nome risponde a ogni lettera; i file nascosti si mostrano dalle Impostazioni. Le stesse azioni sono nel menu del tasto destro dei progetti nella barra laterale; le cartelle scelte nelle Impostazioni, e quelle che le contengono, non si possono rinominare né cestinare da lì
 - Apre la cartella del progetto nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)
-- Vista **Git**: grafo dei branch e dei commit, che parte dalle modifiche non committate, con i file e il diff di ogni commit; due pulsanti fanno push e pull (il pull solo se è fast-forward). Mentre è aperta segue i cambiamenti sul disco e ogni minuto controlla con `git fetch` se sul remote ci sono novità
+- Vista **Git**: grafo dei branch e dei commit, che parte dalle modifiche non committate, con i file e il diff di ogni commit; due pulsanti fanno push e pull (il pull solo se è fast-forward). Con il clic destro su un commit, un branch, un tag, uno stash o un file si fanno merge, rebase, cherry-pick, revert, reset, checkout e stash, si apre la pagina sul remote e si creano fork e pull request; dalla barra si cercano i commit, si scelgono i branch e si gestiscono i remote. Mentre è aperta segue i cambiamenti sul disco e ogni minuto controlla con `git fetch` se sul remote ci sono novità
 - **App per iPhone e iPad**: è un'app nativa, installata con un programma di sideload. Collega più Mac in un'unica lista e mostra chat, file e stato Git in tempo reale; permette di scrivere a Claude e rispondere ai suoi consensi, e avvisa quando una chat aspetta una tua risposta. Vedi [Dal telefono](#dal-telefono)
 - **Raggiungibile da iPhone** (solo Mac): permette di aprire dall'app Claude dell'iPhone chat che lavorano in un progetto di questo Mac
 - Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera, che si cambiano nelle Impostazioni
@@ -52,12 +52,13 @@ Dal telefono si può:
 - iniziare una chat o riprenderne una salvata, rinominarla, cambiare modello e modalità di consenso (quella automatica sì, l'accesso completo no)
 - creare, rinominare, duplicare, spostare e mettere nel Cestino file e cartelle del progetto
 - fare push e pull, dopo una conferma
+- tenendo premuto un commit o un file della vista Git, o dal pulsante accanto al branch, fare le stesse azioni del Mac: merge, rebase, cherry-pick, reset, checkout, stash, fetch, fork, pull request e le altre; cercare nel grafo, scegliere i branch e confrontare due commit. Serve ClaudeCollection 1.21 o successivo sul Mac
 
 Con il `+` accanto al messaggio si allegano foto, scatti e file del telefono, fino a 10 per messaggio e 50 MB ciascuno, e i file visibili del progetto. Quelli del telefono vengono copiati sul Mac nella cartella degli allegati, da cui non vengono mai eliminati. Serve ClaudeCollection 1.19 o successivo sul Mac.
 
-Non ancora sul telefono: creare progetti, fare fetch dal remote su richiesta e Clawd. Sono funzioni che mancano ancora, non scelte.
+Non ancora sul telefono: creare progetti e Clawd. Sono funzioni che mancano ancora, non scelte.
 
-Restano sul Mac di proposito: l'accesso completo, la fiducia verso una cartella (una chat in una cartella non ancora approvata si apre dal Mac), il terminale incorporato, le anteprime HTML e i file nascosti. Eliminare un file va sempre nel Cestino, anche dal telefono.
+Restano sul Mac di proposito: l'accesso completo, la fiducia verso una cartella (una chat in una cartella non ancora approvata si apre dal Mac), il terminale incorporato, le anteprime HTML e i file nascosti. Della vista Git: eliminare i file nuovi non tracciati, che non passerebbero dal Cestino, cambiare l'autore dei commit per tutti i repository e il rebase interattivo, che si fa nel terminale. Eliminare un file va sempre nel Cestino, anche dal telefono.
 
 ### Installare l'app
 

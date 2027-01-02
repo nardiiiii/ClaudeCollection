@@ -1,6 +1,7 @@
 import SwiftUI
+import UIKit
 
-/// A branch, tag or remote branch beside a commit.
+/// A branch, tag, remote branch or stash beside a commit.
 struct ReferenceChip: View {
     let reference: RemoteCommitRow.Reference
     var isFull = false
@@ -9,6 +10,7 @@ struct ReferenceChip: View {
         switch reference.kind {
         case "branch": "arrow.triangle.branch"
         case "tag": "tag"
+        case "stash": "tray"
         default: "cloud"
         }
     }
@@ -17,6 +19,7 @@ struct ReferenceChip: View {
         switch reference.kind {
         case "branch": "Branch"
         case "tag": "Tag"
+        case "stash": "Stash"
         default: "Branch remoto"
         }
     }
@@ -50,30 +53,56 @@ struct GitUnavailable: View {
     }
 }
 
+/// What was searched for, and with which part of the history.
+struct GitSearch: Hashable {
+    let text: String
+    let scope: GitScope
+}
+
 /// The Git tab of a project: the branch, what is to push or pull, and the history as a graph.
 struct GitView: View {
     let session: MacSession
     let project: String
-    @Binding var allBranches: Bool
+    @Binding var scope: GitScope
     @Environment(AppModel.self) private var model
     /// The last history received: the Mac drops it while another view is open, and the rows must not flash back.
     @State private var kept: RemoteGit?
     /// The push or pull the user is asked about, with the values shown in the question.
     @State private var asked: Move?
+    @State private var runner: GitRunner
+    @State private var query = ""
+    @State private var found: Found?
+    @State private var problem: String?
+    /// The search on its way, so that the same one is not asked twice.
+    @State private var running: GitSearch?
 
     struct Move {
         let isPush: Bool, branch: String, upstream: String, count: Int
     }
 
-    init(session: MacSession, project: String, allBranches: Binding<Bool>) {
+    private struct Found: Equatable {
+        let search: GitSearch
+        let rows: [RemoteCommitRow]
+        let count: Int
+    }
+
+    init(session: MacSession, project: String, scope: Binding<GitScope>) {
         self.session = session
         self.project = project
-        _allBranches = allBranches
+        _scope = scope
+        _runner = State(initialValue: GitRunner(session: session, project: project, scope: scope))
     }
 
     /// The history may still be the one of another view: only the one in front counts.
     private var current: RemoteGit? {
-        session.view == .git(project: project, allBranches: allBranches) && session.git?.isLoaded == true ? session.git : nil
+        session.view == .git(project: project, scope: scope) && session.git?.isLoaded == true ? session.git : nil
+    }
+
+    /// Filters beyond all and current branches, and search, are only there when the Mac has the feature.
+    private var hasFeature: Bool { session.features.contains("gitActions") }
+
+    private var search: GitSearch {
+        GitSearch(text: query.trimmingCharacters(in: .whitespacesAndNewlines), scope: scope)
     }
 
     var body: some View {
@@ -88,6 +117,8 @@ struct GitView: View {
         .onChange(of: current.map(ObjectIdentifier.init), initial: true) { _, _ in
             if let current { kept = current }
         }
+        .task(id: search) { await searchAfterPause() }
+        .gitActions(runner)
     }
 
     @ViewBuilder private var waiting: some View {
@@ -115,18 +146,31 @@ struct GitView: View {
 
     private func list(_ git: RemoteGit) -> some View {
         let head = git.fields.head?.commit, count = git.fields.fileCount
-        return List {
-            header(git).listRowSeparator(.hidden).listRowInsets(Self.insets)
-            ForEach(git.rows) { row in
-                CommitRow(mac: session.id, project: project, allBranches: allBranches, row: row, isCurrent: row.id == head, fileCount: count)
-                    .equatable()
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(Self.insets)
+        let isSearching = !search.text.isEmpty
+        return ScrollViewReader { proxy in
+            List {
+                header(git).listRowSeparator(.hidden).listRowInsets(Self.insets)
+                if isSearching {
+                    results.listRowSeparator(.hidden).listRowInsets(Self.insets)
+                } else {
+                    ForEach(git.rows) { row in
+                        CommitRow(mac: session.id, project: project, scope: scope, row: row, isCurrent: row.id == head, fileCount: count,
+                                  onActions: session.canActOnGit ? { runner.open(.step(row.id), title: row.subject) } : nil)
+                            .equatable()
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(Self.insets)
+                    }
+                    tail(git).listRowSeparator(.hidden).listRowInsets(Self.insets)
+                }
             }
-            tail(git).listRowSeparator(.hidden).listRowInsets(Self.insets)
+            .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, 0)
+            .onChange(of: runner.scrollTarget) { _, id in
+                guard let id else { return }
+                withAnimation { proxy.scrollTo(id, anchor: .top) }
+                runner.scrollTarget = nil
+            }
         }
-        .listStyle(.plain)
-        .environment(\.defaultMinListRowHeight, 0)
         .confirmationDialog(asked?.isPush == false ? "Ricevere i commit?" : "Inviare i commit?", isPresented: isAsking, titleVisibility: .visible, presenting: asked) { move in
             Button(move.isPush ? "Push" : "Pull") {
                 model.act(move.isPush ? "git.push" : "git.pull", ["project": project, "branch": move.branch, "confirmed": true], on: session)
@@ -142,16 +186,49 @@ struct GitView: View {
         Binding(get: { asked != nil }, set: { if !$0 { asked = nil } })
     }
 
+    /// The rows found by the search, without the graph: they are not next to each other.
+    @ViewBuilder private var results: some View {
+        if let problem, found == nil {
+            Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary).padding(.vertical, 12)
+        } else if let found, found.search == search {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(found.count == 1 ? "1 risultato" : "\(found.count) risultati").font(.callout).foregroundStyle(.secondary)
+                if found.count > found.rows.count {
+                    Text("Mostrati i primi \(found.rows.count)").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 8)
+            ForEach(found.rows) { row in
+                CommitRow(mac: session.id, project: project, scope: scope, row: row, isCurrent: false, fileCount: 0, showsGraph: false,
+                          onActions: session.canActOnGit ? { runner.open(.step(row.id), title: row.subject) } : nil)
+                    .equatable()
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(Self.insets)
+            }
+        } else {
+            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
+        }
+    }
+
     /// The branch, what is to push or pull, and the filter of the history.
     private func header(_ git: RemoteGit) -> some View {
         let fields = git.fields, head = fields.head, transfer = git.transfer
         let busy = transfer?.isRunning == true
-        let acting = session.acting.contains { $0.name == "git.push" || $0.name == "git.pull" }
+        let acting = session.acting.contains { ["git.push", "git.pull", "git.begin", "git.perform"].contains($0.name) }
         let canMove = session.canWrite && session.isLinked && head?.kind == "branch" && !busy && !acting
         let branch = head?.name ?? "", short = head?.commit.map { String($0.prefix(7)) } ?? ""
         return VStack(alignment: .leading, spacing: 8) {
-            Label(head?.name ?? "Detached HEAD su \(short)", systemImage: "arrow.triangle.branch")
-                .font(.headline)
+            HStack(alignment: .firstTextBaseline) {
+                Label(head?.name ?? "Detached HEAD su \(short)", systemImage: "arrow.triangle.branch")
+                    .font(.headline)
+                Spacer(minLength: 8)
+                if session.canActOnGit {
+                    Button { runner.open(.repository, title: "Repository") } label: {
+                        Image(systemName: "ellipsis.circle").font(.title3)
+                    }
+                    .accessibilityLabel("Repository")
+                }
+            }
             if let up = fields.upstream {
                 if let ahead = up.ahead, let behind = up.behind {
                     if ahead == 0 && behind == 0 {
@@ -181,7 +258,20 @@ struct GitView: View {
                 }
             }
             if let operation = fields.operation {
-                Label("\(operation) in corso", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                if session.canActOnGit {
+                    Button { runner.open(.operation, title: "Operazione in corso") } label: {
+                        Label("\(operation) in corso", systemImage: "exclamationmark.triangle")
+                    }
+                    .foregroundStyle(.orange)
+                } else {
+                    Label("\(operation) in corso", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
+            }
+            if acting {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Operazione in corso…")
+                }
             }
             if fields.problem != nil {
                 Label("Non aggiornato", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
@@ -208,17 +298,102 @@ struct GitView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
             }
-            Picker("Branch", selection: $allBranches) {
-                Text("Tutti i branch").tag(true)
-                Text("Solo branch corrente").tag(false)
+            if let picked = runner.picked {
+                HStack(spacing: 8) {
+                    Label("Confronto: scelto \(String(picked.prefix(7)))", systemImage: "arrow.left.arrow.right")
+                    Spacer(minLength: 8)
+                    Button("Togli") { runner.picked = nil }.buttonStyle(.bordered)
+                }
+                .font(.callout)
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .fixedSize()
+            HStack(spacing: 8) {
+                branchMenu(fields)
+                if hasFeature {
+                    TextField("Cerca nel grafo", text: $query)
+                        .textFieldStyle(.roundedBorder)
+                        .submitLabel(.search)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onSubmit { Task { await find(search) } }
+                }
+            }
         }
         .labelStyle(CloseLabel())
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// All, the current branch, and with the feature the remote branches and a choice of them.
+    private func branchMenu(_ fields: RemoteGitFields) -> some View {
+        let only = scope.only
+        let label: String = if only.count == 1 {
+            fields.branches.first { $0.id == only[0] }?.name ?? "1 branch"
+        } else if only.count > 1 {
+            "\(only.count) branch"
+        } else {
+            scope.allBranches ? "Tutti i branch" : "Solo branch corrente"
+        }
+        return Menu {
+            choiceButton("Tutti i branch", only.isEmpty && scope.allBranches) {
+                scope.allBranches = true
+                scope.only = []
+            }
+            choiceButton("Solo branch corrente", only.isEmpty && !scope.allBranches) {
+                scope.allBranches = false
+                scope.only = []
+            }
+            if hasFeature {
+                Toggle("Mostra branch remoti", isOn: $scope.remoteBranches)
+                Menu("Scegli i branch") {
+                    ForEach(fields.branches) { branch in
+                        Toggle(branch.name, isOn: Binding(
+                            get: { scope.only.contains(branch.id) },
+                            set: { on in
+                                if on { scope.only.append(branch.id) } else { scope.only.removeAll { $0 == branch.id } }
+                            }))
+                    }
+                }
+            }
+        } label: {
+            Label(label, systemImage: "line.3.horizontal.decrease.circle")
+                .font(.callout)
+        }
+        .fixedSize()
+    }
+
+    private func choiceButton(_ title: String, _ isSelected: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if isSelected { Label(title, systemImage: "checkmark") } else { Text(title) }
+        }
+    }
+
+    /// Waits a moment after typing, as the search is asked of the Mac.
+    private func searchAfterPause() async {
+        let key = search
+        guard !key.text.isEmpty else {
+            found = nil
+            problem = nil
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        await find(key)
+    }
+
+    private func find(_ key: GitSearch) async {
+        guard !key.text.isEmpty, session.isLinked, running != key, found?.search != key else { return }
+        running = key
+        defer { running = nil }
+        do {
+            let result = try await session.findInGit(key.text, scope: key.scope, project: project)
+            guard search == key else { return }
+            found = Found(search: key, rows: result.rows, count: result.count)
+            problem = nil
+        } catch {
+            guard search == key else { return }
+            found = nil
+            problem = MacSession.words(for: error)
+        }
     }
 
     /// What the history says about itself: a problem, nothing at all, or how to ask for more.
@@ -256,31 +431,39 @@ private struct CloseLabel: LabelStyle {
 
 /// One commit of the history, or the uncommitted changes. Kept to one view: the list may hold many.
 struct CommitRow: View, Equatable {
-    let mac: String, project: String, allBranches: Bool
+    let mac: String, project: String
+    let scope: GitScope
     let row: RemoteCommitRow
     let isCurrent: Bool
     let fileCount: Int
+    var showsGraph = true
+    /// Nil when the Mac does not let this phone act on Git.
+    var onActions: (() -> Void)?
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
 
     static func == (a: CommitRow, b: CommitRow) -> Bool {
-        a.mac == b.mac && a.project == b.project && a.allBranches == b.allBranches
+        a.mac == b.mac && a.project == b.project && a.scope == b.scope
             && a.row == b.row && a.isCurrent == b.isCurrent && a.fileCount == b.fileCount
+            && a.showsGraph == b.showsGraph && (a.onActions == nil) == (b.onActions == nil)
     }
 
     var body: some View {
         let isUncommitted = row.id == "uncommitted"
+        let isStash = row.references.contains { $0.kind == "stash" }
         // With the largest texts what stands side by side would be cut to nothing.
         let isLarge = textSize.isAccessibilitySize
         let line = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
         Button {
             let view: RemoteView = isUncommitted
-                ? .changes(project: project, allBranches: allBranches)
-                : .commit(project: project, allBranches: allBranches, id: row.id)
+                ? .changes(project: project, scope: scope)
+                : .commit(project: project, scope: scope, id: row.id)
             model.path.append(Place(mac: mac, view: view))
         } label: {
             HStack(spacing: 12) {
-                GraphColumn(row: row, isCurrent: isCurrent, isHollow: isUncommitted)
+                if showsGraph {
+                    GraphColumn(row: row, isCurrent: isCurrent, isHollow: isUncommitted || isStash)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     if isUncommitted {
                         Text("Uncommitted changes").foregroundStyle(.secondary)
@@ -315,5 +498,14 @@ struct CommitRow: View, Equatable {
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
+        .swipeActions(edge: .trailing) {
+            if let onActions { Button("Azioni", systemImage: "ellipsis") { onActions() } }
+        }
+        .contextMenu {
+            if let onActions { Button("Azioni…", systemImage: "ellipsis.circle") { onActions() } }
+            if !isUncommitted {
+                Button("Copia hash", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.id }
+            }
+        }
     }
 }

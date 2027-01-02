@@ -28,6 +28,16 @@ static class Icons
         _ => Settings,
     };
     public const string File = "\uE8A5", Delete = "\uE74D", Show = "\uE890", Paste = "\uE77F", Open = "\uE8A7", Keyboard = "\uE765", Undo = "\uE7A7";
+
+    /// The icons of the menus of the Git view, by the SF Symbol the engine names; none for any other.
+    public static string? ForMenu(string symbol) => symbol switch
+    {
+        "globe" => Globe, "doc.on.doc" => Copy, "tag" => Tag, "trash" => Delete, "pencil" => Edit, "plus" => Add, "cloud" => Cloud,
+        "arrow.up" => Up, "arrow.down" or "arrow.down.to.line" => ToBottom, "arrow.uturn.backward" or "arrow.uturn.left" or "arrow.counterclockwise" => Undo,
+        "checklist" => Checklist, "person" or "person.2" => People, "info.circle" => Info, "xmark.circle" => Close, "archivebox" => Package,
+        "doc.text" => File, "checkmark.circle" => CheckCircle, "circle" => Empty, "line.3.horizontal.decrease" => Filter, "play" or "forward" => Right,
+        _ => null,
+    };
 }
 
 /// Short ways to build controls: there are no XAML files.

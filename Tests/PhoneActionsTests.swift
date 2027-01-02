@@ -234,4 +234,59 @@ import Testing
         for _ in 0..<500 where !content.transfers.all.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         #expect(try other.git("log", "--format=%s", "main") == "due\nuno")
     }
+
+    private func repository() throws -> (TemporaryRepository, PhoneContent, String) {
+        let repo = try TemporaryRepository()
+        try repo.git("config", "user.name", "T")
+        try repo.git("config", "user.email", "t@example.com")
+        try repo.git("config", "commit.gpgsign", "false")
+        let project = Project(name: "R", path: repo.path, root: "/", location: "", isContainer: false, chats: [])
+        var source = PhoneSource(projects: { [project] })
+        source.gitRecords = defaults
+        return (repo, PhoneContent(source: source), PhoneContent.id(repo.path))
+    }
+
+    /// The phone shows the question, but it is the Mac that must not act without an answer, nor from another place.
+    @Test func aGitActionNeedsItsQuestionAndStartsFromWhereItWasAsked() async throws {
+        let (repo, content, project) = try repository()
+        try repo.commit("uno")
+        try repo.commit("due")
+        let actions = PhoneActions(content: content, defaults: defaults), latest = try repo.git("rev-parse", "HEAD")
+        let action = GitAction(kind: .reset, commit: try repo.git("rev-parse", "HEAD~1")).json
+        func run(_ name: String, _ more: JSONObject = [:]) async throws -> JSONObject { try await act(name, ["project": project, "action": action].merging(more) { $1 }, with: actions) }
+        let answer = try await run("git.begin"), form = GitForm(try #require((answer["result"] as? JSONObject)?["form"] as? JSONObject)), head = try #require(form.head)
+        #expect(try repo.git("rev-parse", "HEAD") == latest)
+        #expect(try await run("git.perform", ["values": ["mode": "hard"], "head": head])["code"] as? String == "needsConfirmation")
+        #expect(try await run("git.perform", ["values": ["mode": "hard"], "confirmed": true])["code"] as? String == "needsConfirmation")
+        #expect(try repo.git("rev-parse", "HEAD") == latest)
+        #expect(try await run("git.perform", ["values": ["mode": "hard"], "head": head, "confirmed": true])["state"] as? String == "done")
+        #expect(try repo.git("log", "--format=%s") == "uno")
+    }
+
+    /// From a phone files only go to the Trash, and the configuration of the Mac is not its business.
+    @Test func whatIsOnlyForTheMacIsNeitherOfferedNorDone() async throws {
+        let (repo, content, project) = try repository()
+        try repo.commit("uno")
+        try repo.write("a", to: "nuovo.txt")
+        let actions = PhoneActions(content: content, defaults: defaults)
+        #expect(try await act("git.perform", ["project": project, "action": GitAction(kind: .cleanFiles).json, "values": [:] as JSONObject, "confirmed": true], with: actions)["code"] as? String == "notAllowed")
+        #expect(FileManager.default.fileExists(atPath: repo.path + "/nuovo.txt"))
+        for values in [["step": "uncommitted"], [:], ["file": "unstaged\0nuovo.txt"]] {
+            let answer = await content.answer("/api/git/menu", values.merging(["project": project]) { $1 })
+            let text = String(decoding: answer.body, as: UTF8.self)
+            #expect(text.contains("\"action\""))
+            #expect(!text.contains("cleanFiles") && !text.contains("globalUser") && !text.contains(repo.path) && !text.contains(repo.path.replacingOccurrences(of: "/", with: "\\/")))
+        }
+    }
+
+    /// The names of the steps become arguments of Git.
+    @Test func aStepThatIsNotInTheGraphIsRefused() async throws {
+        let (repo, content, project) = try repository()
+        try repo.commit("uno")
+        let actions = PhoneActions(content: content, defaults: defaults)
+        #expect(try await act("git.begin", ["project": project, "action": GitAction(kind: .compareFiles, commit: "--output=x").json], with: actions)["code"] as? String == "changed")
+        for values in [["commit": "--output=x"], ["commit": try repo.git("rev-parse", "HEAD"), "with": "--output=x"]] {
+            #expect(await content.answer("/api/git", values.merging(["project": project]) { $1 }).status.hasPrefix("404"))
+        }
+    }
 }

@@ -17,7 +17,11 @@ enum Launcher {
         var parts = [shellQuote(claudeBinary)] + args.map(shellQuote)
         let flags = extraFlags.trimmingCharacters(in: .whitespaces)
         if !flags.isEmpty { parts.append(flags) }
-        let cmd = "cd \(shellQuote(projectPath)) && clear && \(parts.joined(separator: " "))"
+        run("cd \(shellQuote(projectPath)) && clear && \(parts.joined(separator: " "))", in: terminal)
+    }
+
+    /// Runs a shell command in a new window of Terminal or iTerm.
+    static func run(_ cmd: String, in terminal: TerminalApp) {
         let script: String
         switch terminal {
         case .app:

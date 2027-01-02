@@ -9,10 +9,13 @@ enum GitError: Error, Equatable {
     case notOnThisMac
     case timedOut
     case failed(String)
+    /// Said by the app and not by Git: shown as it is.
+    case refused(String)
 }
 
 /// Runs the user's own Git. A repository can name programs that Git starts even while reading, so every command goes
-/// through here. Only `transfer` and `fetch` write and use the network. See contracts/git-commands.md of specs/004-git-view.
+/// through here. Only `transfer`, `act` and `fetch` write and use the network. See contracts/git-commands.md of specs/004-git-view
+/// and contracts/git-actions.md of specs/013-git-actions.
 struct GitCommand: Sendable {
     static let minimumVersion = "2.31"
 
@@ -129,12 +132,27 @@ struct GitCommand: Sendable {
     /// filters and hooks of the repository: without them Git LFS, for example, would leave its placeholders in the files.
     func transfer(_ kind: Transfer) async throws {
         // Only a simple advance: nothing is merged, and no conflict can be left behind.
-        let arguments = kind == .push ? ["push"] : ["pull", "--no-rebase", "--ff-only"]
+        try await act(kind == .push ? ["push"] : ["pull", "--no-rebase", "--ff-only"])
+    }
+
+    /// One step of what the user asked for from a menu: as `transfer`, only after a click. The names in `arguments` must have
+    /// gone through `GitStore.safe`, or they could pass for options.
+    @discardableResult
+    func act(_ arguments: [String]) async throws -> String {
         // Programs that stay on after Git would keep its output open.
         let options = ["--no-pager", "-C", folder, "-c", "core.fsmonitor=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
+        var env = try await transferEnvironment()
+        // The messages Git proposes are taken as they are: nobody could close the editor.
+        env["GIT_EDITOR"] = ":"
+        env["GIT_SEQUENCE_EDITOR"] = ":"
         // Long, because of large files and of the window where the user signs in.
-        let output = try await Self.execute(binary, options + arguments, environment: try await transferEnvironment(), input: nil, timeout: 600)
-        guard output.status == 0 else { throw GitError.failed(output.errorText.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        let output = try await Self.execute(binary, options + arguments, environment: env, input: nil, timeout: 600)
+        guard output.status == 0 else {
+            // Conflicts are told on the normal output.
+            let text = [output.text, output.errorText].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            throw GitError.failed(text.joined(separator: "\n"))
+        }
+        return output.text
     }
 
     private func transferEnvironment() async throws -> [String: String] {
@@ -204,18 +222,37 @@ struct GitCommand: Sendable {
 
     /// Why sending or receiving failed, for the user.
     static func explanation(of error: Error) -> String {
+        if case .refused(let text)? = error as? GitError { return text }
         guard case .failed(let text)? = error as? GitError else {
             return error as? GitError == .timedOut ? "Git non ha finito in tempo ed è stato fermato." : error.localizedDescription
         }
         func has(_ parts: String...) -> Bool { parts.contains { text.contains($0) } }
+        if has("CONFLICT (", "could not apply", "after resolving the conflicts") {
+            return "Ci sono conflitti: i file sono tra le modifiche non committate. Risolvili, anche chiedendolo a Claude nella chat, e poi scegli Continua dal menu Repository della barra; oppure interrompi l'operazione dallo stesso menu."
+        }
+        if has("stale info") {
+            return "Il branch remoto è cambiato dopo l'ultimo fetch: il push forzato è stato rifiutato per non cancellare il lavoro di altri."
+        }
+        if has("is not fully merged") {
+            return "Il branch ha commit che non sono in nessun altro: eliminandolo si perderebbero. Se è quello che vuoi, riprova con l'eliminazione forzata."
+        }
+        if has("used by worktree", "checked out at") { return "Il branch è in uso in un'altra cartella di lavoro (worktree) dello stesso repository." }
+        if has("index.lock") { return "Un altro programma sta usando il repository, forse Claude in una chat. Aspetta che finisca e riprova." }
+        if has("Author identity unknown", "Please tell me who you are") {
+            return "Git non sa chi è l'autore dei commit. Imposta nome ed email dal menu Repository della barra."
+        }
+        if has("No local changes to save") { return "Non c'è niente da mettere da parte." }
+        if has("nothing to commit", "The previous cherry-pick is now empty", "nothing added to commit") {
+            return "Non resta nessuna modifica da mettere in un commit: il contenuto c'è già. Se l'operazione è rimasta in corso, saltala o interrompila dal menu Repository."
+        }
         if has("(fetch first)", "(non-fast-forward)") {
-            return "Il remote ha commit che qui mancano. Prima serve un pull con merge o rebase: puoi chiederlo a Claude nella chat."
+            return "Il remote ha commit che qui mancano. Prima serve un pull, un merge o un rebase: li trovi nel menu del branch remoto, sul grafo."
         }
         if has("Not possible to fast-forward", "Diverging branches") {
-            return "Il branch locale e quello remoto sono divergenti: serve un merge o un rebase. L'app non lo fa da sola: puoi chiederlo a Claude nella chat."
+            return "Il branch locale e quello remoto sono divergenti: serve un merge o un rebase. Li trovi nel menu del branch remoto, sul grafo."
         }
-        if has("would be overwritten by merge") {
-            return "Alcuni file con modifiche non committate verrebbero sovrascritti. Fai prima un commit o uno stash."
+        if has("would be overwritten by", "You have unstaged changes", "contains uncommitted changes", "your local changes would be") {
+            return "Alcuni file con modifiche non committate verrebbero sovrascritti o impediscono l'operazione. Fai prima un commit o uno stash."
         }
         if has("Authentication failed", "could not read Username", "could not read Password", "Permission denied (publickey") {
             return "Il remote non ha accettato l'accesso. Esegui una volta git push o git pull nel terminale per accedere, poi riprova."
@@ -380,12 +417,21 @@ struct GitCommand: Sendable {
 
     private static let queue = DispatchQueue(label: "git", qos: .userInitiated, attributes: .concurrent)
 
+    /// A command holds a thread and needs up to two more for its pipes. The system gives 64 in all: without a limit, many
+    /// commands at once would take them all and wait for each other forever.
+    private static let commands: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 16
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+
     private static func execute(_ binary: String, _ arguments: [String], environment: [String: String]?, input: Data?,
                                 timeout: TimeInterval = GitCommand.timeout) async throws -> Output {
         let running = Running()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                queue.async {
+                commands.addOperation {
                     continuation.resume(with: Result { try wait(running, binary, arguments, environment, input, timeout) })
                 }
             }

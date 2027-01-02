@@ -13,13 +13,15 @@ final class PhoneTransfers: ObservableObject {
     @Published private(set) var all: [String: State] = [:]
 
     func start(_ kind: GitCommand.Transfer, git: GitCommand, root: String, then: @escaping () -> Void) throws {
-        if let state = all[root], state.problem == nil { throw EngineError(code: "busy", message: "Un invio o una ricezione è già in corso.") }
+        if GitStore.working.contains(root) { throw EngineError(code: "busy", message: "Un invio o una ricezione è già in corso.") }
         all[root] = State(kind: kind)
+        GitStore.working.insert(root)
         Task {
             do {
                 try await git.transfer(kind)
                 all[root] = nil
             } catch { all[root]?.problem = GitCommand.explanation(of: error) }
+            GitStore.working.remove(root)
             then()
         }
     }
@@ -298,6 +300,7 @@ final class PhoneActions {
     // MARK: Git
 
     private func git(_ name: String, _ p: Params, _ project: Project, _ check: () throws -> Void) async throws -> JSONObject {
+        if name == "git.begin" || name == "git.perform" { return try await gitAction(name, p, project, check) }
         do {
             let (git, repository, _) = try await GitCommand.open(project.path, binary: try await GitCommand.locate())
             let root = repository.root
@@ -312,5 +315,44 @@ final class PhoneActions {
             try content.transfers.start(kind, git: git, root: root) { [source = content.source] in source.gitChanged(root) }
             return [:]
         } catch let error as GitError { throw EngineError(code: "failed", message: error.explanation) }
+    }
+
+    /// An action chosen from the menus of the Git view: what it asks first (`git.begin`), then the action itself. The question is
+    /// the confirmation: an action that has one does nothing without going through `git.perform`.
+    private func gitAction(_ name: String, _ p: Params, _ project: Project, _ check: () throws -> Void) async throws -> JSONObject {
+        let action = try GitBridge.action(p)
+        guard !PhoneContent.macOnly.contains(action.kind), let store = await content.gitStore(project, ["stashes": "1"]) else {
+            throw EngineError(code: "notAllowed", message: "Questo si può fare solo sul Mac.")
+        }
+        defer { store.hide(project.path) }
+        // The steps come from the phone, and become arguments of Git.
+        if let commit = action.commit, !store.history.contains(where: { $0.id == commit && !$0.isUncommitted }) {
+            throw EngineError(code: "changed", message: "Il commit non è più nel grafo: controlla e riprova.")
+        }
+        do {
+            try check()
+            var outcome = GitOutcome.none
+            if name == "git.begin" {
+                switch try await store.begin(action) {
+                case .form(var form):
+                    form.fields.removeAll { $0.id == "interactive" } // it needs the terminal
+                    return ["form": form.json]
+                case .done(let done): outcome = done
+                }
+            } else {
+                guard var values = p.values["values"] as? [String: String] else { throw EngineError.invalid("values") }
+                values["interactive"] = nil
+                // The place read from the form: without it the branch may have moved unseen.
+                let head = p.values["head"] as? String
+                guard p.bool("confirmed") == true, head != nil || !GitStore.usesHead(action.kind) else { throw EngineError(code: "needsConfirmation", message: "Serve una conferma.") }
+                outcome = try await store.perform(action, values: values, head: head)
+            }
+            if let root = store.repository?.root { content.source.gitChanged(root) }
+            if case .reveal(let path) = outcome { outcome = .message(title: "Archivio creato", text: "È nella cartella Download del Mac: \(URL(fileURLWithPath: path).lastPathComponent)") }
+            return ["outcome": outcome.json]
+        } catch let error as GitError {
+            if let root = store.repository?.root { content.source.gitChanged(root) } // conflicts are left in the files
+            throw EngineError(code: "git", message: GitCommand.explanation(of: error))
+        }
     }
 }

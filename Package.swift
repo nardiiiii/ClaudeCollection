@@ -25,7 +25,7 @@ func engine() -> Package { Package(
                 + ["ChatManager", "ClaudeLocator", "ClaudeProcess", "ClaudeProtocol", "ClawdDoing", "CodeTokens", "FileDiff", "LiveChat", "MessageAttachments",
                    "PromptHistory", "ShellOutput", "SlashSearch", "ToolDescription", "ToolDetails", "TranscriptReader"].map { "Chat/\($0).swift" }
                 + ["Forecast", "LimitRow", "LimitStore", "LimitsText", "WeekLines"].map { "Limits/\($0).swift" }
-                + ["GitCommand", "GitGraph", "GitParser", "GitStore"].map { "Git/\($0).swift" },
+                + ["GitActionModels", "GitActions", "GitCommand", "GitGraph", "GitMenu", "GitParser", "GitSite", "GitStore"].map { "Git/\($0).swift" },
             swiftSettings: [swift5, .define("ENGINE")]),
         .executableTarget(name: "collection-engine", dependencies: ["ClaudeCollection"], path: "EngineMain/Main", swiftSettings: [swift5]),
         .testTarget(
@@ -33,7 +33,7 @@ func engine() -> Package { Package(
             dependencies: ["ClaudeCollection"],
             path: "Tests",
             sources: ["Support", "ChatManagerTests", "ClaudeLocatorTests", "ClaudeProtocolTests", "ClawdDoingTests", "EngineTests", "FileDiffTests", "ForecastTests",
-                      "GitCommandTests", "GitGraphTests", "GitParserTests", "GitStoreTests", "LimitStoreTests", "LiveChatTests", "SessionScannerTests", "TranscriptReaderTests"].map { "\($0).swift" },
+                      "GitActionsTests", "GitCommandTests", "GitGraphTests", "GitParserTests", "GitStoreTests", "LimitStoreTests", "LiveChatTests", "SessionScannerTests", "TranscriptReaderTests"].map { "\($0).swift" },
             resources: [.copy("Fixtures")],
             swiftSettings: [swift5, .define("ENGINE")]),
     ]

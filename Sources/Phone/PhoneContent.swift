@@ -18,6 +18,8 @@ struct PhoneSource {
     /// What the Mac shows must follow what a phone did.
     var filesChanged: () -> Void = {}
     var gitChanged: (_ root: String) -> Void = { _ in }
+    /// Where the Mac keeps reviews, sites and issues of the repositories.
+    var gitRecords: UserDefaults = .standard
     var trash: (URL) throws -> Void = { try FileOps.trash([$0]) }
 
     @MainActor var openChats: [LiveChat] { manager?.chats ?? [] }
@@ -84,6 +86,8 @@ final class PhoneContent {
         case "/api/file": return await file(project, v)
         case "/api/search": return await find(project, v["text"] ?? "")
         case "/api/git": return await git(project, v)
+        case "/api/git/menu": return await gitMenu(project, v)
+        case "/api/git/find": return await gitFind(project, v)
         default: return Self.notFound
         }
     }
@@ -311,37 +315,116 @@ final class PhoneContent {
 
     // MARK: Git
 
-    /// A store of its own for each request, so that nothing changes in the Git view of the Mac.
-    private func git(_ project: Project, _ v: [String: String]) async -> Answer {
-        guard let defaults = UserDefaults(suiteName: Self.gitDefaults) else { return Self.notFound }
-        let store = GitStore(defaults: defaults), bridge = GitBridge(store: store) { _, _ in }
+    /// The choices of a phone about the graph.
+    static func choose(_ v: [String: String], in store: GitStore) {
         store.showsAllBranches = v["all"] != "0"
+        store.showsRemoteBranches = v["remotes"] != "0"
+    }
+    static func filter(_ v: [String: String]) -> Set<String> { Set((v["only"] ?? "").split(separator: "\n").map(String.init)) }
+
+    /// A store of its own for each request, so that nothing changes in the Git view of the Mac. Once its history is read.
+    func gitStore(_ project: Project, _ v: [String: String]) async -> GitStore? {
+        guard let defaults = UserDefaults(suiteName: Self.gitDefaults) else { return nil }
+        // The apps before the actions would take a stash for a branch.
+        let store = GitStore(defaults: defaults, showsStashes: v["stashes"] == "1", records: source.gitRecords, marksSeenFiles: false)
+        Self.choose(v, in: store)
         store.show(project.path)
-        defer { store.hide(project.path) }
-        func wait(_ isDone: () -> Bool) async {
-            let end = ContinuousClock.now + .seconds(20)
-            while !isDone(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(15)) }
+        await Self.wait { if case .unavailable = store.phase { true } else { store.phase == .ready && store.isHistoryLoaded } }
+        return store
+    }
+
+    private static func wait(_ isDone: () -> Bool) async {
+        let end = ContinuousClock.now + .seconds(20)
+        while !isDone(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(15)) }
+    }
+
+    /// Chosen by a phone, it becomes an argument of Git: only the name of a step already listed may pass.
+    private static func step(_ id: String?, in store: GitStore) -> String? {
+        id.flatMap { id in store.history.contains { $0.id == id && !$0.isUncommitted } ? id : nil }
+    }
+
+    /// Opens a commit, or its comparison with another one (`with`) or with the `files` on disk.
+    private func openCommit(_ v: [String: String], in store: GitStore) async -> Bool {
+        guard let id = Self.step(v["commit"], in: store) else { return false }
+        store.selectedCommit = id
+        if let other = v["with"] {
+            guard let other = other == "files" ? "" : Self.step(other, in: store) else { return false }
+            store.compare(id, with: other.isEmpty ? nil : other)
         }
-        await wait { if case .unavailable = store.phase { true } else { store.phase == .ready && store.isHistoryLoaded } }
-        if let commit = v["commit"] {
-            // It becomes an argument of Git: only the name of a commit already listed may pass.
-            guard store.history.contains(where: { $0.id == commit && !$0.isUncommitted }) else { return Self.notFound }
-            store.selectedCommit = commit
-            await wait { store.commit != nil || store.commitProblem != nil }
+        await Self.wait { store.commit != nil || store.commitProblem != nil }
+        return true
+    }
+
+    private func git(_ project: Project, _ v: [String: String]) async -> Answer {
+        guard let store = await gitStore(project, v) else { return Self.notFound }
+        let bridge = GitBridge(store: store) { _, _ in }
+        defer { store.hide(project.path) }
+        if v["commit"] != nil {
+            guard await openCommit(v, in: store) else { return Self.notFound }
             if let file = v["file"] {
                 store.selectedFile = file
-                await wait { store.fileContent.map { $0 != .loading } ?? true }
+                if let path = store.commit?.files.first(where: { $0.id == file })?.path {
+                    if v["mode"] == "whole" { store.showWholeFile(path) } else if v["mode"] == "current" { store.compareWithCurrent(path) }
+                }
+                await Self.wait { store.fileContent.map { $0 != .loading } ?? true }
             }
             return .json(bridge.snapshot(rows: 0))
         }
         if let change = v["change"] {
             guard let found = store.status?.changes.first(where: { $0.id == change }), !Self.isSecret(found.path, isUntracked: found.isUntracked) else { return Self.notFound }
             store.selectedChange = change
-            await wait { store.changeContent.map { $0 != .loading } ?? false }
+            await Self.wait { store.changeContent.map { $0 != .loading } ?? false }
             return .json(Self.withoutSecrets(bridge.snapshot(rows: 0)))
         }
         for file in store.changesByGroup.flatMap(\.files).filter(\.isUntracked).prefix(100) { await store.countLines(of: file) }
         return .json(Self.withoutSecrets(bridge.snapshot(rows: min(max(v["rows"].flatMap(Int.init) ?? 200, 1), 10_000))))
+    }
+
+    private static let maxFound = 200
+
+    private func gitFind(_ project: Project, _ v: [String: String]) async -> Answer {
+        guard let store = await gitStore(project, v) else { return Self.notFound }
+        defer { store.hide(project.path) }
+        let places = store.places(of: v["text"] ?? "")
+        return .json(["rows": places.prefix(Self.maxFound).map { GitBridge.row(store.history[$0]) }, "count": places.count])
+    }
+
+    /// The menu of a `step`, of a `file` (of a commit with `commit`), of the `operation` under way or of the repository.
+    private func gitMenu(_ project: Project, _ v: [String: String]) async -> Answer {
+        guard let store = await gitStore(project, v) else { return Self.notFound }
+        defer { store.hide(project.path) }
+        let items: [GitMenuItem]
+        if let id = v["step"] {
+            var context = store.context(id)
+            (context.selected, context.picksForComparison) = (Self.step(v["picked"], in: store), true)
+            items = store.menu(ofStep: id, context)
+        } else if let file = v["file"] {
+            if v["commit"] != nil { guard await openCommit(v, in: store) else { return Self.notFound } } else {
+                store.selectedCommit = GitStore.uncommitted
+                guard let found = store.status?.changes.first(where: { $0.id == file }), !Self.isSecret(found.path, isUntracked: found.isUntracked) else { return Self.notFound }
+            }
+            items = store.menu(ofFile: file)
+        } else { items = v["operation"] == "1" ? store.operationMenu : store.repositoryMenu }
+        return .json(["items": Self.allowed(items, root: store.repository?.root).map(\.json)])
+    }
+
+    /// Only on the Mac: deleting files without the Trash, and the configuration of the Mac itself.
+    static let macOnly: Set<GitAction.Kind> = [.cleanFiles, .globalUser]
+
+    /// Without what a phone may not do and without full paths.
+    private static func allowed(_ items: [GitMenuItem], root: String?) -> [GitMenuItem] {
+        var kept: [GitMenuItem] = []
+        for item in items {
+            switch item.content {
+            case .divider: if kept.last.map({ $0.content != .divider }) ?? false { kept.append(item) }
+            case .submenu(let inner): kept.append(GitMenuItem(title: item.title, symbol: item.symbol, isDestructive: item.isDestructive, content: .submenu(allowed(inner, root: root))))
+            case .action(let action):
+                if macOnly.contains(action.kind) || action.kind == .copy && root.map({ action.value?.hasPrefix($0 + "/") == true }) ?? false { continue }
+                kept.append(item)
+            }
+        }
+        if kept.last?.content == .divider { kept.removeLast() }
+        return kept
     }
 
     /// Hidden files that nobody has given to Git, for example those with passwords. The others are part of the repository.

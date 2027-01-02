@@ -84,17 +84,21 @@ struct GitChange: Equatable, Sendable, Identifiable {
     var isUntracked = false
     /// Outside the folder of the project, when that is only a part of the repository.
     var isOutsideProject = false
+    /// Commit that holds the file, when it is not the one it is listed in: the new files of a stash.
+    var revision: String?
 
     var id: String { (group?.rawValue ?? "") + "\0" + path }
 }
 
 struct GitReference: Equatable, Sendable, Identifiable {
-    enum Kind: Sendable { case branch, remoteBranch, tag }
+    enum Kind: Sendable { case branch, remoteBranch, tag, stash }
     var name: String
     var kind: Kind
     /// Commit it points to, also for an annotated tag.
     var target: String
     var isCurrent = false
+    /// A tag with a message and an author of its own.
+    var isAnnotated = false
 
     var id: String { "\(kind)/\(name)" }
 }
@@ -111,6 +115,13 @@ struct GitCommit: Equatable, Sendable, Identifiable {
     var shortID: String { String(id.prefix(7)) }
 }
 
+struct GitStash: Equatable, Sendable {
+    /// Its only parent is the commit it was made on.
+    let commit: GitCommit
+    /// Commit that holds the files Git did not know yet.
+    let newFiles: String?
+}
+
 struct GitCommitDetail: Equatable, Sendable {
     let id: String
     let parents: [String]
@@ -119,6 +130,8 @@ struct GitCommitDetail: Equatable, Sendable {
     let date: Date
     let message: String
     var files: [GitChange]
+    /// The files are those that differ from this commit, not those of the commit itself. `id` is empty for the files on disk.
+    var comparedWith: String?
 
     var isMerge: Bool { parents.count > 1 }
 }
@@ -241,7 +254,8 @@ enum GitParser {
             guard let namespace = namespaces.first(where: { name.hasPrefix($0.prefix) }) else { continue }
             let short = String(name.dropFirst(namespace.prefix.count))
             result.append(GitReference(name: short, kind: namespace.kind, target: target,
-                                       isCurrent: namespace.kind == .branch && short == branch))
+                                       isCurrent: namespace.kind == .branch && short == branch,
+                                       isAnnotated: namespace.kind == .tag && !peeled.isEmpty))
         }
         return result
     }
@@ -276,8 +290,15 @@ enum GitParser {
         let id = text(fields[0])
         guard !id.isEmpty else { return nil }
 
+        return GitCommitDetail(id: id, parents: parents(text(fields[1])), author: text(fields[2]),
+                               email: text(fields[3]), date: Date(timeIntervalSince1970: Double(time)),
+                               message: trimmedTrailing(text(fields[5])), files: changedFiles(files))
+    }
+
+    /// Output of `show` or `diff` with `--raw --numstat -z`.
+    static func changedFiles(_ data: Data) -> [GitChange] {
         // Raw entries come first; each one is a header and then one or two paths.
-        let items = records(files)
+        let items = records(data)
         var raw: [RawEntry] = []
         var index = 0
         while index < items.count {
@@ -308,9 +329,38 @@ enum GitParser {
             entries.append(GitChange(group: nil, path: entry.path, oldPath: entry.letter == "R" ? entry.oldPath : nil,
                                      kind: changeKind, lines: counts[entry.path] ?? .unknown))
         }
-        return GitCommitDetail(id: id, parents: parents(text(fields[1])), author: text(fields[2]),
-                               email: text(fields[3]), date: Date(timeIntervalSince1970: Double(time)),
-                               message: trimmedTrailing(text(fields[5])), files: entries)
+        return entries
+    }
+
+    /// Output of `remote -v`: `name TAB address (fetch)`, then the same for `(push)`.
+    static func remotes(_ data: Data) -> [GitRemote] {
+        var result: [GitRemote] = []
+        for line in pieces(data, on: 0x0a) {
+            let fields = split(line, on: 0x09, limit: 2).map { text($0) }
+            guard fields.count == 2 else { continue }
+            if let end = fields[1].range(of: " (fetch)", options: .backwards) {
+                let url = String(fields[1][..<end.lowerBound])
+                result.append(GitRemote(name: fields[0], url: url, pushURL: url))
+            } else if let end = fields[1].range(of: " (push)", options: .backwards), let index = result.firstIndex(where: { $0.name == fields[0] }) {
+                result[index].pushURL = String(fields[1][..<end.lowerBound])
+            }
+        }
+        return result
+    }
+
+    /// Output of `stash list -z`, the latest first. Each one is a step above the commit it was made on: the other parents
+    /// only hold the index and the new files.
+    static func stashes(_ data: Data) -> [GitStash] {
+        records(data).enumerated().compactMap { index, record in
+            let fields = split(trimLeadingNewlines(record), on: 0x1f, limit: 5)
+            guard fields.count == 5, let time = Int(text(fields[3])) else { return nil }
+            let id = text(fields[0]), parents = parents(text(fields[1]))
+            guard let base = parents.first else { return nil }
+            let reference = GitReference(name: "stash@{\(index)}", kind: .stash, target: id)
+            return GitStash(commit: GitCommit(id: id, parents: [base], author: text(fields[2]), date: Date(timeIntervalSince1970: Double(time)),
+                                              subject: text(fields[4]), references: [reference]),
+                            newFiles: parents.count > 2 ? parents[2] : nil)
+        }
     }
 
     /// Output of `diff` or `show` for one file.

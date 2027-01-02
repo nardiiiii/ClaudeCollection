@@ -23,7 +23,7 @@ extension PhoneContent {
             guard let path = v["path"], !path.isEmpty, Self.resolve(path, in: project.path) != nil else { return nil }
             return [lists, PhoneFileFeed(project: project, path: path)]
         case "git":
-            return [lists, PhoneGitFeed(content: self, project: project, all: v["all"] != "0", rows: min(max(v["rows"].flatMap(Int.init) ?? 200, 1), 10_000))]
+            return [lists, PhoneGitFeed(content: self, project: project, choices: v, rows: min(max(v["rows"].flatMap(Int.init) ?? 200, 1), 10_000))]
         default: return nil
         }
     }
@@ -411,6 +411,7 @@ final class PhoneGitFeed: PhoneFeed {
     private let project: Project
     private let rows: Int
     private let store: GitStore
+    private let filter: Set<String>
     private var bridge: GitBridge!
     private var isSent = false
     private var watches: [String: PhoneWatch] = [:]
@@ -419,12 +420,13 @@ final class PhoneGitFeed: PhoneFeed {
     private var needsRefresh = false
     private var sentTransfer: PhoneTransfers.State?
 
-    init(content: PhoneContent, project: Project, all: Bool, rows: Int) {
+    init(content: PhoneContent, project: Project, choices: [String: String], rows: Int) {
         (self.content, self.project, self.rows) = (content, project, rows)
         // Nothing is remembered: the choices of the phone are in the page.
-        store = GitStore(defaults: UserDefaults(suiteName: PhoneContent.gitDefaults) ?? .standard)
+        store = GitStore(defaults: UserDefaults(suiteName: PhoneContent.gitDefaults) ?? .standard, showsStashes: choices["stashes"] == "1", records: content.source.gitRecords, marksSeenFiles: false)
+        filter = PhoneContent.filter(choices)
         super.init()
-        store.showsAllBranches = all
+        PhoneContent.choose(choices, in: store)
         bridge = GitBridge(store: store) { [weak self] in self?.emit($0, PhoneContent.withoutSecrets($1)) }
     }
 
@@ -433,6 +435,7 @@ final class PhoneGitFeed: PhoneFeed {
         content.transfers.objectWillChange.sink { [weak self] in self?.changed() }.store(in: &sinks)
         let isWatched = follow(project.path) { FileIndex.matters($0, namesChanged: $1) }
         store.show(project.path)
+        store.setFilter(filter)
         loop = Task { [weak self, store] in
             await store.refreshed()
             self?.followRepository()

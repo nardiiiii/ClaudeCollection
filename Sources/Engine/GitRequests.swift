@@ -18,6 +18,7 @@ final class GitBridge {
     private var sentStatus: GitStatus?
     private var sentLines: [String: GitChange.Lines] = [:]
     private var sentCommit: GitCommitDetail?
+    private var sentReviews: [String: Set<String>] = [:]
     private var sentChange: GitStore.Content?
     private var sentFile: GitStore.Content?
 
@@ -26,7 +27,7 @@ final class GitBridge {
         self.emit = emit
     }
 
-    func answer(_ method: String, _ p: Params) throws -> JSONObject {
+    func answer(_ method: String, _ p: Params) async throws -> JSONObject {
         switch method {
         case "git.show":
             store.show(try p.string("path"))
@@ -46,6 +47,26 @@ final class GitBridge {
         case "git.setAllBranches":
             guard let value = p.bool("value") else { throw EngineError.invalid("value") }
             store.showsAllBranches = value
+        case "git.setRemoteBranches":
+            guard let value = p.bool("value") else { throw EngineError.invalid("value") }
+            store.showsRemoteBranches = value
+        case "git.setFilter": store.setFilter(Set(try p.strings("ids")))
+        case "git.find":
+            let found = store.find(try p.string("text"), backwards: p.bool("backwards") ?? false, staying: p.bool("staying") ?? false)
+            return ["place": found.place, "count": found.count]
+        case "git.endComparison": store.endComparison()
+        case "git.menu":
+            let items = if let id = p.optional("step") { store.menu(ofStep: id) } else if let id = p.optional("file") { store.menu(ofFile: id) }
+                else if p.bool("operation") == true { store.operationMenu } else { store.repositoryMenu }
+            return ["items": items.map(\.json)]
+        case "git.begin":
+            switch try await told({ try await self.store.begin(try Self.action(p)) }) {
+            case .form(let form): return ["form": form.json]
+            case .done(let outcome): return ["outcome": outcome.json]
+            }
+        case "git.perform":
+            guard let values = p.values["values"] as? [String: String] else { throw EngineError.invalid("values") }
+            return ["outcome": try await told { try await self.store.perform(try Self.action(p), values: values, head: p.values["head"] as? String) }.json]
         case "git.older": store.loadOlderCommits()
         case "git.push": store.start(.push)
         case "git.pull": store.start(.pull)
@@ -53,6 +74,17 @@ final class GitBridge {
         default: throw EngineError(code: "unknownMethod", message: "Richiesta sconosciuta: \(method)")
         }
         return [:]
+    }
+
+    func told<T>(_ work: () async throws -> T) async throws -> T {
+        do { return try await work() } catch let error as GitError { throw EngineError(code: "git", message: GitCommand.explanation(of: error)) }
+    }
+
+    // MARK: Actions
+
+    static func action(_ p: Params) throws -> GitAction {
+        guard let action = (p.values["action"] as? JSONObject).flatMap(GitAction.init) else { throw EngineError.invalid("action") }
+        return action
     }
 
     /// Changes come in bursts: they leave together.
@@ -119,11 +151,11 @@ final class GitBridge {
             result["changes"] = store.changesByGroup.flatMap(\.files).map(file)
             result["fileCount"] = store.status?.fileCount ?? 0
         }
-        if all || store.commit != sentCommit {
-            sentCommit = store.commit
+        if all || store.commit != sentCommit || store.reviews != sentReviews {
+            (sentCommit, sentReviews) = (store.commit, store.reviews)
             result["commit"] = store.commit.map { c -> JSONObject in
                 ["id": c.id, "parents": c.parents, "author": c.author, "email": c.email, "date": EngineMessages.date(c.date),
-                 "message": c.message, "isMerge": c.isMerge, "files": c.files.map(file)]
+                 "message": c.message, "isMerge": c.isMerge, "comparedWith": c.comparedWith ?? NSNull(), "files": c.files.map(file)]
             } ?? NSNull()
         }
         if all || store.changeContent != sentChange {
@@ -153,9 +185,12 @@ final class GitBridge {
             "isInside": store.isProjectInsideRepository,
             "head": store.status.map { Self.head($0.head) } ?? NSNull(),
             "upstream": store.status?.upstream.map { ["name": $0.name, "ahead": $0.ahead ?? NSNull(), "behind": $0.behind ?? NSNull()] as JSONObject } ?? NSNull(),
-            "operation": store.status?.operation.map(Self.name) ?? NSNull(),
+            "operation": store.status?.operation?.label ?? NSNull(),
             "transfer": store.transfer.map { ["kind": $0.kind.rawValue, "problem": $0.problem ?? NSNull()] as JSONObject } ?? NSNull(),
-            "allBranches": store.showsAllBranches,
+            "action": store.action ?? NSNull(),
+            "allBranches": store.showsAllBranches, "remoteBranches": store.showsRemoteBranches, "branchFilter": store.branchFilter.sorted(),
+            "branches": store.references.filter { $0.kind == .branch || $0.kind == .remoteBranch }.map { ["id": $0.id, "name": $0.name, "isRemote": $0.kind == .remoteBranch] as JSONObject },
+            "reveal": store.revealRequests,
             "selectedChange": store.selectedChange ?? NSNull(), "selectedCommit": store.selectedCommit ?? NSNull(), "selectedFile": store.selectedFile ?? NSNull(),
             "commitProblem": store.commitProblem?.explanation ?? NSNull(),
             "history": ["isLoaded": store.isHistoryLoaded, "hasOlder": store.hasOlderCommits, "problem": store.historyProblem?.explanation ?? NSNull(),
@@ -173,16 +208,6 @@ final class GitBridge {
         case .branch(let name, let commit): ["kind": "branch", "name": name, "commit": commit]
         case .detached(let commit): ["kind": "detached", "name": NSNull(), "commit": commit]
         case .unborn(let name): ["kind": "unborn", "name": name, "commit": NSNull()]
-        }
-    }
-
-    private static func name(_ operation: GitStatus.Operation) -> String {
-        switch operation {
-        case .merge: "Merge"
-        case .rebase: "Rebase"
-        case .cherryPick: "Cherry-pick"
-        case .revert: "Revert"
-        case .bisect: "Bisect"
         }
     }
 
@@ -204,7 +229,7 @@ final class GitBridge {
         var o: JSONObject = [
             "id": change.id, "group": change.group?.rawValue ?? NSNull(), "path": change.path, "name": parts.last.map(String.init) ?? change.path,
             "folder": parts.dropLast().joined(separator: "/"), "oldPath": change.oldPath ?? NSNull(), "kind": Self.name(change.kind),
-            "added": NSNull(), "removed": NSNull(), "isBinary": false, "isOutside": change.isOutsideProject, "fullPath": NSNull(),
+            "added": NSNull(), "removed": NSNull(), "isBinary": false, "isOutside": change.isOutsideProject, "needsReview": change.group == nil && store.needsReview(change), "fullPath": NSNull(),
         ]
         switch store.lines(of: change) {
         case .unknown: break
@@ -228,12 +253,12 @@ final class GitBridge {
         return o
     }
 
-    private static func row(_ row: GitStore.HistoryRow) -> JSONObject {
+    static func row(_ row: GitStore.HistoryRow) -> JSONObject {
         let c = row.commit, g = row.graph
         return [
             "id": c.id, "subject": c.subject, "author": c.author, "date": EngineMessages.date(c.date),
             "refs": c.references.map { r -> JSONObject in
-                ["name": r.name, "kind": r.kind == .branch ? "branch" : r.kind == .tag ? "tag" : "remoteBranch", "isCurrent": r.isCurrent]
+                ["name": r.name, "kind": "\(r.kind)", "isCurrent": r.isCurrent]
             },
             "lane": g.lane, "color": g.color, "width": g.width,
             "incoming": g.incoming.flatMap { [$0.from, $0.to, $0.color] }, "outgoing": g.outgoing.flatMap { [$0.from, $0.to, $0.color] },

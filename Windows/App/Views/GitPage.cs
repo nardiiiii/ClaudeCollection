@@ -2,17 +2,21 @@ using System.Collections.ObjectModel;
 using System.Text.Json.Nodes;
 using ClaudeCollection.Engines;
 using ClaudeCollection.Model;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Shapes = Microsoft.UI.Xaml.Shapes;
+using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace ClaudeCollection.Views;
 
-/// The Git view of a project. It only reads, except for the buttons that send and receive: the graph on the left, from the changes not in a commit yet down to the
-/// first commit; what is in the selected step on the right.
+/// The Git view of a project: the graph on the left, from the changes not in a commit yet down to the first commit; what is in the selected step on the right.
+/// Rows, files, the bar and the repository open menus and forms (GitActions); the rules are in the engine, which the view only asks.
 sealed partial class GitPage : Grid
 {
     const int Columns = 8, Step = 12, RowHeight = 42, BigChange = 200, OlderNear = 50;
@@ -29,11 +33,11 @@ sealed partial class GitPage : Grid
 
     /// A file of the changes or of a commit.
     sealed record FileRow(string Id, string Group, string Path, string Name, string Folder, string? OldPath, string Kind,
-        int? Added, int? Removed, bool IsBinary, bool IsOutside, string? FullPath)
+        int? Added, int? Removed, bool IsBinary, bool IsOutside, string? FullPath, bool NeedsReview)
     {
         public static FileRow Read(JsonObject o) => new(o.Text("id"), o.Text("group"), o.Text("path"), o.Text("name"), o.Text("folder"),
             OptionalText(o, "oldPath"), o.Text("kind"), OptionalCount(o, "added"), OptionalCount(o, "removed"),
-            o.Flag("isBinary"), o.Flag("isOutside"), OptionalText(o, "fullPath"));
+            o.Flag("isBinary"), o.Flag("isOutside"), OptionalText(o, "fullPath"), o.Flag("needsReview"));
 
         /// What Windows reads aloud.
         public override string ToString() => Path;
@@ -61,10 +65,12 @@ sealed partial class GitPage : Grid
     // Ready: the bar above, then the graph and the details.
     readonly Grid body = Ui.Rows(Ui.Fit, Ui.Rest);
     readonly StackPanel barInfo = Ui.Row(14);
-    readonly ComboBox branches = new()
-    {
-        ItemsSource = new List<string> { "Tutti i branch", "Solo branch corrente" }, MinWidth = 160, VerticalAlignment = VerticalAlignment.Center,
-    };
+    readonly GitActions actions;
+    readonly Button repository;
+    readonly DropDownButton branches = new() { MinWidth = 160, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBox graphSearch = new() { Width = 180, PlaceholderText = "Cerca nel grafo", VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock graphFound = Ui.Text("", 12, secondary: true);
+    readonly Button findPrevious, findNext;
     readonly ListView commits;
     readonly StackPanel emptyPanel = Ui.Column(8);
     readonly StackPanel footer = Ui.Column(4);
@@ -76,6 +82,8 @@ sealed partial class GitPage : Grid
     readonly TextBlock commitMerge = Ui.Text("", 12, secondary: true, wrap: true);
     readonly TextBlock commitMeta = Ui.Text("", 12, secondary: true, wrap: true);
     readonly TextBlock commitIdText = Ui.Text("", 12, secondary: true);
+    readonly StackPanel commitIdRow;
+    readonly Button endComparison;
     readonly ListView files;
     readonly StackPanel topStatus = Ui.Column(8);
     readonly ProgressRing topRing = new() { Width = 28, Height = 28 };
@@ -94,6 +102,7 @@ sealed partial class GitPage : Grid
     public GitPage(MainWindow window)
     {
         this.window = window;
+        actions = new GitActions(window);
         lanes ??= new Brush[]
         {
             Solid(0, 120, 212), Solid(224, 122, 32), Solid(46, 160, 67), Solid(136, 84, 208),
@@ -102,6 +111,7 @@ sealed partial class GitPage : Grid
 
         commits = new ListView { SelectionMode = ListViewSelectionMode.Single, Padding = new Thickness(0), ItemTemplate = RowTemplate() };
         commits.ContainerContentChanging += FillRow;
+        commits.ContextRequested += CommitMenu;
         commits.SelectionChanged += (_, _) =>
         {
             // Only a click asks: the list follows the state without asking again.
@@ -111,6 +121,7 @@ sealed partial class GitPage : Grid
 
         files = new ListView { SelectionMode = ListViewSelectionMode.Single, Padding = new Thickness(0), ItemTemplate = RowTemplate() };
         files.ContainerContentChanging += FillFile;
+        files.ContextRequested += FileMenu;
         files.SelectionChanged += (_, _) =>
         {
             if (isUpdating || files.SelectedItem is not FileRow file) return;
@@ -129,10 +140,25 @@ sealed partial class GitPage : Grid
         diffList = new DiffList(window, limit: 400);
         reveal = Ui.IconButton(Icons.Folder, "Mostra in Esplora file", () => { if (fullPath is { } path) Ui.Reveal(path); }, 12);
         copyPath = Ui.IconButton(Icons.Copy, "Copia percorso", () => { if (fullPath is { } path) Ui.Copy(path); }, 12);
-        branches.SelectionChanged += (_, _) =>
+        // The menu of the branches is filled each time it opens, from the state of that moment.
+        var branchMenu = new MenuFlyout();
+        branchMenu.Opening += (_, _) => FillBranches(branchMenu);
+        branches.Flyout = branchMenu;
+        repository = Ui.Button("Repository", () => Menu(repository!, null, new()));
+        repository.Content = Ui.Row(6, Ui.Icon(Icons.More, 12), Ui.Text("Repository", 13));
+
+        findPrevious = Ui.IconButton(Icons.Up, "Risultato precedente", () => Find(backwards: true, staying: false), 12);
+        findNext = Ui.IconButton(Icons.Down, "Risultato successivo", () => Find(backwards: false, staying: false), 12);
+        findPrevious.Visibility = findNext.Visibility = graphFound.Visibility = Visibility.Collapsed;
+        graphSearch.TextChanged += (_, _) => SearchChanged();
+        graphSearch.KeyDown += (_, e) =>
         {
-            if (!isUpdating) Send("git.setAllBranches", new() { ["value"] = branches.SelectedIndex == 0 });
+            if (e.Key != VirtualKey.Enter) return;
+            e.Handled = true;
+            Find(backwards: IsDown(VirtualKey.Shift), staying: false);
         };
+        endComparison = Ui.Button("Chiudi confronto", () => Send("git.endComparison"));
+        endComparison.Visibility = Visibility.Collapsed;
 
         // Not ready.
         state.MaxWidth = 420;
@@ -149,7 +175,9 @@ sealed partial class GitPage : Grid
         commitHeader.Children.Add(new ScrollViewer { MaxHeight = 160, Content = commitMessage });
         commitHeader.Children.Add(commitMerge);
         commitHeader.Children.Add(commitMeta);
-        commitHeader.Children.Add(Ui.Row(4, commitIdText, Ui.IconButton(Icons.Copy, "Copia hash", () => Ui.Copy(commitId), 12)));
+        commitIdRow = Ui.Row(4, commitIdText, Ui.IconButton(Icons.Copy, "Copia hash", () => Ui.Copy(commitId), 12));
+        commitHeader.Children.Add(commitIdRow);
+        commitHeader.Children.Add(endComparison);
 
         emptyPanel.Margin = new Thickness(24);
         footer.Children.Add(footerRing);
@@ -214,7 +242,7 @@ sealed partial class GitPage : Grid
         var bar = Ui.Columns(Ui.Rest, Ui.Fit);
         bar.Padding = new Thickness(20, 9, 20, 9);
         bar.Children.Add(barInfo);
-        bar.Children.Add(branches.At(0, 1));
+        bar.Children.Add(Ui.Row(8, repository, graphSearch, graphFound, findPrevious, findNext, branches).At(0, 1));
         body.Children.Add(bar);
         body.Children.Add(main.At(1));
 
@@ -236,6 +264,7 @@ sealed partial class GitPage : Grid
     {
         shown.Clear();
         olderAsked = -1;
+        graphSearch.Text = ""; // the search is of the project on screen
         ReplaceRows(0);
         Render();
     }
@@ -309,9 +338,6 @@ sealed partial class GitPage : Grid
 
         if (Differs("bar", BarKey(f))) ShowBar(f);
         TellTransferProblem(Child(f, "transfer"));
-        isUpdating = true;
-        branches.SelectedIndex = f.Flag("allBranches") ? 0 : 1;
-        isUpdating = false;
         if (Differs("rows", $"{Child(f, "head").Text("commit")}\n{f.Number("fileCount")}")) RefreshVisibleRows();
         ShowHistory(f);
 
@@ -327,10 +353,19 @@ sealed partial class GitPage : Grid
         SyncFileSelection();
         SyncGraphSelection(commits.SelectedIndex);
 
+        // A search or a step chosen from elsewhere: the row goes into view. Not at the first draw.
+        var wasRevealed = shown.ContainsKey("reveal");
+        if (Differs("reveal", f.Number("reveal").ToString()) && wasRevealed) ScrollToSelected();
+
         var fileId = uncommitted ? f.Text("selectedChange") : f.Text("selectedFile");
         var content = f[uncommitted ? "changeContent" : "fileContent"] as JsonObject;
         if (Differs("content", fileId + "\n" + (content?.ToJsonString() ?? ""))) ShowPane(fileId, content);
     }
+
+    void ScrollToSelected() => commits.DispatcherQueue.TryEnqueue(() =>
+    {
+        if (commits.SelectedItem is { } row) commits.ScrollIntoView(row, ScrollIntoViewAlignment.Default);
+    });
 
     void ShowState(JsonObject f)
     {
@@ -370,6 +405,7 @@ sealed partial class GitPage : Grid
     void ShowBar(JsonObject f)
     {
         barInfo.Children.Clear();
+        branches.Content = BranchTitle(f);
         if (f["head"] is JsonObject head)
         {
             barInfo.Children.Add(head.Text("kind") == "detached"
@@ -390,7 +426,9 @@ sealed partial class GitPage : Grid
             else barInfo.Children.Add(Labelled("Branch remoto assente", null, $"{name} non esiste più su questo computer.", secondary: true));
         }
         var operation = f.Text("operation");
-        if (operation != "") barInfo.Children.Add(Labelled($"{operation} in corso", Ui.Icon(Icons.Warning, 12), color: Ui.Orange()));
+        if (operation != "") barInfo.Children.Add(OperationButton(operation));
+        var action = f.Text("action");
+        if (action != "") barInfo.Children.Add(Labelled(action, new ProgressRing { IsActive = true, Width = 12, Height = 12, MinWidth = 12, MinHeight = 12 }));
         var problem = f.Text("problem");
         if (problem != "") barInfo.Children.Add(Labelled("Non aggiornato", Ui.Icon(Icons.Warning, 12), problem, secondary: true));
         var remoteProblem = f.Text("remoteProblem");
@@ -409,11 +447,138 @@ sealed partial class GitPage : Grid
         var button = Ui.Button("", () => Send("git." + kind));
         button.Content = Ui.Row(5, icon, Ui.Text(text, 13));
         button.Padding = new Thickness(8, 3, 8, 3);
-        button.IsEnabled = !running;
+        // Nor while another action of the repository runs.
+        button.IsEnabled = !running && Fields.Text("action") == "";
         ToolTipService.SetToolTip(button, tip + " Il numero segue l'ultimo fetch.");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
         return button;
     }
+
+    /// The operation in progress: a button that opens the actions that end it.
+    Button OperationButton(string operation)
+    {
+        var icon = Ui.Icon(Icons.Warning, 12);
+        icon.Foreground = Ui.Orange();
+        var text = Ui.Text($"{operation} in corso", 13);
+        text.Foreground = Ui.Orange();
+        var button = new Button { Content = Ui.Row(5, icon, text), Padding = new Thickness(8, 3, 8, 3) };
+        button.Click += (_, _) => Menu(button, null, new() { ["operation"] = true });
+        ToolTipService.SetToolTip(button, "Azioni per l'operazione in corso.");
+        return Ui.Subtle(button);
+    }
+
+    /// What the button of the branches says: the one branch chosen, how many were chosen, or all or only the current one.
+    static string BranchTitle(JsonObject f)
+    {
+        var filter = f.Texts("branchFilter").ToList();
+        if (filter.Count == 1) return f.List("branches").FirstOrDefault(b => b.Text("id") == filter[0])?.Text("name") ?? filter[0];
+        if (filter.Count > 1) return $"{filter.Count} branch scelti";
+        return f.Flag("allBranches") ? "Tutti i branch" : "Solo branch corrente";
+    }
+
+    /// The menu of the branches, filled each time it opens: all or the current one, the remote branches, then each branch to show.
+    void FillBranches(MenuFlyout menu)
+    {
+        var f = Fields;
+        var filter = f.Texts("branchFilter").ToList();
+        var all = f.Flag("allBranches");
+        var remotes = f.Flag("remoteBranches");
+        menu.Items.Clear();
+        var everything = new ToggleMenuFlyoutItem { Text = "Tutti i branch", IsChecked = filter.Count == 0 && all };
+        everything.Click += (_, _) => ShowAll(true);
+        menu.Items.Add(everything);
+        var current = new ToggleMenuFlyoutItem { Text = "Solo branch corrente", IsChecked = filter.Count == 0 && !all };
+        current.Click += (_, _) => ShowAll(false);
+        menu.Items.Add(current);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        // The value is the opposite of what the menu shows, not what the toggle says after the click.
+        var remote = new ToggleMenuFlyoutItem { Text = "Mostra branch remoti", IsChecked = remotes };
+        remote.Click += (_, _) => Send("git.setRemoteBranches", new() { ["value"] = !remotes });
+        menu.Items.Add(remote);
+        var names = f.List("branches").ToList();
+        if (names.Count == 0) return;
+        menu.Items.Add(new MenuFlyoutSeparator());
+        foreach (var branch in names)
+        {
+            var id = branch.Text("id");
+            var chosen = filter.Contains(id);
+            var item = new ToggleMenuFlyoutItem { Text = branch.Text("name"), IsChecked = chosen };
+            // Adds the branch to the ones shown, or removes it.
+            item.Click += (_, _) => SetFilter(chosen ? filter.Where(x => x != id).ToList() : filter.Append(id).ToList());
+            menu.Items.Add(item);
+        }
+    }
+
+    /// Every branch, or only the current one: the chosen branches are cleared first.
+    void ShowAll(bool all) => window.Dialogs.Run(async () =>
+    {
+        await window.Store.Engine.Ask("git.setFilter", new() { ["ids"] = new JsonArray() });
+        await window.Store.Engine.Ask("git.setAllBranches", new() { ["value"] = all });
+    });
+
+    void SetFilter(List<string> ids) => Send("git.setFilter", new() { ["ids"] = new JsonArray(ids.Select(id => (JsonNode?)id).ToArray()) });
+
+    /// Opens a menu from the engine, at a point of `at` or below it.
+    void Menu(FrameworkElement at, Windows.Foundation.Point? point, JsonObject target, params MenuFlyoutItemBase[] first) =>
+        window.Dialogs.Run(() => actions.ShowMenu(at, point, target, first));
+
+    /// Looks for the search in the graph. An answer that arrives after the text has changed is dropped.
+    void Find(bool backwards, bool staying)
+    {
+        var text = graphSearch.Text;
+        if (text == "") return;
+        window.Dialogs.Run(async () =>
+        {
+            var found = await window.Store.Engine.Ask("git.find", new() { ["text"] = text, ["backwards"] = backwards, ["staying"] = staying });
+            if (graphSearch.Text != text) return;
+            var count = (int)found.Number("count");
+            graphFound.Text = count == 0 ? "Nessuno" : $"{(int)found.Number("place")}/{count}";
+        });
+    }
+
+    /// Typing looks for the text from the selected commit on. Without text there is nothing to look for, and the buttons are hidden.
+    void SearchChanged()
+    {
+        var any = graphSearch.Text != "";
+        findPrevious.Visibility = findNext.Visibility = graphFound.Visibility = Shown(any);
+        if (any) Find(backwards: false, staying: true);
+        else graphFound.Text = "";
+    }
+
+    static Visibility Shown(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
+
+    static bool IsDown(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
+
+    /// The menu of the commit row under the pointer, or of the focused one when the keyboard asks.
+    void CommitMenu(UIElement sender, ContextRequestedEventArgs e)
+    {
+        if (ItemOf(e.OriginalSource) is not { Content: GitRow row } item) return;
+        e.Handled = true;
+        Menu(item, PositionOf(e, item), new() { ["step"] = row.Id });
+    }
+
+    /// The menu of the file under the pointer, or of the focused one. Only a file that still exists on disk can be shown.
+    void FileMenu(UIElement sender, ContextRequestedEventArgs e)
+    {
+        if (ItemOf(e.OriginalSource) is not { Content: FileRow file } item) return;
+        e.Handled = true;
+        var extra = file.FullPath is { } full
+            ? new MenuFlyoutItemBase[] { Ui.Item("Mostra in Esplora file", () => Ui.Reveal(full), Icons.Folder) }
+            : Array.Empty<MenuFlyoutItemBase>();
+        Menu(item, PositionOf(e, item), new() { ["file"] = file.Id }, extra);
+    }
+
+    static ListViewItem? ItemOf(object? source)
+    {
+        for (var node = source as DependencyObject; node != null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is ListViewItem item) return item;
+        }
+        return null;
+    }
+
+    /// Where the pointer was, relative to `element`; none when the keyboard asked.
+    static Windows.Foundation.Point? PositionOf(ContextRequestedEventArgs e, UIElement element) => e.TryGetPosition(element, out var point) ? point : null;
 
     /// Says once why a transfer failed.
     void TellTransferProblem(JsonObject transfer)
@@ -470,15 +635,29 @@ sealed partial class GitPage : Grid
     {
         commitId = c.Text("id");
         commitIdText.Text = commitId;
-        var message = c.Text("message");
-        commitMessage.Text = message == "" ? "Senza messaggio" : message;
-        var parents = c.Texts("parents").ToList();
-        commitMerge.Text = c.Flag("isMerge") && parents.Count > 0
-            ? $"Merge commit: il diff è rispetto al primo parent ({Short(parents[0])})."
-            : "";
-        commitMerge.Visibility = commitMerge.Text == "" ? Visibility.Collapsed : Visibility.Visible;
-        var date = Local(c.Number("date"));
-        commitMeta.Text = $"{c.Text("author")} <{c.Text("email")}>, {date:d MMMM yyyy}, {date:HH:mm}";
+        // Comparing two steps, or the files on disk: the message says which, and the details of one commit are left out.
+        var comparedWith = c.Text("comparedWith");
+        var comparing = comparedWith != "";
+        if (comparing)
+        {
+            commitMessage.Text = $"Confronto da {Short(comparedWith)} a {(commitId == "" ? "file attuali" : Short(commitId))}";
+            commitMerge.Text = "";
+        }
+        else
+        {
+            var message = c.Text("message");
+            commitMessage.Text = message == "" ? "Senza messaggio" : message;
+            var parents = c.Texts("parents").ToList();
+            var isStash = window.Store.Git.Rows.Any(r => r.Id == commitId && r.IsStash);
+            commitMerge.Text = !isStash && c.Flag("isMerge") && parents.Count > 0
+                ? $"Merge commit: il diff è rispetto al primo parent ({Short(parents[0])})."
+                : "";
+            var date = Local(c.Number("date"));
+            commitMeta.Text = $"{c.Text("author")} <{c.Text("email")}>, {date:d MMMM yyyy}, {date:HH:mm}";
+        }
+        commitMerge.Visibility = Shown(commitMerge.Text != "");
+        commitMeta.Visibility = commitIdRow.Visibility = Shown(!comparing);
+        endComparison.Visibility = Shown(comparing);
     }
 
     void RebuildFiles(JsonObject f, bool uncommitted)
@@ -650,7 +829,8 @@ sealed partial class GitPage : Grid
     }
 
     static string BarKey(JsonObject f) =>
-        $"{Raw(f, "head")}\n{Raw(f, "upstream")}\n{Raw(f, "transfer")}\n{f.Text("operation")}\n{f.Text("problem")}\n{f.Text("remoteProblem")}\n{Raw(f, "repository")}\n{f.Flag("isInside")}";
+        $"{Raw(f, "head")}\n{Raw(f, "upstream")}\n{Raw(f, "transfer")}\n{f.Text("operation")}\n{f.Text("problem")}\n{f.Text("remoteProblem")}\n{Raw(f, "repository")}\n{f.Flag("isInside")}\n" +
+        $"{f.Text("action")}\n{Raw(f, "branches")}\n{Raw(f, "branchFilter")}\n{f.Flag("allBranches")}\n{f.Flag("remoteBranches")}";
 
     static JsonObject Child(JsonObject o, string name) => o[name] as JsonObject ?? [];
     static string Raw(JsonObject o, string name) => o[name]?.ToJsonString() ?? "";
@@ -672,12 +852,11 @@ sealed partial class GitPage : Grid
     {
         cell.Children.Clear();
         cell.ColumnDefinitions.Clear();
-        item.ContextFlyout = null;
         Reset(item);
         cell.Height = RowHeight;
         cell.Padding = new Thickness(8, 0, 8, 0);
         var isCurrent = !row.IsUncommitted && row.Id == Child(Fields, "head").Text("commit");
-        var graph = GraphCanvas(row, isCurrent, row.IsUncommitted);
+        var graph = GraphCanvas(row, isCurrent, row.IsUncommitted || row.IsStash);
         cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(graph.Width) });
         cell.ColumnDefinitions.Add(new ColumnDefinition { Width = Ui.Rest });
         cell.Children.Add(graph);
@@ -692,9 +871,6 @@ sealed partial class GitPage : Grid
         }
         cell.Children.Add(CommitText(row, isCurrent).At(0, 1));
         ToolTipService.SetToolTip(cell, row.Subject);
-        var menu = new MenuFlyout();
-        menu.Items.Add(Ui.Item("Copia hash", () => Ui.Copy(row.Id), Icons.Copy));
-        item.ContextFlyout = menu;
     }
 
     void FillFile(ListViewBase sender, ContainerContentChangingEventArgs e)
@@ -702,7 +878,6 @@ sealed partial class GitPage : Grid
         if (e.ItemContainer.ContentTemplateRoot is not Grid cell) return;
         cell.Children.Clear();
         cell.ColumnDefinitions.Clear();
-        e.ItemContainer.ContextFlyout = null;
         if (e.InRecycleQueue) return;
         switch (e.Item)
         {
@@ -717,12 +892,12 @@ sealed partial class GitPage : Grid
             case FileRow file:
                 e.Handled = true;
                 Reset(e.ItemContainer);
-                FillFileRow(cell, e.ItemContainer, file);
+                FillFileRow(cell, file);
                 break;
         }
     }
 
-    static void FillFileRow(Grid cell, SelectorItem item, FileRow file)
+    static void FillFileRow(Grid cell, FileRow file)
     {
         cell.Padding = new Thickness(12, 3, 16, 3);
         cell.ColumnDefinitions.Add(new ColumnDefinition { Width = Ui.Fit });
@@ -735,7 +910,7 @@ sealed partial class GitPage : Grid
         ToolTipService.SetToolTip(icon, KindName(file.Kind));
         cell.Children.Add(icon);
 
-        var names = Ui.Column(1, Ui.Text(file.Name));
+        var names = Ui.Column(1, Ui.Text(file.Name, bold: file.NeedsReview));
         var place = file.OldPath is { } old ? $"da {old}" : file.Folder;
         if (place != "") names.Children.Add(Ui.Text(place, 12, secondary: true));
         cell.Children.Add(names.At(0, 1));
@@ -759,15 +934,6 @@ sealed partial class GitPage : Grid
         }
         cell.Children.Add(side.At(0, 2));
         ToolTipService.SetToolTip(cell, file.Path);
-
-        // Only a file that still exists on disk can be shown.
-        if (file.FullPath is { } full)
-        {
-            var menu = new MenuFlyout();
-            menu.Items.Add(Ui.Item("Mostra in Esplora file", () => Ui.Reveal(full), Icons.Folder));
-            menu.Items.Add(Ui.Item("Copia percorso", () => Ui.Copy(full), Icons.Copy));
-            item.ContextFlyout = menu;
-        }
     }
 
     static void Reset(SelectorItem item, bool clickable = true)
@@ -832,6 +998,7 @@ sealed partial class GitPage : Grid
         if (reference.Kind == "branch") content.Children.Add(Ui.Branch(10));
         else if (reference.Kind == "remoteBranch") content.Children.Add(Ui.Icon(Icons.Cloud, 10));
         else if (reference.Kind == "tag") content.Children.Add(Ui.Icon(Icons.Tag, 10));
+        else if (reference.Kind == "stash") content.Children.Add(Ui.Icon(Icons.Package, 10));
         content.Children.Add(Ui.Text(reference.Name, 11, bold: reference.IsCurrent));
         var badge = new Border
         {
@@ -842,6 +1009,7 @@ sealed partial class GitPage : Grid
         {
             "remoteBranch" => "Branch remoto: ",
             "tag" => "Tag: ",
+            "stash" => "Stash: ",
             _ => reference.IsCurrent ? "Branch corrente: " : "Branch: ",
         };
         ToolTipService.SetToolTip(badge, kind + reference.Name);
@@ -891,7 +1059,7 @@ sealed partial class GitPage : Grid
         Canvas.SetTop(dot, middle - radius);
         if (isHollow)
         {
-            // Not a commit yet: an empty ring, whose inside hides the lines behind it.
+            // Not a commit of the branches (the changes, a stash): an empty ring, whose inside hides the lines behind it.
             Ui.Themed(dot, "ApplicationPageBackgroundThemeBrush", brush => dot.Fill = brush);
             dot.Stroke = Lane(row.Color);
         }

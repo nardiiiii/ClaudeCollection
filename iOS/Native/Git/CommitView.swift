@@ -13,7 +13,7 @@ struct GitFileRow: View {
                 .frame(minWidth: 24)
                 .accessibilityLabel(kind.name)
             VStack(alignment: .leading, spacing: 2) {
-                Text(file.name).lineLimit(1).truncationMode(.middle)
+                Text(file.name).lineLimit(1).truncationMode(.middle).fontWeight(file.needsReview ? .semibold : nil)
                 if let location = place {
                     Text(location).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
@@ -58,10 +58,16 @@ struct GitFileRow: View {
 struct ChangesView: View {
     let session: MacSession
     let project: String
-    let allBranches: Bool
+    let scope: GitScope
     @Environment(AppModel.self) private var model
     /// The last history loaded: the Mac drops it while another view is open, and the rows must not flash away.
     @State private var kept: RemoteGit?
+    @State private var runner: GitRunner
+
+    init(session: MacSession, project: String, scope: GitScope) {
+        (self.session, self.project, self.scope) = (session, project, scope)
+        _runner = State(initialValue: GitRunner(session: session, project: project, scope: .constant(scope)))
+    }
 
     private var live: RemoteGit? { session.git?.isLoaded == true ? session.git : nil }
     private var git: RemoteGit? { live ?? kept }
@@ -86,6 +92,7 @@ struct ChangesView: View {
         .onChange(of: live.map(ObjectIdentifier.init), initial: true) { _, new in
             if new != nil { kept = live }
         }
+        .gitActions(runner)
     }
 
     @ViewBuilder private func list(_ groups: [ChangeGroup]) -> some View {
@@ -97,13 +104,14 @@ struct ChangesView: View {
                     Section {
                         ForEach(group.files) { file in
                             Button {
-                                model.path.append(Place(mac: session.id, view: .difference(project: project, allBranches: allBranches, commit: nil, file: file.id, path: file.path)))
+                                model.path.append(Place(mac: session.id, view: .difference(project: project, scope: scope, commit: nil, file: file.id, path: file.path)))
                             } label: {
                                 GitFileRow(file: file)
                                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .gitFileMenu(runner, file, commit: nil, with: nil)
                         }
                     } header: {
                         Text(group.title)
@@ -134,24 +142,33 @@ private struct ChangeGroup: Identifiable {
     }
 }
 
-/// One commit: its message and references, its author and its files.
+/// One commit: its message and references, its author and its files. A comparison shows only the files that differ.
 struct CommitView: View {
     let session: MacSession
     let project: String
-    let allBranches: Bool
+    let scope: GitScope
     let id: String
+    let with: GitComparison?
     @Environment(AppModel.self) private var model
-    /// What the Mac said about the commit: read once, it never changes.
+    /// What the Mac said about the commit: read once, and again when a review of it changed.
     @State private var read: Loaded?
     @State private var failure: String?
     /// The row of the history, kept because the graph may go away.
     @State private var found: RemoteCommitRow?
+    @State private var runner: GitRunner
 
     private struct Loaded { let commit: RemoteCommit?, problem: String? }
 
+    init(session: MacSession, project: String, scope: GitScope, id: String, with: GitComparison?) {
+        (self.session, self.project, self.scope, self.id, self.with) = (session, project, scope, id, with)
+        _runner = State(initialValue: GitRunner(session: session, project: project, scope: .constant(scope)))
+    }
+
     private var row: RemoteCommitRow? { session.git?.rows.first(where: { $0.id == id }) }
+    private var isStash: Bool { found?.references.contains { $0.kind == "stash" } ?? false }
 
     private var title: String {
+        if with != nil { return "Confronto" }
         let message = read?.commit?.message
         let line = message.map { $0.components(separatedBy: .newlines).first ?? "" } ?? found?.subject ?? ""
         let text = line.trimmingCharacters(in: .whitespaces)
@@ -178,22 +195,31 @@ struct CommitView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { LinkBar(session: session) }
         .navigationTitle(title)
-        .navigationSubtitle(String(id.prefix(7)))
+        .navigationSubtitle(with == nil ? String(id.prefix(7)) : "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if with == nil, session.canActOnGit {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { runner.open(.step(id), title: title) } label: { Label("Azioni", systemImage: "ellipsis.circle") }
+                }
+            }
+        }
         .task(id: session.isLinked) { await load() }
         .onChange(of: row, initial: true) { _, new in
             if let new { found = new }
         }
+        .onChange(of: runner.reviewChanges) { _, _ in Task { await load(refresh: true) } }
+        .gitActions(runner)
     }
 
-    private func load() async {
-        guard session.isLinked, read == nil else { return }
-        failure = nil
+    private func load(refresh: Bool = false) async {
+        guard session.isLinked, refresh || read == nil else { return }
         do {
-            let result = try await session.commit(id, project: project)
+            let result = try await session.commit(id, with: with, project: project)
             read = Loaded(commit: result.commit, problem: result.problem)
+            failure = nil
         } catch {
-            failure = MacSession.words(for: error)
+            if read == nil { failure = MacSession.words(for: error) }
         }
     }
 
@@ -201,40 +227,50 @@ struct CommitView: View {
         let message = commit.message.trimmingCharacters(in: .whitespacesAndNewlines)
         let refs = found?.references ?? []
         return List {
-            Section {
-                Text(message.isEmpty ? "Senza messaggio" : message).textSelection(.enabled)
-                if !refs.isEmpty {
-                    Wrap {
-                        ForEach(refs.indices, id: \.self) { i in ReferenceChip(reference: refs[i], isFull: true) }
+            if with != nil {
+                Section {
+                    Text("Da \(Self.short(commit.comparedWith ?? id)) a \(Self.short(commit.id))")
+                }
+            } else {
+                Section {
+                    Text(message.isEmpty ? "Senza messaggio" : message).textSelection(.enabled)
+                    if !refs.isEmpty {
+                        Wrap {
+                            ForEach(refs.indices, id: \.self) { i in ReferenceChip(reference: refs[i], isFull: true) }
+                        }
                     }
-                }
-                if commit.parents.count > 1, let first = commit.parents.first {
-                    Text("Merge commit: il diff è rispetto al primo parent (\(String(first.prefix(7)))).")
+                    if commit.parents.count > 1, !isStash, let first = commit.parents.first {
+                        Text("Merge commit: il diff è rispetto al primo parent (\(String(first.prefix(7)))).")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    Text("\(commit.author) <\(commit.email)>, \(commit.date.formatted(date: .abbreviated, time: .shortened))")
                         .font(.callout).foregroundStyle(.secondary)
+                    Text(commit.id)
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                 }
-                Text("\(commit.author) <\(commit.email)>, \(commit.date.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.callout).foregroundStyle(.secondary)
-                Text(commit.id)
-                    .font(.system(.footnote, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
             }
             Section {
                 ForEach(commit.files) { file in
                     Button {
-                        model.path.append(Place(mac: session.id, view: .difference(project: project, allBranches: allBranches, commit: id, file: file.id, path: file.path)))
+                        model.path.append(Place(mac: session.id, view: .difference(project: project, scope: scope, commit: id, file: file.id, path: file.path, with: with)))
                     } label: {
                         GitFileRow(file: file)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .gitFileMenu(runner, file, commit: id, with: with)
                 }
             } header: {
                 Text(commit.files.isEmpty ? "Nessun file cambiato" : "File cambiati (\(commit.files.count))")
             }
         }
     }
+
+    /// One side of a comparison, in the order of the Mac, from the older to the newer: empty for the files on the Mac.
+    private static func short(_ id: String) -> String { id.isEmpty ? "file attuali" : String(id.prefix(7)) }
 }
 
 /// Puts its children side by side, and on a new line when they no longer fit.
@@ -296,9 +332,19 @@ struct DifferenceView: View {
     let commit: String?
     let file: String
     let path: String
+    var with: GitComparison?
+    var mode: GitFileMode = .change
     @State private var reader = DiffReader()
 
     private var title: String { path.split(separator: "/").last.map(String.init) ?? path }
+
+    private var subtitle: String {
+        switch mode {
+        case .change: path
+        case .whole: "File intero"
+        case .current: "Confronto con il file attuale"
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -315,7 +361,7 @@ struct DifferenceView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { LinkBar(session: session) }
         .navigationTitle(title)
-        .navigationSubtitle(path)
+        .navigationSubtitle(subtitle)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: session.isLinked) {
             if session.isLinked, !reader.hasRead, !reader.isReading { load() }
@@ -347,7 +393,7 @@ struct DifferenceView: View {
     }
 
     private func load() {
-        reader.reread { try await session.difference(file, commit: commit, project: project) }
+        reader.reread { try await session.difference(file, commit: commit, with: with, mode: mode, project: project) }
     }
 }
 

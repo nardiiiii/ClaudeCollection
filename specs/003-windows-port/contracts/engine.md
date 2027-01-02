@@ -59,7 +59,7 @@ Le conversioni di percorso per WSL (`paths.*`) si aggiungono con la fase 5.
 
 ### Vista Git
 
-Il motore legge soltanto, salvo `git.push`, `git.pull` e il `git fetch` che fa da solo ogni minuto, con le regole di `specs/004-git-view/contracts/git-commands.md`, e tiene aggiornato un solo progetto, finché la vista è sullo schermo.
+Il motore legge soltanto, salvo `git.perform`, `git.push`, `git.pull` e il `git fetch` che fa da solo ogni minuto, con le regole di `specs/004-git-view/contracts/git-commands.md`, e tiene aggiornato un solo progetto, finché la vista è sullo schermo.
 
 | Metodo | Parametri → risultato |
 |--------|-----------------------|
@@ -70,11 +70,18 @@ Il motore legge soltanto, salvo `git.push`, `git.pull` e il `git fetch` che fa d
 | `git.refresh` | rilegge e chiede al remote; lo fanno da soli anche `projects.scan` e la fine di un turno di Claude nello stesso repository |
 | `git.select` | `commit`, `change` o `file`: id, o `null` |
 | `git.setAllBranches` | `value` |
+| `git.setRemoteBranches` | `value` |
+| `git.setFilter` | `ids` dei soli branch da mostrare; vuoto per tutti |
+| `git.find` | `text`, `backwards`, `staying` (resta sul passo scelto se corrisponde) → `place`, `count`; sceglie il passo trovato |
+| `git.endComparison` | torna al commit scelto |
+| `git.menu` | `step`, `file`, `operation`, oppure niente per il repository → `items`: `kind` (`action`, `submenu`, `divider`), `title`, `symbol`, `isDestructive`, `items`, `action` |
+| `git.begin` | `action`, com'era nel menu → `form` (`title`, `text`, `confirm`, `isDestructive`, `head`, `fields`) oppure `outcome` |
+| `git.perform` | `action`, `values` (testo per ogni campo), `head` del modulo → `outcome`; può durare minuti |
 | `git.older` | altri commit, se `history.hasOlder` |
 | `git.push`, `git.pull` | invia o riceve i commit, solo dopo un clic; rispondono subito e l'esito arriva in `transfer` |
 | `git.dismissTransfer` | l'utente ha letto perché l'invio o la ricezione non è riuscita |
 
-Campi: `phase` (`loading`, `ready`, `unavailable`), `error`, `problem`, `remoteProblem` (perché il remote non si è potuto controllare), `repository`, `gitFolders`, `isInside`, `head`, `upstream`, `transfer` (nullo, oppure `kind`, `push` o `pull`, e `problem`, nullo finché è in corso), `operation`, `allBranches`, `fileCount`, `changes`, `selectedChange`, `changeContent`, `history`, `selectedCommit`, `commit`, `commitProblem`, `selectedFile`, `fileContent`. Le modifiche non ancora in un commit sono la prima riga, con id `uncommitted`.
+Campi: `phase` (`loading`, `ready`, `unavailable`), `error`, `problem`, `remoteProblem` (perché il remote non si è potuto controllare), `repository`, `gitFolders`, `isInside`, `head`, `upstream`, `transfer` (nullo, oppure `kind`, `push` o `pull`, e `problem`, nullo finché è in corso), `operation`, `action` (titolo di quella in corso, o nullo), `allBranches`, `remoteBranches`, `branchFilter`, `branches`, `reveal` (sale quando l'elenco deve mostrare il passo scelto), `fileCount`, `changes`, `selectedChange`, `changeContent`, `history`, `selectedCommit`, `commit`, `commitProblem`, `selectedFile`, `fileContent`. `outcome.kind`: `none`, `copy`, `open`, `reveal`, `message`, `terminal`. `commit.comparedWith` non è nullo in un confronto. Le modifiche non ancora in un commit sono la prima riga, con id `uncommitted`.
 
 Le linee del grafo (`incoming`, `outgoing`) sono numeri a gruppi di tre: colonna di partenza, colonna di arrivo, colore. Le righe dei file nuovi si contano solo per i primi 200.
 

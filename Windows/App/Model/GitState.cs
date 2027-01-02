@@ -11,6 +11,8 @@ sealed record GitRow(string Id, string Subject, string Author, double Date, IRea
 {
     public const string Uncommitted = "uncommitted";
     public bool IsUncommitted => Id == Uncommitted;
+    /// A stash is not a commit of the branches: its dot is hollow, as the uncommitted one.
+    public bool IsStash => References.Any(r => r.Kind == "stash");
     /// What Windows reads aloud.
     public override string ToString() => IsUncommitted ? "Uncommitted changes" : Subject;
 

@@ -13,17 +13,17 @@ enum RemoteView: Codable, Equatable, Hashable {
     case shell(project: String, chat: String, item: String)
     case files(project: String)
     case file(project: String, path: String)
-    case git(project: String, allBranches: Bool)
+    case git(project: String, scope: GitScope)
     // Opened from the history, which goes on being followed: closing them finds it where it was.
-    case changes(project: String, allBranches: Bool)
-    case commit(project: String, allBranches: Bool, id: String)
+    case changes(project: String, scope: GitScope)
+    case commit(project: String, scope: GitScope, id: String, with: GitComparison? = nil)
     /// What a file changed in a commit, or outside of any.
-    case difference(project: String, allBranches: Bool, commit: String?, file: String, path: String)
+    case difference(project: String, scope: GitScope, commit: String?, file: String, path: String, with: GitComparison? = nil, mode: GitFileMode = .change)
 
     /// What the Mac is asked to send while this is on screen.
     var followed: RemoteView {
         switch self {
-        case .changes(let p, let all), .commit(let p, let all, _), .difference(let p, let all, _, _, _): .git(project: p, allBranches: all)
+        case .changes(let p, let scope), .commit(let p, let scope, _, _), .difference(let p, let scope, _, _, _, _, _): .git(project: p, scope: scope)
         default: self
         }
     }
@@ -49,7 +49,7 @@ enum RemoteView: Codable, Equatable, Hashable {
     var project: String {
         switch self {
         case .project(let p), .newChat(let p), .chat(let p, _), .agent(let p, _, _), .shell(let p, _, _), .files(let p), .file(let p, _), .git(let p, _),
-             .changes(let p, _), .commit(let p, _, _), .difference(let p, _, _, _, _): p
+             .changes(let p, _), .commit(let p, _, _, _), .difference(let p, _, _, _, _, _, _): p
         }
     }
 
@@ -62,7 +62,7 @@ enum RemoteView: Codable, Equatable, Hashable {
         case .shell(_, let chat, let item): [("view", "shell"), ("chat", chat), ("item", item)]
         case .files: [("view", "files")]
         case .file(_, let path): [("view", "file"), ("path", path)]
-        case .git(_, let allBranches), .changes(_, let allBranches), .commit(_, let allBranches, _), .difference(_, let allBranches, _, _, _): [("view", "git"), ("all", allBranches ? "1" : "0"), ("rows", count.map(String.init))]
+        case .git(_, let scope), .changes(_, let scope), .commit(_, let scope, _, _), .difference(_, let scope, _, _, _, _, _): [("view", "git"), ("rows", count.map(String.init))] + scope.values.map { ($0, $1) }
         }
         return [("project", project)] + all.compactMap { name, value in value.map { (name, $0) } }
     }
@@ -472,16 +472,64 @@ final class MacSession: Identifiable {
         return RemoteGitFields(fields)
     }
 
-    /// A commit never changes: it is asked for once. Either it or why it cannot be read.
-    func commit(_ id: String, project: String) async throws -> (commit: RemoteCommit?, problem: String?) {
-        let fields = try await gitFields([("project", project), ("commit", id)])
+    /// A commit never changes, its comparison with the files on the Mac does. Either it or why it cannot be read.
+    func commit(_ id: String, with other: GitComparison? = nil, project: String) async throws -> (commit: RemoteCommit?, problem: String?) {
+        let fields = try await gitFields([("project", project), ("stashes", "1"), ("commit", id)] + Self.values(other))
         return (fields.commit, fields.commitProblem)
     }
 
     /// What a file changed in a commit or, without one, outside of any. `file` is `RemoteGitFile.id`.
-    func difference(_ file: String, commit: String?, project: String) async throws -> RemoteGitContent? {
-        if let commit { return try await gitFields([("project", project), ("commit", commit), ("file", file)]).fileContent }
+    func difference(_ file: String, commit: String?, with other: GitComparison? = nil, mode: GitFileMode = .change, project: String) async throws -> RemoteGitContent? {
+        if let commit {
+            return try await gitFields([("project", project), ("stashes", "1"), ("commit", commit), ("file", file), ("mode", mode.rawValue)] + Self.values(other)).fileContent
+        }
         return try await gitFields([("project", project), ("change", file)]).changeContent
+    }
+
+    private static func values(_ other: GitComparison?) -> [(String, String)] { other.map { [("with", $0.value)] } ?? [] }
+
+    // MARK: Git actions
+
+    enum GitMenuTarget: Equatable { case step(String), file(String, commit: String?, with: GitComparison?), repository, operation }
+
+    /// The Mac is too old, or this phone may only read.
+    var canActOnGit: Bool { canWrite && features.contains("gitActions") }
+
+    /// What can be done there, as the Mac says. `picked` is the commit chosen for a comparison.
+    func gitMenu(_ target: GitMenuTarget, picked: String? = nil, project: String) async throws -> [GitMenuItem] {
+        var values = [("project", project), ("stashes", "1")]
+        switch target {
+        case .step(let id): values += [("step", id)] + (picked.map { [("picked", $0)] } ?? [])
+        case .file(let id, let commit, let other): values += [("file", id)] + (commit.map { [("commit", $0)] } ?? []) + Self.values(other)
+        case .operation: values.append(("operation", "1"))
+        case .repository: break
+        }
+        let data = try await ask("/api/git/menu", values, silence: 25)
+        return ((try? JSONSerialization.jsonObject(with: data)) as? JSONObject)?.list("items").compactMap(GitMenuItem.init) ?? []
+    }
+
+    /// The steps that hold a text, the first ones, and how many they are.
+    func findInGit(_ text: String, scope: GitScope, project: String) async throws -> (rows: [RemoteCommitRow], count: Int) {
+        let data = try await ask("/api/git/find", [("project", project), ("text", text)] + scope.values, silence: 25)
+        let o = (try? JSONSerialization.jsonObject(with: data)) as? JSONObject ?? [:]
+        return (o.list("rows").map(RemoteCommitRow.init), o.whole("count") ?? 0)
+    }
+
+    enum GitActionResult { case form(GitForm), done(GitOutcome), failed(String) }
+
+    /// What the Mac asks before the action; what needs no question is done at once.
+    func beginGit(_ action: GitAction, project: String) async -> GitActionResult {
+        result(await act("git.begin", ["project": project, "action": action.json], patience: Self.gitPatience))
+    }
+    func performGit(_ action: GitAction, form: GitForm, values: [String: String], project: String) async -> GitActionResult {
+        result(await act("git.perform", ["project": project, "action": action.json, "values": values, "head": form.head ?? NSNull(), "confirmed": true], patience: Self.gitPatience))
+    }
+    /// A push may take as long as Git is given on the Mac.
+    private static let gitPatience = ActionPatience(running: 630)
+
+    private func result(_ outcome: ActionOutcome) -> GitActionResult {
+        guard case .done(let o) = outcome else { return .failed(outcome.problem ?? "") }
+        return o.object("form").map { .form(GitForm($0)) } ?? .done(GitOutcome(o.object("outcome") ?? [:]))
     }
 
     func picture(_ path: String, project: String) async -> Data? { try? await ask("/api/picture", [("project", project), ("path", path)]) }

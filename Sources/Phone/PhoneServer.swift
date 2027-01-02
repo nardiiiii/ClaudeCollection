@@ -265,7 +265,7 @@ final class PhoneServer: ObservableObject {
     }
 
     /// What this version can do for the phones: the app hides the rest, or asks to update the Mac.
-    private static let features = ["openChats", "attention", "attachments", "commands"]
+    private static let features = ["openChats", "attention", "attachments", "commands", "gitActions"]
 
     private func aboutMac() -> [String: Any] {
         ["name": SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", "features": Self.features,

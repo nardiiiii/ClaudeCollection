@@ -71,6 +71,8 @@ Partono solo da un clic sui pulsanti "da inviare" e "da ricevere", mai da soli.
 - Si conservano `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT` e `GIT_ASKPASS` dell'utente. Senza un comando ssh proprio si usa `ssh -o BatchMode=yes`, che fallisce invece di aspettare una risposta.
 - Tempo massimo 10 minuti, perché l'accesso può aprire una finestra. Cambiare progetto non interrompe il comando.
 
+Le azioni dei menu seguono le stesse regole: `specs/013-git-actions/contracts/git-actions.md`.
+
 ## Controllo del remote
 
 Parte da solo mentre la vista è sullo schermo: all'apertura, al ritorno nell'app e ogni minuto. Dopo un errore l'intervallo raddoppia, fino a 15 minuti.

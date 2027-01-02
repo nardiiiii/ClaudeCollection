@@ -59,7 +59,7 @@ func waitUntil(_ condition: () -> Bool) async throws {
 }
 
 @Suite(.timeLimit(.minutes(1))) @MainActor struct GitCommandTests {
-    @Test func theHistoryLeavesOutStashesAndKeepsItsRowsWhileNewCommitsArrive() async throws {
+    @Test func theHistoryKeepsItsRowsWhileNewCommitsArriveAndStashesDoNotShiftThePages() async throws {
         let repo = try TemporaryRepository()
         // Written in one go: a process for each commit would be slow.
         var stream = ""
@@ -76,12 +76,12 @@ func waitUntil(_ condition: () -> Bool) async throws {
         let git = store()
         git.show(repo.path)
         try await waitUntil { git.isHistoryLoaded }
-        #expect(git.history.count == GitStore.pageSize)
-        #expect(git.history.first?.commit.subject == "ultimo")
+        #expect(git.history.count == GitStore.pageSize + 1)
+        #expect(git.history[0].isStash && git.history[1].commit.subject == "ultimo")
         try repo.commit("arrivato dopo")
         git.loadOlderCommits()
         try await waitUntil { !git.hasOlderCommits }
-        #expect(git.history.map(\.commit.subject) == ["ultimo"] + (1...(GitStore.pageSize + 20)).reversed().map { "n\($0)" })
+        #expect(git.history.dropFirst().map(\.commit.subject) == ["ultimo"] + (1...(GitStore.pageSize + 20)).reversed().map { "n\($0)" })
     }
 
     private func store() -> GitStore { GitStore(defaults: UserDefaults(suiteName: "git-\(UUID().uuidString)")!) }

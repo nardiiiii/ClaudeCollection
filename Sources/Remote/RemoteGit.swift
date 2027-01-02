@@ -1,6 +1,27 @@
 import Foundation
 import Observation
 
+/// Which part of the history a phone asks for.
+struct GitScope: Codable, Equatable, Hashable, Sendable {
+    var allBranches = true
+    var remoteBranches = true
+    /// The only ones shown, by `RemoteGitFields.Branch.id`. Empty: the choices above decide.
+    var only: [String] = []
+
+    var values: [(String, String)] {
+        [("all", allBranches ? "1" : "0"), ("remotes", remoteBranches ? "1" : "0"), ("stashes", "1")] + (only.isEmpty ? [] : [("only", only.joined(separator: "\n"))])
+    }
+}
+
+/// What the files of a commit are compared with, instead of its parent.
+enum GitComparison: Codable, Equatable, Hashable, Sendable {
+    case files, commit(String)
+    var value: String { if case .commit(let id) = self { id } else { "files" } }
+}
+
+/// How one file of a commit is shown.
+enum GitFileMode: String, Codable, Sendable { case change, whole, current }
+
 /// A step of the history, with the piece of the graph beside it.
 struct RemoteCommitRow: Identifiable, Equatable, Sendable {
     struct Reference: Equatable, Sendable { let name: String, kind: String, isCurrent: Bool }
@@ -36,6 +57,8 @@ struct RemoteGitFile: Identifiable, Equatable, Sendable {
     let kind: String
     let added: Int?, removed: Int?
     let isBinary: Bool, isOutside: Bool
+    /// In a commit under review, not seen yet.
+    let needsReview: Bool
 
     init(_ o: JSONObject) {
         id = o.text("id") ?? ""
@@ -49,6 +72,7 @@ struct RemoteGitFile: Identifiable, Equatable, Sendable {
         removed = o.whole("removed")
         isBinary = o.flag("isBinary")
         isOutside = o.flag("isOutside")
+        needsReview = o.flag("needsReview")
     }
 }
 
@@ -72,9 +96,12 @@ struct RemoteCommit: Equatable, Sendable {
     let parents: [String]
     let date: Date
     let files: [RemoteGitFile]
+    /// The files are what changed from this commit to `id`, empty for the files on the Mac.
+    let comparedWith: String?
 
     init(_ o: JSONObject) {
         id = o.text("id") ?? ""
+        comparedWith = o.text("comparedWith")
         author = o.text("author") ?? ""
         email = o.text("email") ?? ""
         message = o.text("message") ?? ""
@@ -87,6 +114,7 @@ struct RemoteCommit: Equatable, Sendable {
 struct RemoteGitFields: Equatable, Sendable {
     struct Head: Equatable, Sendable { let kind: String, name: String?, commit: String? }
     struct Upstream: Equatable, Sendable { let name: String, ahead: Int?, behind: Int? }
+    struct Branch: Equatable, Sendable, Identifiable { let id: String, name: String, isRemote: Bool }
 
     /// `loading`, `ready` or `unavailable`.
     let phase: String
@@ -98,6 +126,8 @@ struct RemoteGitFields: Equatable, Sendable {
     let head: Head?
     let upstream: Upstream?
     let operation: String?
+    /// Those that can be chosen for the graph.
+    let branches: [Branch]
     let changes: [RemoteGitFile]
     let fileCount: Int
     let commit: RemoteCommit?
@@ -118,6 +148,7 @@ struct RemoteGitFields: Equatable, Sendable {
         head = o.object("head").map { Head(kind: $0.text("kind") ?? "", name: $0.text("name"), commit: $0.text("commit")) }
         upstream = o.object("upstream").map { Upstream(name: $0.text("name") ?? "", ahead: $0.whole("ahead"), behind: $0.whole("behind")) }
         operation = o.text("operation")
+        branches = o.list("branches").map { Branch(id: $0.text("id") ?? "", name: $0.text("name") ?? "", isRemote: $0.flag("isRemote")) }
         changes = o.list("changes").map(RemoteGitFile.init)
         fileCount = o.whole("fileCount") ?? changes.count
         commit = o.object("commit").map(RemoteCommit.init)

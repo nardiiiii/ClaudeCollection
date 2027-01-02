@@ -72,7 +72,7 @@ final class Engine {
     func answer(_ method: String, _ p: Params) async throws -> JSONObject {
         if method.hasPrefix("files.") { return try await FileRequests.answer(method, p) }
         if method.hasPrefix("chat."), method != "chat.open" { return try await answerChat(method, p) }
-        if method.hasPrefix("git.") { return try git.answer(method, p) }
+        if method.hasPrefix("git.") { return try await git.answer(method, p) }
         switch method {
         case "hello":
             return ["version": EngineMain.version, "system": Self.system, "home": Paths.native(FileManager.default.homeDirectoryForCurrentUser),
