@@ -265,7 +265,7 @@ final class PhoneServer: ObservableObject {
     }
 
     /// What this version can do for the phones: the app hides the rest, or asks to update the Mac.
-    private static let features = ["openChats", "attention", "attachments", "commands", "gitActions", "projects"]
+    private static let features = ["openChats", "attention", "attachments", "commands", "gitActions", "projects", "download"]
 
     private func aboutMac() -> [String: Any] {
         ["name": SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", "features": Self.features,
@@ -376,15 +376,39 @@ final class PhoneServer: ObservableObject {
         var status = "200 OK"
         var type = "application/json"
         var body = Data()
+        /// Sent after `body` a piece at a time, as long as it was when opened: it may be larger than the memory.
+        var file: (handle: FileHandle, size: Int)?
         static func error(_ status: String) -> Answer { Answer(status: status, type: "text/plain", body: Data(status.utf8)) }
     }
 
     private func send(_ a: Answer, on c: NWConnection) {
-        let isText = !a.type.hasPrefix("image/")
-        let head = ["HTTP/1.1 \(a.status)", "Content-Type: \(a.type)\(isText ? "; charset=utf-8" : "")", "Content-Length: \(a.body.count)", "Connection: close",
+        let isText = !a.type.hasPrefix("image/") && a.file == nil
+        let head = ["HTTP/1.1 \(a.status)", "Content-Type: \(a.type)\(isText ? "; charset=utf-8" : "")", "Content-Length: \(a.file?.size ?? a.body.count)", "Connection: close",
                     "Cache-Control: no-store"]
+        if let (handle, size) = a.file {
+            progress[ObjectIdentifier(c)] = .now
+            return send(Data((head.joined(separator: "\r\n") + "\r\n\r\n").utf8), then: size, of: handle, on: c)
+        }
         c.send(content: Data((head.joined(separator: "\r\n") + "\r\n\r\n").utf8) + a.body, contentContext: .finalMessage, isComplete: true,
                completion: .contentProcessed { _ in c.cancel() })
+    }
+
+    /// The next piece is read only once the last one has left.
+    private func send(_ piece: Data, then left: Int, of file: FileHandle, on c: NWConnection) {
+        // Each piece is complete by itself, or the final one would wait for the others forever.
+        c.send(content: piece, contentContext: left == 0 ? .finalMessage : .defaultMessage, isComplete: true, completion: .contentProcessed { [weak self, weak c] error in
+            MainActor.assumeIsolated {
+                guard let self, let c else { return }
+                guard error == nil, left > 0 else { c.cancel(); return }
+                self.progress[ObjectIdentifier(c)] = .now
+                Task {
+                    let next = await Task.detached { try? file.read(upToCount: min(left, 256 * 1024)) }.value
+                    // Shorter than announced: the phone must see that it is not whole.
+                    guard let next, !next.isEmpty else { c.cancel(); return }
+                    self.send(next, then: left - next.count, of: file, on: c)
+                }
+            }
+        })
     }
 
     /// What a linked phone may ask.

@@ -91,6 +91,7 @@ final class PhoneContent {
         case "/api/picture": return await picture(project, v["path"] ?? "")
         case "/api/files": return await files(project, v["path"] ?? "")
         case "/api/file": return await file(project, v)
+        case "/api/download": return await download(project, v["path"] ?? "")
         case "/api/search": return await find(project, v["text"] ?? "")
         case "/api/git": return await git(project, v)
         case "/api/git/menu": return await gitMenu(project, v)
@@ -289,16 +290,31 @@ final class PhoneContent {
             if let known, known != version { return .error("409 Conflict") }
             func none(_ why: String) -> Answer { .json(["kind": "none", "text": why, "version": version]) }
             if Self.pictureTypes[url.pathExtension.lowercased()] != nil { return .json(["kind": "picture", "version": version]) }
-            guard (values.fileSize ?? .max) <= PhoneText.maximum else { return none("Il file supera i 20 MB: aprilo sul Mac.") }
+            guard (values.fileSize ?? .max) <= PhoneText.maximum else { return none("Il file supera i 20 MB, troppi per mostrarlo qui.") }
             guard let data = try? Data(contentsOf: url) else { return .error("404 Not Found") }
             // Its formatting depends on the whole text.
             let isWhole = ["md", "markdown"].contains(url.pathExtension.lowercased()) && data.count <= 1_000_000
             guard !data.prefix(8_000).contains(0),
                   let part = PhoneText.part(of: data, from: from == "end" ? nil : Int(from) ?? 0, length: isWhole ? .max / 2 : PhoneText.partLength) else {
-                return none("Il file non è di testo: aprilo sul Mac.")
+                return none("Il file non è di testo.")
             }
             return .json(["kind": "text", "text": part.text, "firstLine": part.firstLine, "continuesLine": part.continuesLine, "start": part.start,
                           "next": part.next ?? NSNull(), "size": data.count, "version": version] as JSONObject)
+        }.value
+    }
+
+    /// The whole file, whatever it holds: the phone previews, shares or saves it.
+    private func download(_ project: Project, _ path: String) async -> Answer {
+        let root = project.path
+        return await Task.detached { () -> Answer in
+            guard let url = Self.resolve(path, in: root) else { return .error("404 Not Found") }
+            // What is opened is what is measured: the name may lead elsewhere a moment later. A pipe must not block.
+            let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            guard descriptor >= 0 else { return .error("404 Not Found") }
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            var info = stat()
+            guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return .error("404 Not Found") }
+            return Answer(type: "application/octet-stream", file: (handle, Int(info.st_size)))
         }.value
     }
 

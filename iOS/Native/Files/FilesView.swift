@@ -8,6 +8,7 @@ struct FilesView: View {
     @Environment(AppModel.self) private var model
     let actions: FileActions
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var files: RemoteFolders { session.files(of: project) }
 
@@ -73,7 +74,7 @@ struct FilesView: View {
         .buttonStyle(.plain)
         .accessibilityValue(entry.isDirectory ? (row.isOpen ? "Espansa" : "Compressa") : "")
         .contextMenu {
-            if session.canWrite { FileMenu(entry: entry, actions: actions) }
+            FileMenu(entry: entry, actions: actions)
         }
     }
 
@@ -114,7 +115,7 @@ struct FilesView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if session.canWrite { FileMenu(entry: entry, actions: actions) }
+            FileMenu(entry: entry, actions: actions)
         }
     }
 
@@ -138,13 +139,13 @@ struct FilesView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name)
-                    .lineLimit(1)
+                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                     .truncationMode(.middle)
                 if let caption = caption(entry, location: location) {
                     Text(caption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                 }
             }
             Spacer(minLength: 0)
@@ -339,12 +340,20 @@ struct SearchField: View {
     }
 }
 
-/// The actions of a file or folder, for a menu or a long press.
+/// The actions of a file or folder, for a menu or a long press. Empty if there are none.
 struct FileMenu: View {
     let entry: RemoteEntry
     let actions: FileActions
 
     var body: some View {
+        if !entry.isDirectory, actions.session.canDownload {
+            ShareButtons(entry: entry, session: actions.session, project: actions.project)
+            if actions.session.canWrite { Divider() }
+        }
+        if actions.session.canWrite { changes }
+    }
+
+    @ViewBuilder private var changes: some View {
         if entry.isDirectory {
             Button("Nuovo file", systemImage: "doc.badge.plus") { actions.startCreate(in: entry.path, isFolder: false) }
             Button("Nuova cartella", systemImage: "folder.badge.plus") { actions.startCreate(in: entry.path, isFolder: true) }

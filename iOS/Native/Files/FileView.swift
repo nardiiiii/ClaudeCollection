@@ -55,7 +55,7 @@ struct FileView: View {
                         if file?.hasMore == true {
                             Button("Vai alla fine", systemImage: "arrow.down.to.line") { Task { await toEnd() } }
                         }
-                        if session.canWrite, let file, !file.isMissing {
+                        if session.canWrite || session.canDownload, let file, !file.isMissing {
                             Divider()
                             FileMenu(entry: file.entry, actions: actions)
                         }
@@ -74,7 +74,16 @@ struct FileView: View {
         if let file {
             switch file.content {
             case .loading: loading
-            case .message(let text): ContentUnavailableView(text, systemImage: "doc")
+            case .message(let text):
+                ContentUnavailableView {
+                    Label(name, systemImage: "doc")
+                } description: {
+                    Text(text)
+                } actions: {
+                    if session.canDownload, !file.isMissing {
+                        ShareButtons(entry: file.entry, session: session, project: project).buttonStyle(.bordered)
+                    }
+                }
             case .markdown(let text): markdown(text)
             case .picture: picture
             case .text: lines(file)

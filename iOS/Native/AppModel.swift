@@ -12,6 +12,7 @@ final class AppModel {
     let lock = AppLock()
     let notices = Notices()
     let desk = ProjectDesk()
+    let shared = SharedFile()
     /// Notifications, for all the Macs and for one.
     var wantsNotices = UserDefaults.standard.object(forKey: "notificationsEnabled") as? Bool ?? true {
         didSet {
@@ -49,6 +50,8 @@ final class AppModel {
         list = MacList()
         mutedMacs = local.mutedMacs
         desk.model = self
+        shared.model = self
+        SharedFile.forgetAll()
         list.onOverview = { [weak self] in self?.newLists(of: $0) }
         notices.onOpen = { [weak self] place in
             guard let self, list.session(place.mac) != nil else { return }

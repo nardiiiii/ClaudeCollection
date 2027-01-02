@@ -34,7 +34,7 @@ struct MacRequest {
 /// One request to the Mac. Whoever answers must first prove to be that Mac: until then not a byte of the request leaves.
 /// The only way the app talks to anyone, so there is no road around the check.
 final class MacConnection: @unchecked Sendable {
-    struct Head { let status: Int; let type: String }
+    struct Head { let status: Int; let type: String; var length: Int? }
 
     private let connection: NWConnection
     /// Everything below is touched only here.
@@ -149,7 +149,7 @@ final class MacConnection: @unchecked Sendable {
                     lines.dropFirst().first { $0.lowercased().hasPrefix(name + ":") }.map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) }
                 }
                 remaining = value("content-length").flatMap(Int.init)
-                return Head(status: status, type: value("content-type") ?? "application/octet-stream")
+                return Head(status: status, type: value("content-type") ?? "application/octet-stream", length: remaining)
             }
             guard received.count < 32 * 1024, let more = try await receive() else { throw LinkFailure.broken }
             received += more
@@ -189,6 +189,39 @@ final class MacConnection: @unchecked Sendable {
 
     /// A short question with its whole answer. `silence` is how long to wait without hearing anything, once connected.
     static func ask(_ host: MacHost, _ request: MacRequest, within seconds: TimeInterval, silence: TimeInterval = 10, atMost maximum: Int = 1 << 20) async throws -> (status: Int, body: Data) {
+        var body = Data()
+        let head = try await receive(host, request, within: seconds, silence: silence) { _, piece in
+            body += piece
+            guard body.count <= maximum else { throw LinkFailure.broken }
+        }
+        return (head.status, body)
+    }
+
+    /// An answer too large for the memory, written to a new file as it arrives. Nothing is written if the Mac refuses; the caller
+    /// deletes what is left of an answer cut halfway. `progress` goes from 0 to 1.
+    static func download(_ host: MacHost, _ request: MacRequest, to file: URL, within seconds: TimeInterval, silence: TimeInterval,
+                         progress: @Sendable (Double) -> Void) async throws -> Int {
+        var handle: FileHandle?, written = 0, told = 0.0
+        defer { try? handle?.close() }
+        let head = try await receive(host, request, within: seconds, silence: silence) { head, piece in
+            guard head.status == 200 else { return }
+            if handle == nil { handle = try create(file) }
+            try handle?.write(contentsOf: piece)
+            written += piece.count
+            let part = Double(written) / Double(max(head.length ?? 0, written))
+            if part - told >= 0.01 || part == 1 { told = part; progress(part) }
+        }
+        if head.status == 200, handle == nil { handle = try create(file) } // an empty file
+        return head.status
+    }
+
+    private static func create(_ file: URL) throws -> FileHandle {
+        try Data().write(to: file, options: [.withoutOverwriting, .completeFileProtectionUnlessOpen])
+        return try FileHandle(forWritingTo: file)
+    }
+
+    private static func receive(_ host: MacHost, _ request: MacRequest, within seconds: TimeInterval, silence: TimeInterval,
+                                each: (Head, Data) throws -> Void) async throws -> Head {
         let c = MacConnection(host)
         defer { c.cancel() }
         try await c.open(within: seconds)
@@ -197,14 +230,12 @@ final class MacConnection: @unchecked Sendable {
         var limit = patience()
         defer { limit.cancel() }
         let head = try await c.send(request)
-        var body = Data()
         while let piece = try await c.next() {
-            body += piece
             limit.cancel()
             limit = patience()
-            guard body.count <= maximum else { throw LinkFailure.broken }
+            try each(head, piece)
         }
-        return (head.status, body)
+        return head
     }
 
     /// Whether the Mac is at that address. Nothing is sent: proving who it is is enough.

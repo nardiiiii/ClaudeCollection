@@ -4,6 +4,7 @@ import SwiftUI
 struct ChatListView: View {
     let session: MacSession
     let project: String
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(AppModel.self) private var model
     /// The last list received: the Mac drops its list while another view is open, and the rows must not flash back.
     @State private var kept: [RemoteChatSummary]?
@@ -92,14 +93,17 @@ struct ChatListView: View {
     }
 
     private func row(_ chat: RemoteChatSummary) -> some View {
-        Button {
+        // At the largest sizes the signs and the date leave the whole width to the title.
+        let isLarge = textSize.isAccessibilitySize
+        let line = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        return Button {
             model.path.append(Place(mac: session.id, view: .chat(project: project, id: chat.id)))
         } label: {
-            HStack(alignment: .center, spacing: 12) {
+            line {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(chat.title)
                         .font(.body.weight(.medium))
-                        .lineLimit(2)
+                        .lineLimit(isLarge ? 4 : 2)
                     if !chat.last.isEmpty, chat.last != chat.title {
                         Text(chat.last)
                             .font(.callout)
@@ -107,20 +111,23 @@ struct ChatListView: View {
                             .lineLimit(1)
                     }
                 }
-                Spacer(minLength: 8)
-                ActivitySign(activity: chat.activity)
-                if chat.isOpen {
-                    Image(systemName: "bubble.left.fill")
-                        .font(.caption)
-                        .foregroundStyle(.tint)
-                        .accessibilityLabel("Aperta sul Mac")
+                if !isLarge { Spacer(minLength: 8) }
+                HStack(spacing: 12) {
+                    ActivitySign(activity: chat.activity)
+                    if chat.isOpen {
+                        Image(systemName: "bubble.left.fill")
+                            .font(.caption)
+                            .foregroundStyle(.tint)
+                            .accessibilityLabel("Aperta sul Mac")
+                    }
+                    Text(chat.date.formatted(Calendar.current.isDateInToday(chat.date)
+                                             ? .dateTime.hour().minute()
+                                             : .dateTime.day().month(.abbreviated)))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
                 }
-                Text(chat.date.formatted(Calendar.current.isDateInToday(chat.date)
-                                         ? .dateTime.hour().minute()
-                                         : .dateTime.day().month(.abbreviated)))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())

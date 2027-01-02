@@ -60,6 +60,14 @@ Nel simulatore, contro un Mac finto (2027-01-02): Clawd al lavoro con due agenti
 
 Nel simulatore, contro un Mac finto (2027-01-02): foglio del nuovo progetto, domanda prima di rinominare, passaggio al progetto con il nuovo nome, richiesta per il Cestino. Le regole sono provate da `PhoneActionsTests`. Non provati: il menu con la pressione lunga, la creazione con un Mac vero e la chat che la segue, la copia di un progetto grande.
 
+## Copia dei file, aspetto e sicurezza (T070, T082, T084)
+
+Nel simulatore, contro un Mac finto (2027-01-02): avanzamento della copia, anteprima di un PDF, foglio di condivisione e salvataggio, aperti dal codice; una copia rimasta viene cancellata alla riapertura. `PhoneUploadsTests` prova contro il server vero che il file arriva intero e che quelli nascosti o fuori dal progetto sono rifiutati. Non provati: il tocco sui pulsanti, il salvataggio fino in fondo, la cancellazione della copia alla chiusura, un file grande sul Wi-Fi.
+
+Aspetto: chat, elenco delle chat, file e anteprima in chiaro, in scuro e con il testo massimo; con il testo massimo le righe di chat e file ora vanno a capo. Restano da rivedere con il testo massimo l'elenco dei Mac, la vista Git, i limiti e i fogli, e tutto con il movimento ridotto.
+
+Sicurezza: riletti `PhoneServer`, `PhoneActions`, `PhoneUploads`, la lettura dei file in `PhoneContent`, `MacConnection` e i comandi Git raggiungibili dal telefono. Nessuna vulnerabilità sfruttabile trovata. Controlli automatici riusciti: 295 test del Mac, 195 del motore, app per iPhone compilata.
+
 ## Prova P: notifiche con il sideload, prima del passo 7
 
 1. Installa da AltStore con l'account a pagamento una versione di prova con l'estensione.

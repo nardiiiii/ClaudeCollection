@@ -185,7 +185,7 @@
 - [X] T067 [US6] Estrarre in `Sources/Projects/ProjectActions.swift` le regole su nome, Cestino, duplicazione e creazione oggi in `Sources/App.swift` e `Sources/ProjectFiles.swift`, senza cambiare le finestre del Mac (R13)
 - [X] T068 [US6] Aggiungere `project.create`, `project.rename`, `project.duplicate`, `project.trash`, `project.favorite` e `git.fetch` in `Sources/Phone/PhoneActions.swift`, con fiducia solo per la cartella appena creata (FR-021, FR-035, FR-036, FR-038) — **`git.fetch` è sostituita da `specs/013-git-actions`**
 - [X] T069 [P] [US6] Creare `iOS/Native/List/ProjectMenu.swift` con nuovo progetto, nome, duplica, Cestino e preferiti, conferme e avvisi del Mac
-- [ ] T070 [US6] Aggiungere `GET /api/download` in `Sources/Phone/PhoneContent.swift` e la ricezione su file in `Sources/Link/MacConnection.swift`; anteprima, condivisione e pulizia delle copie in `iOS/Native/Files/ShareFile.swift` (FR-037)
+- [X] T070 [US6] Aggiungere `GET /api/download` in `Sources/Phone/PhoneContent.swift` e la ricezione su file in `Sources/Link/MacConnection.swift`; anteprima, condivisione e pulizia delle copie in `iOS/Native/Files/ShareFile.swift` (FR-037)
 - [X] T071 [P] [US6] Aggiungere "Controlla il remoto" a `iOS/Native/Git/GitView.swift`, con il motivo del rifiuto — **fatto con "Fetch…" nel menu Git di `specs/013-git-actions`**
 - [X] T072 [US6] Scrivere `Tests/PhoneUploadsTests.swift` e i casi sui progetti in `Tests/PhoneActionsTests.swift` secondo il piano, poi eseguire `swift test` una volta
 
@@ -223,9 +223,9 @@
 
 ## Phase 13: Rifiniture
 
-- [ ] T082 [P] Rivedere ogni schermata di `iOS/Native/` con la skill `apple-design`: aspetto chiaro e scuro, testo massimo, VoiceOver, movimento ridotto (FR-004, FR-005, SC-006)
+- [ ] T082 [P] Rivedere ogni schermata di `iOS/Native/` con la skill `apple-design`: aspetto chiaro e scuro, testo massimo, VoiceOver, movimento ridotto (FR-004, FR-005, SC-006) — **in parte**: fatte chat, elenco delle chat e file; restano con il testo massimo elenco dei Mac, Git, limiti e fogli, e il movimento ridotto
 - [ ] T083 Misurare SC-004, SC-005, SC-007, SC-011 e SC-014 e scrivere i risultati in `specs/011-native-ios/quickstart.md`
-- [ ] T084 Rivedere la sicurezza di `Sources/Phone/` e `Sources/Remote/` con la skill `security-review`, poi eseguire tutti i controlli automatici di `specs/011-native-ios/quickstart.md`
+- [X] T084 Rivedere la sicurezza di `Sources/Phone/` e `Sources/Remote/` con la skill `security-review`, poi eseguire tutti i controlli automatici di `specs/011-native-ios/quickstart.md`
 
 ---
 

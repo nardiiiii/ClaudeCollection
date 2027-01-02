@@ -46,6 +46,8 @@
     <false/>
     <key>NSCameraUsageDescription</key>
     <string>Serve per inquadrare il codice QR mostrato dal Mac e per scattare foto da allegare ai messaggi.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Serve per salvare nelle tue foto un'immagine ricevuta dal Mac, quando lo scegli tu.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Serve per trovare il tuo Mac nella rete di casa e collegarsi a ClaudeCollection.</string>
     <key>NSFaceIDUsageDescription</key>

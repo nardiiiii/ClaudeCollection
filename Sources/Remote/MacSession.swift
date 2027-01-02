@@ -452,6 +452,19 @@ final class MacSession: Identifiable {
         return body
     }
 
+    /// A whole file of a project, into a new file that the caller deletes. Nothing is left if it fails.
+    func download(_ path: String, project: String, to file: URL, progress: @escaping @MainActor (Double) -> Void) async throws {
+        guard state == .linked || state == .reconnecting else { throw QuestionFailure.notLinked }
+        let request = MacRequest(target: Self.target("/api/download", [("project", project), ("path", path)]), key: mac.key)
+        do {
+            let status = try await MacConnection.download(host, request, to: file, within: 5, silence: 60) { part in Task { @MainActor in progress(part) } }
+            guard status == 200 else { throw QuestionFailure.status(status) }
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+    }
+
     /// The whole of a text that arrived cut. `key` is `result`, `details` or `code`.
     func wholeText(_ key: String, of item: String) async -> String? {
         var values: [(String, String)]

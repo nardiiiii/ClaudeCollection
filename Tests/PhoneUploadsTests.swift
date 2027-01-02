@@ -91,6 +91,30 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: drafts.path).isEmpty)
     }
 
+    @Test func aFileOfTheProjectArrivesWholeAndHiddenOnesNever() async throws {
+        let folder = realPath(temporaryFolder().path), root = URL(fileURLWithPath: folder), outside = temporaryFolder().appendingPathComponent("segreto.txt")
+        let (server, session, _) = try await link(FakeWorld(), folder)
+        defer { session.deactivate(); server.disable() }
+        // Several pieces, and not a round number of them.
+        let bytes = Data((0..<1_000_777).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        try bytes.write(to: root.appendingPathComponent("più + dati.bin"))
+        try Data().write(to: root.appendingPathComponent("vuoto"))
+        try Data("x".utf8).write(to: root.appendingPathComponent(".env"))
+        try Data("x".utf8).write(to: outside)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("fuori.txt"), withDestinationURL: outside)
+        let copies = temporaryFolder(), id = PhoneContent.id(folder)
+        func copy(_ path: String) async throws -> Data {
+            let file = copies.appendingPathComponent(UUID().uuidString)
+            try await session.download(path, project: id, to: file) { _ in }
+            defer { try? FileManager.default.removeItem(at: file) }
+            return try Data(contentsOf: file)
+        }
+        #expect(try await copy("più + dati.bin") == bytes)
+        #expect(try await copy("vuoto").isEmpty)
+        for path in [".env", "fuori.txt", "", "../" + outside.lastPathComponent] { await #expect(throws: (any Error).self) { try await copy(path) } }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: copies.path).isEmpty)
+    }
+
     /// Only the head of the request is sent: an answer means that the Mac did not wait for the rest.
     @Test func whatCannotBeAcceptedIsRefusedBeforeItIsRead() async throws {
         let (server, session, _) = try await link(FakeWorld(), realPath(temporaryFolder().path))
