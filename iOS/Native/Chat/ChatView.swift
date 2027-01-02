@@ -73,7 +73,6 @@ struct ChatView: View {
                 }
             }
             ComposerView(writer: writer, fields: fields)
-            if let fields { ChatOptions(session: session, project: view.project, chat: id, fields: fields).dynamicTypeSize(...most) }
         }
         .onChange(of: writer.isSending) { if !writer.isSending, writer.text.isEmpty { sent += 1 } }
     }

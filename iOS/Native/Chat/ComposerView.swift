@@ -12,7 +12,10 @@ struct ComposerView: View {
         VStack(alignment: .leading, spacing: 8) {
             // Read-only or in the terminal: the box would only mislead, so nothing else is shown.
             if writer.session.isReadOnly, writer.session.isLinked {
-                note("Questo iPhone può solo leggere. Il permesso di scrivere si dà dal Mac, nella finestra con il codice QR.", symbol: "eye")
+                HStack {
+                    note("Questo iPhone può solo leggere. Il permesso di scrivere si dà dal Mac, nella finestra con il codice QR.", symbol: "eye")
+                    options
+                }
             } else if fields?.isInTerminal == true {
                 note("Questa chat è aperta nel terminale sul Mac.", symbol: "terminal")
             } else {
@@ -23,7 +26,16 @@ struct ComposerView: View {
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                box
+                HStack(alignment: .bottom, spacing: 8) {
+                    box
+                    options.padding(.bottom, 6) // level with the buttons inside the box
+                }
+                if fields?.mode?.skipsEveryRequest == true {
+                    Label("Accesso completo: Claude non chiede conferme", systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                }
             }
         }
         // Outside the branches, so that the question works in every case.
@@ -36,6 +48,10 @@ struct ComposerView: View {
     }
 
     // MARK: Pieces
+
+    @ViewBuilder private var options: some View {
+        if let fields, let chat = writer.chat { ChatOptions(session: writer.session, project: writer.project, chat: chat, fields: fields) }
+    }
 
     private func note(_ text: String, symbol: String) -> some View {
         Label(text, systemImage: symbol)
