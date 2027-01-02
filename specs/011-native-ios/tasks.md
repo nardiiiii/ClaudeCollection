@@ -8,6 +8,8 @@
 
 **Regole per tutte le attività**: nessun branch né copia del progetto; i subagenti non compilano; mai due subagenti sullo stesso file. La sessione principale tiene `Sources/Link/`, `Sources/Remote/`, `Sources/Phone/` e i consensi; le schermate vanno ai subagenti. In `iOS/Native/` nessuna regola su *che cosa* mostrare: se manca, si aggiunge alla logica condivisa ([shared-code.md](./contracts/shared-code.md)). Le aggiunte al Mac non tolgono né cambiano nulla di ciò che legge l'app 1.0.1.
 
+**Chiusura (2027-01-02)**: la specifica è chiusa per decisione dell'utente. Le attività senza spunta non sono state fatte: T074–T079, le notifiche ad app chiusa, sono rimandate e ripartono dalla prova P; T059 e T083 restano non verificate, perché richiedono un iPhone vero, e si correggono i problemi che emergono dall'uso.
+
 **Ordine delle storie**: la 7 viene prima della 6, perché la nuova app si pubblica appena fa ciò che fa quella attuale. Le notifiche ad app chiusa (storia 4) stanno in una fase propria, dopo la prova P.
 
 ---
@@ -155,7 +157,7 @@
 - [X] T056 [US7] Sostituire `iOS/App/` con `iOS/Native/` in `iOS/ClaudeCollection.xcodeproj`: un solo target, identificativo `local.claudeprojects.ios`, versione 2.0.0; aggiornare `.github/workflows/ios.yml` e `scripts/make_ipa.sh` (FR-003)
 - [X] T057 [US7] Togliere `Resources/web/phone/` e le sue esclusioni in `scripts/build.sh`, `scripts/dev.sh`, `scripts/make_dmg.sh` e `Windows/App/ClaudeCollection.csproj`; lasciare sul Mac le richieste usate dall'app 1.0.1
 - [X] T058 [P] [US7] Aggiornare `README.md`, `iOS/novita.txt` e le regole dell'app iPhone in `CLAUDE.md` (FR-026)
-- [ ] T059 [US7] Eseguire `swift test`, il motore e la compilazione iOS; poi **con l'utente** l'aggiornamento sopra la 1.0.1 su un iPhone vero, le combinazioni di versioni e le prove delle storie 1–5 di `specs/011-native-ios/quickstart.md` (FR-025, SC-001, SC-008, SC-010)
+- [ ] T059 **Non verificata** [US7] Eseguire `swift test`, il motore e la compilazione iOS; poi **con l'utente** l'aggiornamento sopra la 1.0.1 su un iPhone vero, le combinazioni di versioni e le prove delle storie 1–5 di `specs/011-native-ios/quickstart.md` (FR-025, SC-001, SC-008, SC-010)
 
 **Controllo**: app iPhone 2.0.0 pronta. La pubblicazione avviene con il push, che si chiede all'utente.
 
@@ -201,12 +203,12 @@
 
 **⛔ T074 decide se continuare**
 
-- [ ] T074 [US4] Eseguire **con l'utente** la prova P, con un account a pagamento, e scriverne gli esiti in `specs/011-native-ios/quickstart.md`. Solo testo generico: togliere `iOS/Notice/`. Nessun avviso: fermarsi e riparlarne
-- [ ] T075 [US4] Creare `Sources/Phone/PhonePush.swift`: file di `data-model.md`, `Chiave per le notifiche.keyID`, `Chiave per le notifiche.teamID`, `Chiave per le notifiche.p8` e `Dati per gli avvisi.push`; JWT, invio, risposte di Apple, regole di quando parte (`contracts/push.md`, FR-041–FR-043)
-- [ ] T076 [US4] Accettare `POST /api/push` in `Sources/Phone/PhoneServer.swift`, anche in sola lettura; cancellare i dati con la revoca
-- [ ] T077 [P] [US4] Aggiungere a `Sources/Phone/PhoneSheet.swift` chiave, Key ID, Team ID, "Invia una prova" e "Togli"
-- [ ] T078 [US4] Registrare il telefono presso ogni Mac in `iOS/Native/Notices.swift`, leggendo identificativo e ambiente dal profilo, e mostrare lo stato vero in `iOS/Native/SettingsView.swift` (FR-044)
-- [ ] T079 [US4] Scrivere `Tests/PhonePushTests.swift` secondo il piano, eseguire `swift test` una volta e spiegare in `README.md` come attivare le notifiche, per chi non programma
+- [ ] T074 **Rimandata** [US4] Eseguire **con l'utente** la prova P, con un account a pagamento, e scriverne gli esiti in `specs/011-native-ios/quickstart.md`. Solo testo generico: togliere `iOS/Notice/`. Nessun avviso: fermarsi e riparlarne
+- [ ] T075 **Rimandata** [US4] Creare `Sources/Phone/PhonePush.swift`: file di `data-model.md`, `Chiave per le notifiche.keyID`, `Chiave per le notifiche.teamID`, `Chiave per le notifiche.p8` e `Dati per gli avvisi.push`; JWT, invio, risposte di Apple, regole di quando parte (`contracts/push.md`, FR-041–FR-043)
+- [ ] T076 **Rimandata** [US4] Accettare `POST /api/push` in `Sources/Phone/PhoneServer.swift`, anche in sola lettura; cancellare i dati con la revoca
+- [ ] T077 **Rimandata** [P] [US4] Aggiungere a `Sources/Phone/PhoneSheet.swift` chiave, Key ID, Team ID, "Invia una prova" e "Togli"
+- [ ] T078 **Rimandata** [US4] Registrare il telefono presso ogni Mac in `iOS/Native/Notices.swift`, leggendo identificativo e ambiente dal profilo, e mostrare lo stato vero in `iOS/Native/SettingsView.swift` (FR-044)
+- [ ] T079 **Rimandata** [US4] Scrivere `Tests/PhonePushTests.swift` secondo il piano, eseguire `swift test` una volta e spiegare in `README.md` come attivare le notifiche, per chi non programma
 
 ---
 
@@ -224,7 +226,7 @@
 ## Phase 13: Rifiniture
 
 - [X] T082 [P] Rivedere ogni schermata di `iOS/Native/` con la skill `apple-design`: aspetto chiaro e scuro, testo massimo, VoiceOver, movimento ridotto (FR-004, FR-005, SC-006) — **senza VoiceOver**, mai provato
-- [ ] T083 Misurare SC-004, SC-005, SC-007, SC-011 e SC-014 e scrivere i risultati in `specs/011-native-ios/quickstart.md` — **in parte**: SC-007 solo per pochi minuti nel simulatore; il resto richiede un iPhone vero
+- [ ] T083 **Non verificata** Misurare SC-004, SC-005, SC-007, SC-011 e SC-014 e scrivere i risultati in `specs/011-native-ios/quickstart.md` — **in parte**: SC-007 solo per pochi minuti nel simulatore; il resto richiede un iPhone vero
 - [X] T084 Rivedere la sicurezza di `Sources/Phone/` e `Sources/Remote/` con la skill `security-review`, poi eseguire tutti i controlli automatici di `specs/011-native-ios/quickstart.md`
 
 ---

@@ -78,6 +78,10 @@ Sicurezza: riletti `PhoneServer`, `PhoneActions`, `PhoneUploads`, la lettura dei
 4. Sul Mac esegui `./scripts/prova-notifica.sh CHIAVE.p8 KEY_ID TEAM_ID` e incolla i dati: invia una prova con l'app chiusa e il telefono bloccato, poi dopo un riavvio e uno sblocco.
 5. Ripeti con SideStore.
 
+Con SideInstaller (letto nel suo codice, versione 2.7.5, non provato): i suoi "Permessi" non hanno Push Notifications, che si attiva solo nel sito di Apple; poi l'app va installata di nuovo per intero. Firma l'estensione con il profilo dell'app e con il gruppo del Portachiavi scritto `<team>.*`, che probabilmente non basta a condividere la chiave: in Personalizza → Avanzate → Modifica → Permessi scegli `scripts/prova-notifica/permessi-sideinstaller.plist`.
+
+**Rimandata il 2027-01-02** per decisione dell'utente: la prova su un iPhone vero non è stata fatta. Si riprende da qui.
+
 Già provato nel simulatore (2027-01-02): la chiave si salva nel Portachiavi condiviso e le notifiche arrivano con il testo generico. Il simulatore non ha avviato l'estensione, quindi la decifratura nella notifica è ancora da vedere.
 
 | Esito | Conseguenza |

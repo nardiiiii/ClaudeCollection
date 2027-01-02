@@ -4,7 +4,7 @@
 
 **Created**: 2027-01-01
 
-**Status**: Draft
+**Status**: Chiusa il 2027-01-02. Rimandate le notifiche ad app chiusa (storia 4); non verificate le prove su un iPhone vero (T059, T083 in [tasks.md](./tasks.md))
 
 **Edizioni**: iPhone e iPad. Il Mac impara a ricevere le nuove richieste; Windows non cambia nell'uso (vedi Assumptions)
 

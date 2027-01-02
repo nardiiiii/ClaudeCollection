@@ -62,7 +62,7 @@ Sopra il campo dei messaggi c'è **Clawd**, come sul Mac: tenendolo premuto si a
 
 Con una tastiera collegata: ⌘N nuova chat, ⇧⌘N nuovo progetto, ⌘1, ⌘2 e ⌘3 Chat, File e Git, ⌘F cerca un progetto, ⌘R aggiorna, ⌘. interrompe Claude, ⌘↩ invia, ⌘, apre le impostazioni.
 
-Non ancora sul telefono: cambiare i tasti delle scorciatoie. È una funzione che manca ancora, non una scelta.
+Non ancora sul telefono: cambiare i tasti delle scorciatoie e ricevere gli avvisi quando l'app è chiusa. Sono funzioni che mancano ancora, non una scelta; la seconda è rimandata, perché richiede un account Apple Developer a pagamento.
 
 Restano sul Mac di proposito: l'accesso completo, la fiducia verso una cartella (una chat in una cartella non ancora approvata si apre dal Mac), il terminale incorporato, le anteprime HTML e i file nascosti. Della vista Git: eliminare i file nuovi non tracciati, che non passerebbero dal Cestino, cambiare l'autore dei commit per tutti i repository e il rebase interattivo, che si fa nel terminale. Eliminare un file va sempre nel Cestino, anche dal telefono.
 
@@ -102,7 +102,7 @@ Nelle impostazioni dell'app c'è un blocco con Face ID (o il codice dell'iPhone)
 
 ### Avvisi
 
-L'app avvisa con una notifica quando una chat di uno dei Mac collegati aspetta una tua risposta, finisce o si ferma per un errore. Non avvisa per la chat che stai guardando. La notifica indica Mac, progetto e chat, mai il testo di Claude; toccandola si apre la chat. Per ora gli avvisi arrivano solo mentre l'app è aperta. Si spengono dalle impostazioni dell'app (la rotella in alto nell'elenco), per tutti i Mac o per uno solo.
+L'app avvisa con una notifica quando una chat di uno dei Mac collegati aspetta una tua risposta, finisce o si ferma per un errore. Non avvisa per la chat che stai guardando. La notifica indica Mac, progetto e chat, mai il testo di Claude; toccandola si apre la chat. Gli avvisi arrivano solo mentre l'app è aperta. Si spengono dalle impostazioni dell'app (la rotella in alto nell'elenco), per tutti i Mac o per uno solo.
 
 ### Da fuori casa
 
