@@ -191,6 +191,39 @@ import Testing
         #expect(session.chat?.isLoaded == true)
     }
 
+    @Test func onlyWhatHappensWhileTheAppIsOpenIsNews() async throws {
+        let world = FakeWorld(), manager = ChatManager(defaults: temporaryDefaults(), locate: { nil }, makeBackend: { _, _, _, _ in world.backend })
+        let chat = manager.open(path: "/lavoro/prova", session: nil, installation: ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358"))
+        world.transports[0].becomeReady()
+        let (server, mac) = try await makeMac("Uno", manager: manager)
+        manager.onEvent = { server.happened($1, in: $0) }
+        defer { server.disable() }
+        func turn() throws { chat.send("vai"); for event in try fixture("turno-semplice") { world.transports[0].onEvents([event]) } }
+        try turn()
+
+        let list = MacList(), alerts = RemoteAlerts(), here = RemoteView.chat(project: PhoneContent.id("/lavoro/prova"), id: chat.id)
+        var front: RemoteView?, news: [RemoteAlert] = [], current: Set<String> = []
+        list.here = { [] }
+        list.onOverview = { let read = alerts.read($0, front: front); news += read.new; current = read.current }
+        list.add(mac)
+        list.activate()
+        defer { list.deactivate() }
+        for _ in 0..<500 where current.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(current.count == 1 && news.isEmpty)
+
+        func wait(until isOver: () -> Bool) async throws { for _ in 0..<500 where !isOver() { try await Task.sleep(for: .milliseconds(10)) } }
+        var before = current
+        try turn()
+        try await wait { !current.isEmpty && current != before }
+        #expect(news.map(\.chat) == [chat.id] && Set(news.map(\.id)) == current)
+        // The chat on screen needs no notification, but what was said of it before is over.
+        front = here
+        before = current
+        try turn()
+        try await wait { !current.isEmpty && current != before }
+        #expect(news.count == 1 && current.isDisjoint(with: before))
+    }
+
     /// The Mac reads the limits for the phones only while one is looking.
     @Test func theMacKnowsWhenNobodyIsLooking() async throws {
         let (server, mac) = try await makeMac("Uno")

@@ -33,6 +33,9 @@ struct MacListView: View {
             for session in model.list.sessions { session.retry() }
         }
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Impostazioni", systemImage: "gearshape") { model.isShowingSettings = true }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Collega un Mac", systemImage: "plus", action: onAddMac)
             }

@@ -24,16 +24,19 @@ App per macOS e Windows che raccoglie tutti i tuoi progetti di [Claude Code](htt
 - Vista **File** stile Finder o Esplora file: apri, rinomina, copia/incolla, trascina, anteprima con spazio, cestino; si aggiorna da sola quando i file cambiano sul disco e la ricerca per nome risponde a ogni lettera; i file nascosti si mostrano dalle Impostazioni. Le stesse azioni sono nel menu del tasto destro dei progetti nella barra laterale; le cartelle scelte nelle Impostazioni, e quelle che le contengono, non si possono rinominare né cestinare da lì
 - Apre la cartella del progetto nel Finder (o in Esplora file) e nel terminale (iTerm se installato, altrimenti Terminale; sul PC Terminale di Windows, altrimenti PowerShell)
 - Vista **Git**: grafo dei branch e dei commit, che parte dalle modifiche non committate, con i file e il diff di ogni commit; due pulsanti fanno push e pull (il pull solo se è fast-forward). Mentre è aperta segue i cambiamenti sul disco e ogni minuto controlla con `git fetch` se sul remote ci sono novità
-- **App per iPhone e iPad**: installata con un programma di sideload, collegando il telefono con un codice QR si seguono da lì chat, file e stato Git in tempo reale, e si può anche scrivere a Claude e rispondere ai suoi consensi. Sostituisce il vecchio portale nel browser. Vedi [Dal telefono](#dal-telefono)
+- **App per iPhone e iPad**: è un'app nativa, installata con un programma di sideload. Collega più Mac in un'unica lista e mostra chat, file e stato Git in tempo reale; permette di scrivere a Claude e rispondere ai suoi consensi, e avvisa quando una chat aspetta una tua risposta. Vedi [Dal telefono](#dal-telefono)
 - **Raggiungibile da iPhone** (solo Mac): permette di aprire dall'app Claude dell'iPhone chat che lavorano in un progetto di questo Mac
 - Preferiti, ricerca, icona nella barra dei menu o vicino all'orologio e scorciatoie da tastiera, che si cambiano nelle Impostazioni
 
 ## Dal telefono
 
-Il telefono si usa con l'**app per iPhone e iPad** (iOS 26 o successivo), che sostituisce il vecchio portale aperto nel browser. L'app non è nell'App Store: si installa come spiegato in [Installare l'app](#installare-lapp).
+Il telefono si usa con l'**app per iPhone e iPad** (iOS 26 o successivo). L'app non è nell'App Store: si installa come spiegato in [Installare l'app](#installare-lapp).
+
+Il telefono è solo un client: non fa girare nulla da sé. Quello che si vede lo decide il Mac, che deve essere acceso e raggiungibile.
 
 Dal telefono si vede, in tempo reale:
 
+- tutti i Mac collegati in un'unica lista: ognuno si apre come una cartella, con i suoi progetti
 - la risposta di Claude mentre viene scritta, per le chat aperte nell'app del Mac; per quelle condotte nel Terminale, ogni messaggio appena viene salvato
 - agenti e comandi in background, con l'output che cresce
 - consensi e domande di Claude, per intero, comprese le differenze dei file
@@ -48,9 +51,9 @@ Dal telefono si può:
 - creare, rinominare, duplicare, spostare e mettere nel Cestino file e cartelle del progetto
 - fare push e pull, dopo una conferma
 
-Restano solo sul Mac: l'accesso completo, la fiducia verso una cartella (una chat in una cartella non ancora approvata si apre dal Mac), il terminale incorporato, gli allegati, le anteprime HTML e i file nascosti. Eliminare un file va sempre nel Cestino, anche dal telefono.
+Non ancora sul telefono: creare progetti, fare fetch dal remote su richiesta, la lista dei comandi con `/`, Clawd e gli allegati. Sono funzioni che mancano ancora, non scelte.
 
-Chi usava il vecchio portale nel browser deve collegare di nuovo i telefoni con l'app: i vecchi collegamenti non valgono più.
+Restano sul Mac di proposito: l'accesso completo, la fiducia verso una cartella (una chat in una cartella non ancora approvata si apre dal Mac), il terminale incorporato, le anteprime HTML e i file nascosti. Eliminare un file va sempre nel Cestino, anche dal telefono.
 
 ### Installare l'app
 
@@ -63,11 +66,13 @@ Serve un **programma di sideload**: un'app che installa sull'iPhone programmi ch
    ```
 
 2. installa **ClaudeCollection** dalla sorgente;
-3. alla prima apertura accetta i permessi: **fotocamera**, per inquadrare il codice QR; **rete locale**, per trovare il Mac; **Face ID**, solo se attivi il blocco, che è facoltativo.
+3. alla prima apertura accetta i permessi: **fotocamera**, per inquadrare il codice QR; **rete locale**, per trovare il Mac; **notifiche**, per gli avvisi, facoltativo; **Face ID**, solo se attivi il blocco, che è facoltativo.
 
 Con un account Apple gratuito la firma dell'app dura 7 giorni, poi va rinnovata: lo fa il programma di sideload. Se scade prima del rinnovo, ClaudeCollection non si apre finché non viene rinnovata.
 
 SideStore usa una VPN propria per rinnovare la firma, e l'iPhone di solito tiene attiva una sola VPN alla volta: se installazione o rinnovo non riescono, spegni WireGuard per un momento. Gli aggiornamenti dell'app arrivano nel programma di sideload, che li segnala come da installare.
+
+La versione 2 dell'app richiede ClaudeCollection 1.17 o successivo sul Mac. Aggiornando dalla versione 1 non serve un nuovo codice QR.
 
 ### Collegare l'iPhone
 
@@ -76,11 +81,17 @@ SideStore usa una VPN propria per rinnovare la firma, e l'iPhone di solito tiene
 
 Il codice vale una sola volta e per 10 minuti. Tutto lo scambio è cifrato, in casa e fuori, e niente passa ad altri dispositivi.
 
+Gli altri Mac si aggiungono con il pulsante **+** in alto nell'elenco, con il codice di ciascuno.
+
 Non serve collegarsi di nuovo se cambia l'indirizzo del Mac: l'app riconosce il Mac dalla sua identità, non dal suo indirizzo. Se l'indirizzo cambia, lo cerca nel Wi-Fi in cui si trova l'iPhone e nelle ultime 5 reti in cui ha già trovato il Mac.
 
 Dal Mac si toglie la scrittura a un singolo telefono, o lo si revoca: l'effetto è immediato, anche con l'app aperta.
 
 Nelle impostazioni dell'app c'è un blocco con Face ID (o il codice dell'iPhone), spento all'inizio: se lo attivi, l'app chiede il riconoscimento all'apertura e dopo 5 minuti fuori dall'app.
+
+### Avvisi
+
+L'app avvisa con una notifica quando una chat di uno dei Mac collegati aspetta una tua risposta, finisce o si ferma per un errore. Non avvisa per la chat che stai guardando. La notifica indica Mac, progetto e chat, mai il testo di Claude; toccandola si apre la chat. Per ora gli avvisi arrivano solo mentre l'app è aperta. Si spengono dalle impostazioni dell'app (la rotella in alto nell'elenco), per tutti i Mac o per uno solo.
 
 ### Da fuori casa
 
@@ -177,9 +188,10 @@ L'app per Mac non ha bisogno di un progetto Xcode: è un pacchetto Swift. L'app 
 | `Sources/Git/` | vista Git: lettura del repository, modifiche, cronologia e grafo |
 | `Sources/Phone/` | accesso per l'app su iPhone e iPad: ascolto sul Mac, novità in tempo reale, azioni |
 | `Sources/Link/` | codice comune a Mac e iPhone: identità, codice QR, ricerca del Mac |
+| `Sources/Remote/` | ciò che l'app per iPhone sa di ogni Mac collegato, senza interfaccia |
 | `iOS/` | app per iPhone e iPad, con il suo progetto Xcode |
 | `Sources/Updates.swift` | controllo e installazione degli aggiornamenti |
-| `Resources/web/` | pagina e librerie che disegnano formule e diagrammi, copiate nell'app dagli script; `Resources/web/phone/` contiene le pagine incluse nell'app per iPhone |
+| `Resources/web/` | pagina e librerie che disegnano formule e diagrammi, copiate nell'app dagli script |
 | `Sources/Engine/` | la stessa logica senza interfaccia, usata dall'app per Windows |
 | `Windows/App/` | interfaccia per Windows (C# e WinUI 3) |
 | `Windows/SmokeTest/` | prove automatiche della finestra e dell'installazione su Windows |

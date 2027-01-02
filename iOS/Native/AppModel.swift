@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 /// What is open in the app, and the Macs it knows.
 @MainActor
@@ -8,6 +9,16 @@ final class AppModel {
     @ObservationIgnored let local = LocalState()
     /// The Keychain did not answer: the Macs may be there, so nothing is overwritten.
     private(set) var isUnreadable = false
+    let lock = AppLock()
+    let notices = Notices()
+    /// Notifications, for all the Macs and for one.
+    var wantsNotices = UserDefaults.standard.object(forKey: "notificationsEnabled") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(wantsNotices, forKey: "notificationsEnabled")
+            if wantsNotices { notices.ask() }
+        }
+    }
+    private var mutedMacs: Set<String> = []
 
     /// Beside the list, or over it on a narrow screen.
     private(set) var detail: Place?
@@ -22,6 +33,7 @@ final class AppModel {
 
     /// What is being written, by Mac and chat: a message on its way outlives its view.
     @ObservationIgnored private var writers: [String: ChatWriter] = [:]
+    var isShowingSettings = false
     /// Something asked to a Mac that did not go well.
     var actionProblem: String?
 
@@ -30,7 +42,19 @@ final class AppModel {
 
     init() {
         list = MacList()
+        mutedMacs = local.mutedMacs
+        list.onOverview = { [weak self] in self?.newLists(of: $0) }
+        notices.onOpen = { [weak self] place in
+            guard let self, list.session(place.mac) != nil else { return }
+            isShowingSettings = false
+            open(place)
+        }
         load()
+        // Version 1 was made of pages, which kept filters and tabs here.
+        if !UserDefaults.standard.bool(forKey: "hasForgottenPages") {
+            UserDefaults.standard.set(true, forKey: "hasForgottenPages")
+            WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
+        }
     }
 
     private func load() {
@@ -46,6 +70,8 @@ final class AppModel {
             self?.local.forget(mac: mac.id)
         }
         list.onExpand = { [weak self] in self?.local.expanded = $0 }
+        // The Mac that version 1 knew is open, like any other just linked.
+        if local.isNew { list.expanded = Set(list.sessions.map(\.id)) }
         if let last = local.view, list.session(last.mac) != nil { open(last) }
     }
 
@@ -53,6 +79,7 @@ final class AppModel {
 
     func activate() {
         if isUnreadable { load() }
+        notices.startAgain()
         list.activate()
         follow()
     }
@@ -60,6 +87,28 @@ final class AppModel {
     func deactivate() {
         local.saveNow()
         list.deactivate()
+    }
+
+    // MARK: Notifications
+
+    /// Behind the lock the user sees nothing, whatever is open.
+    private var seen: Place? { lock.needsUnlock ? nil : front }
+
+    private func newLists(of session: MacSession) {
+        let front = seen.flatMap { $0.mac == session.id ? $0.view : nil }
+        askForNotices()
+        notices.read(session, front: front, isOn: wantsNotices && !isMuted(session))
+    }
+
+    /// With the lists on screen the user knows what the notifications are for.
+    func askForNotices() {
+        if wantsNotices, !lock.needsUnlock, list.sessions.contains(where: { $0.overview != nil }) { notices.ask() }
+    }
+
+    func isMuted(_ session: MacSession) -> Bool { mutedMacs.contains(session.id) }
+    func setMuted(_ muted: Bool, _ session: MacSession) {
+        if muted { mutedMacs.insert(session.id) } else { mutedMacs.remove(session.id) }
+        local.mutedMacs = mutedMacs
     }
 
     // MARK: Navigation
@@ -87,6 +136,7 @@ final class AppModel {
 
     private func follow() {
         local.view = front
+        if let seen, case .chat(_, let id) = seen.view { notices.forget(mac: seen.mac, chat: id) }
         list.show(opened?.view, on: opened.flatMap { list.session($0.mac) })
     }
 
@@ -126,6 +176,12 @@ final class AppModel {
             column = .sidebar
         }
         list.remove(session)
+        mutedMacs.remove(session.id)
+        notices.forget(mac: session.id)
+        if list.sessions.isEmpty {
+            lock.reset()
+            isShowingSettings = false
+        }
     }
 
     // MARK: Linking

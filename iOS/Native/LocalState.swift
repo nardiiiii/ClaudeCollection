@@ -20,11 +20,13 @@ final class LocalState {
     }
 
     private var saved = Saved()
+    /// Nothing was ever saved: the app is new, or comes from version 1.
+    private(set) var isNew = true
     private var saving: Task<Void, Never>?
     private let file = URL.applicationSupportDirectory.appendingPathComponent("state.json")
 
     init() {
-        if let data = try? Data(contentsOf: file), let known = try? JSONDecoder().decode(Saved.self, from: data) { saved = known }
+        if let data = try? Data(contentsOf: file), let known = try? JSONDecoder().decode(Saved.self, from: data) { (saved, isNew) = (known, false) }
     }
 
     var view: Place? { get { saved.view } set { if newValue != saved.view { saved.view = newValue; changed() } } }

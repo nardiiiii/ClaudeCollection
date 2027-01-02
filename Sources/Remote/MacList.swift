@@ -34,6 +34,8 @@ final class MacList {
     @ObservationIgnored var onSave: (KnownMac) -> Void = { _ in }
     @ObservationIgnored var onRemove: (KnownMac) -> Void = { _ in }
     @ObservationIgnored var onExpand: (Set<String>) -> Void = { _ in }
+    /// New lists have come from a Mac.
+    @ObservationIgnored var onOverview: (MacSession) -> Void = { _ in }
     /// The networks this device is on.
     @ObservationIgnored var here: () -> [LocalNetwork] = { LocalNetwork.ofThisDevice() }
 
@@ -58,6 +60,7 @@ final class MacList {
         let session = MacSession(mac)
         session.onLost = { [weak self] in self?.lost($0) }
         session.onRemember = { [weak self] in self?.onSave($0) }
+        session.onOverview = { [weak self] in self?.onOverview($0) }
         return session
     }
 

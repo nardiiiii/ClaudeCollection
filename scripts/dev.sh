@@ -25,7 +25,6 @@ build() {
   cp "$out/ClaudeCollection" "$BIN" &&
   rm -rf "$APP/Contents/Resources/web" &&
   cp -R Resources/web "$APP/Contents/Resources/" &&
-  rm -rf "$APP/Contents/Resources/web/phone" &&
   cp Info.plist "$APP/Contents/Info.plist" || return 1
   # Identità diversa: impostazioni separate e nessun conflitto con l'app installata
   local key value

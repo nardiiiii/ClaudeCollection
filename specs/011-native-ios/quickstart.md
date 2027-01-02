@@ -12,7 +12,7 @@
 ```sh
 swift build
 COLLECTION_ENGINE=1 swift build --scratch-path .build-engine
-xcodebuild -project iOS/ClaudeCollection.xcodeproj -scheme Nativa -destination 'generic/platform=iOS Simulator' build
+xcodebuild -project iOS/ClaudeCollection.xcodeproj -scheme ClaudeCollection -destination 'generic/platform=iOS Simulator' build
 swift test                                                      # una volta, alla fine
 COLLECTION_ENGINE=1 swift test --scratch-path .build-engine
 ```
@@ -47,6 +47,10 @@ Nel simulatore, contro un Mac finto che ripete risposte registrate (2027-01-02):
 Nel simulatore, contro un Mac finto con un progetto e un repository veri (2027-01-02): albero dei file, cartelle aperte, ricerca, scelta della cartella per spostare, conferma del Cestino, codice colorato, Markdown, immagine, registro di 40.000 righe fino in fondo e seguito mentre cresce, cronologia con grafo, modifiche, commit, differenze, limiti con il grafico, aspetto scuro. Nell'elenco dei file compilati nell'app non c'è nessuno di quelli vietati. Non provati: push e pull, iPad, VoiceOver, e con il dito scorrimento, pressione lunga e passaggio tra le schede; cronologia e file con il testo massimo dopo l'ultima correzione.
 
 Il campo di ricerca di sistema (`searchable`) dentro una scheda, a sua volta dentro una pila di navigazione, blocca l'app: nelle schede del progetto si usa `SearchField`.
+
+## Sostituzione dell'app (storia 7)
+
+Nel simulatore (2027-01-02): app 1.0.1 collegata a un Mac finto, poi la 2.0.0 installata sopra: nessun codice, il Mac è la prima riga, aperta. Blocco sopra un foglio aperto, impostazioni in chiaro, in scuro e con il testo massimo, richiesta del permesso per le notifiche. Non provati: l'aggiornamento su un iPhone vero, le notifiche e il tocco che apre la chat, lo sblocco con Face ID, VoiceOver, la 1.0.1 con il Mac nuovo nell'uso di tutti i giorni.
 
 ## Prova P: notifiche con il sideload, prima del passo 7
 

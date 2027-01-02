@@ -127,6 +127,8 @@ final class MacSession: Identifiable {
     @ObservationIgnored var onLost: (MacSession) -> Void = { _ in }
     /// What is remembered of the Mac has changed.
     @ObservationIgnored var onRemember: (KnownMac) -> Void = { _ in }
+    /// New lists have come, or there are none any more.
+    @ObservationIgnored var onOverview: (MacSession) -> Void = { _ in }
 
     nonisolated let id: String
 
@@ -253,6 +255,7 @@ final class MacSession: Identifiable {
         overview = nil
         (recent, recentGit, folders) = ([], nil, [:])
         clearView()
+        onOverview(self)
     }
 
     private func remember(_ address: IPv4, _ about: About) {
@@ -403,7 +406,9 @@ final class MacSession: Identifiable {
             if case .files(let project) = view { files(of: project).changed(isAll: true) }
             file?.reread()
         case "access": canWrite = o.flag("canWrite")
-        case "overview": overview = RemoteOverview(o)
+        case "overview":
+            overview = RemoteOverview(o)
+            onOverview(self)
         case "gone": goneReason = o.text("reason") ?? "Non è più disponibile sul Mac."
         case "chats": chats = o.list("chats").map(RemoteChatSummary.init)
         case "files.changed":

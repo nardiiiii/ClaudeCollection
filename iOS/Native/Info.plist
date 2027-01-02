@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDisplayName</key>
-    <string>Collection nativa</string>
+    <string>ClaudeCollection</string>
     <key>CFBundleName</key>
     <string>$(PRODUCT_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -45,9 +45,7 @@
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>NSCameraUsageDescription</key>
-    <string>Serve per inquadrare il codice QR mostrato dal Mac e per scattare foto da allegare.</string>
-    <key>NSPhotoLibraryUsageDescription</key>
-    <string>Serve per allegare una foto a un messaggio.</string>
+    <string>Serve per inquadrare il codice QR mostrato dal Mac.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Serve per trovare il tuo Mac nella rete di casa e collegarsi a ClaudeCollection.</string>
     <key>NSFaceIDUsageDescription</key>

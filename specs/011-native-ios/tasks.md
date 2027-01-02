@@ -148,13 +148,13 @@
 
 **Prova indipendente**: `quickstart.md`, "Per storia", 7.
 
-- [ ] T052 [P] [US7] Creare `iOS/Native/Notices.swift`: notifica locale per ogni avviso nuovo, non per quelli già presenti all'apertura né per la chat davanti; tocco che apre la chat dopo il blocco; rimozione quando l'avviso non vale più (FR-040, FR-042, R10)
-- [ ] T053 [P] [US7] Portare `iOS/App/AppLock.swift` in `iOS/Native/AppLock.swift` senza cambiarne le regole (`data-model.md`, `Preferenze.isLocked`), e coprire anche fogli e pannelli
-- [ ] T054 [P] [US7] Creare `iOS/Native/SettingsView.swift`: Mac collegati, blocco, notifiche per tutti (`data-model.md`, `Preferenze.notificationsEnabled`) o per Mac, versione; dice per ogni Mac se gli avvisi arrivano ad app chiusa e perché (FR-044)
-- [ ] T055 [US7] Aggiungere a `iOS/Native/Link/Keychain.swift` il passaggio dall'elemento `mac`/`linked`, tolto solo dopo avere riletto il nuovo (R8, FR-023, FR-024)
-- [ ] T056 [US7] Sostituire `iOS/App/` con `iOS/Native/` in `iOS/ClaudeCollection.xcodeproj`: un solo target, identificativo `local.claudeprojects.ios`, versione 2.0.0; aggiornare `.github/workflows/ios.yml` e `scripts/make_ipa.sh` (FR-003)
-- [ ] T057 [US7] Togliere `Resources/web/phone/` e le sue esclusioni in `scripts/build.sh`, `scripts/dev.sh`, `scripts/make_dmg.sh` e `Windows/App/ClaudeCollection.csproj`; lasciare sul Mac le richieste usate dall'app 1.0.1
-- [ ] T058 [P] [US7] Aggiornare `README.md`, `iOS/novita.txt` e le regole dell'app iPhone in `CLAUDE.md` (FR-026)
+- [X] T052 [P] [US7] Creare `iOS/Native/Notices.swift`: notifica locale per ogni avviso nuovo, non per quelli già presenti all'apertura né per la chat davanti; tocco che apre la chat dopo il blocco; rimozione quando l'avviso non vale più (FR-040, FR-042, R10)
+- [X] T053 [P] [US7] Portare `iOS/App/AppLock.swift` in `iOS/Native/AppLock.swift` senza cambiarne le regole (`data-model.md`, `Preferenze.isLocked`), e coprire anche fogli e pannelli
+- [X] T054 [P] [US7] Creare `iOS/Native/SettingsView.swift`: Mac collegati, blocco, notifiche per tutti (`data-model.md`, `Preferenze.notificationsEnabled`) o per Mac, versione; dice per ogni Mac se gli avvisi arrivano ad app chiusa e perché (FR-044)
+- [X] T055 [US7] Aggiungere a `iOS/Native/Link/Keychain.swift` il passaggio dall'elemento `mac`/`linked`, tolto solo dopo avere riletto il nuovo (R8, FR-023, FR-024)
+- [X] T056 [US7] Sostituire `iOS/App/` con `iOS/Native/` in `iOS/ClaudeCollection.xcodeproj`: un solo target, identificativo `local.claudeprojects.ios`, versione 2.0.0; aggiornare `.github/workflows/ios.yml` e `scripts/make_ipa.sh` (FR-003)
+- [X] T057 [US7] Togliere `Resources/web/phone/` e le sue esclusioni in `scripts/build.sh`, `scripts/dev.sh`, `scripts/make_dmg.sh` e `Windows/App/ClaudeCollection.csproj`; lasciare sul Mac le richieste usate dall'app 1.0.1
+- [X] T058 [P] [US7] Aggiornare `README.md`, `iOS/novita.txt` e le regole dell'app iPhone in `CLAUDE.md` (FR-026)
 - [ ] T059 [US7] Eseguire `swift test`, il motore e la compilazione iOS; poi **con l'utente** l'aggiornamento sopra la 1.0.1 su un iPhone vero, le combinazioni di versioni e le prove delle storie 1–5 di `specs/011-native-ios/quickstart.md` (FR-025, SC-001, SC-008, SC-010)
 
 **Controllo**: app iPhone 2.0.0 pronta. La pubblicazione avviene con il push, che si chiede all'utente.

@@ -304,7 +304,7 @@ struct ActivitySign: View {
     }
 }
 
-private extension RemoteOverview.Attention.Kind {
+extension RemoteOverview.Attention.Kind {
     var symbol: String {
         switch self {
         case .needsAnswer: "questionmark.bubble.fill"

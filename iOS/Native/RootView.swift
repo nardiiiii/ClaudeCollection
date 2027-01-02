@@ -6,11 +6,22 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var width
     @State private var isAddingMac = false
+    /// Once the settings are closed: only one panel can be open.
+    @State private var isAddingNext = false
+    @State private var cover = LockWindow()
 
     var body: some View {
         content
+            // The window of the lock takes a moment to come: nothing must be seen before.
+            .overlay { if model.lock.isShown { Color(uiColor: .systemBackground).ignoresSafeArea() } }
+            .onChange(of: model.lock.isShown, initial: true) { cover.update(model.lock) }
+            .onChange(of: model.lock.needsUnlock) {
+                cover.update(model.lock)
+                model.askForNotices()
+            }
             .onChange(of: width, initial: true) { model.isCompact = width == .compact }
             .onChange(of: scenePhase, initial: true) { _, phase in
+                model.lock.sceneChanged(phase)
                 switch phase {
                 case .active: model.activate()
                 case .background: model.deactivate()
@@ -20,6 +31,7 @@ struct RootView: View {
             #if DEBUG
             .task { // the simulator has no camera: simctl launch … -code "claudecollection://link?…"
                 if let code = UserDefaults.standard.string(forKey: "code") { _ = await model.pair(code) }
+                if UserDefaults.standard.bool(forKey: "settings") { model.isShowingSettings = true } // nor a finger, from a script
             }
             #endif
     }
@@ -36,7 +48,11 @@ struct RootView: View {
         } else if model.list.sessions.isEmpty {
             pairing(onCancel: nil)
         } else {
+            @Bindable var model = model
             columns.sheet(isPresented: $isAddingMac) { pairing { isAddingMac = false } }
+                .sheet(isPresented: $model.isShowingSettings, onDismiss: { if isAddingNext { (isAddingNext, isAddingMac) = (false, true) } }) {
+                    SettingsView { model.forgetPairingProblem(); isAddingNext = true }
+                }
         }
     }
 
@@ -50,10 +66,7 @@ struct RootView: View {
     private var split: some View {
         @Bindable var model = model
         return NavigationSplitView(preferredCompactColumn: $model.column) {
-            MacListView {
-                model.forgetPairingProblem()
-                isAddingMac = true
-            }
+            MacListView(onAddMac: addMac)
         } detail: {
             NavigationStack(path: $model.path) {
                 Group {
@@ -81,6 +94,11 @@ struct RootView: View {
                 DifferenceView(session: session, project: project, commit: commit, file: file, path: path).id(place)
             }
         }
+    }
+
+    private func addMac() {
+        model.forgetPairingProblem()
+        isAddingMac = true
     }
 
     private func pairing(onCancel: (() -> Void)?) -> some View {

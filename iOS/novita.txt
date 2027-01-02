@@ -1,1 +1,6 @@
-Il portale nel browser non esiste più: questa app prende il suo posto. Sul Mac basta la versione normale di ClaudeCollection, dalla 1.15.0.
+L'app per iPhone è stata riscritta: ora è un'app vera e propria, non più una pagina nel browser.
+Si possono collegare più Mac e vederli in un'unica lista.
+Con l'app aperta, un avviso segnala quando una chat aspetta la tua risposta, finisce o si ferma per un errore.
+File, Git e limiti sono stati rifatti.
+Aggiornando dalla versione 1 non serve un nuovo codice QR.
+Serve ClaudeCollection 1.17 o successivo sul Mac.

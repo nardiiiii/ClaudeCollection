@@ -2,24 +2,28 @@ import LocalAuthentication
 import SwiftUI
 
 /// Asks for Face ID, Touch ID or the passcode before showing the content, and hides it in the app switcher.
-@MainActor final class AppLock: ObservableObject {
+@MainActor @Observable final class AppLock {
     /// The preference, saved in UserDefaults.
-    @Published private(set) var isOn: Bool
+    private(set) var isOn: Bool
     /// True at launch if the lock is on, and after a long absence.
-    @Published private(set) var needsUnlock: Bool
+    private(set) var needsUnlock: Bool
     /// Hides the content in the app switcher; only ever true when the lock is on.
-    @Published private(set) var isCovered = false
+    private(set) var isCovered = false
     /// Why the last unlock failed; nil if it worked or the user just cancelled.
-    @Published private(set) var problem: String?
+    private(set) var problem: String?
 
     private static let key = "isLocked"
     /// Why: a short absence (a call, a message) does not ask again.
     private static let grace = Duration.seconds(300)
 
     /// Why: ContinuousClock keeps running while the phone sleeps and cannot be changed by the user, unlike the date.
-    private var backgroundedAt: ContinuousClock.Instant?
+    @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
     /// Why: while the Face ID sheet is up the scene is inactive, so a second request in the middle would ask twice.
     private var isAuthenticating = false
+    /// Face ID can only be shown while the app is active.
+    private(set) var isActive = false
+
+    var isShown: Bool { needsUnlock || isCovered }
 
     init() {
         let on = UserDefaults.standard.bool(forKey: Self.key)
@@ -28,6 +32,7 @@ import SwiftUI
     }
 
     func sceneChanged(_ phase: ScenePhase) {
+        isActive = phase == .active
         switch phase {
         case .background:
             // Why: only the first moment counts, so that going inactive and back cannot restart the 5 minutes.
@@ -91,7 +96,7 @@ import SwiftUI
         }
     }
 
-    /// Turns the lock off without asking: only for when the Mac is unlinked, since the phone then forgets its settings.
+    /// Turns the lock off without asking: only for when no Mac is linked any more, since the phone then forgets its settings.
     func reset() {
         isOn = false
         needsUnlock = false
@@ -146,8 +151,7 @@ import SwiftUI
 
 /// Covers the content while the lock is on, and asks for the recognition when it is needed.
 struct LockView: View {
-    @ObservedObject var lock: AppLock
-    @Environment(\.scenePhase) private var scenePhase
+    let lock: AppLock
     /// Why: the request is made once per lock. A cancelled prompt must not come back by itself, because the sheet itself changes the scene phase.
     @State private var asked = false
 
@@ -182,16 +186,40 @@ struct LockView: View {
         }
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
         .onAppear(perform: askIfNeeded)
-        .onChange(of: scenePhase) { _, _ in askIfNeeded() }
+        .onChange(of: lock.isActive) { askIfNeeded() }
         .onChange(of: lock.needsUnlock) { _, needs in
             if needs { askIfNeeded() } else { asked = false }
         }
     }
 
-    /// Why: Face ID can only be shown while the app is active; otherwise the user presses "Sblocca".
+    /// Why: otherwise the user presses "Sblocca".
     private func askIfNeeded() {
-        guard lock.needsUnlock, scenePhase == .active, !asked else { return }
+        guard lock.needsUnlock, lock.isActive, !asked else { return }
         asked = true
         Task { await lock.unlock() }
+    }
+}
+
+/// Keeps the lock over everything, sheets and alerts included: they stand above the views, and only a window of its own stands above them.
+@MainActor final class LockWindow {
+    private var window: UIWindow?
+
+    func update(_ lock: AppLock) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        // VoiceOver would still read what is underneath.
+        for other in scene.windows where other !== window { other.accessibilityElementsHidden = lock.isShown }
+        guard lock.isShown else {
+            window?.isHidden = true
+            window = nil
+            return
+        }
+        // The keyboard has a window of its own, even higher, and may suggest what was being written.
+        if lock.needsUnlock { scene.windows.forEach { $0.endEditing(true) } }
+        guard window == nil else { return }
+        let new = UIWindow(windowScene: scene)
+        new.windowLevel = .alert + 1
+        new.rootViewController = UIHostingController(rootView: LockView(lock: lock))
+        new.isHidden = false
+        window = new
     }
 }
