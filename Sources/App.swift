@@ -97,7 +97,7 @@ final class Store: ObservableObject {
 
     init() {
         limits = LimitStore(fileURL: LimitStore.defaultFileURL, read: { [chats] in await chats.readLimits() },
-                            isInForeground: { NSApplication.shared.isActive })
+                            isInForeground: { NSApplication.shared.isActive || AppDelegate.store?.phone.isWatched == true })
         AppDelegate.store = self
         chats.isDisplayed = { [weak self] in self?.isDisplayed($0) ?? false }
         chats.onEvent = { [weak self] in self?.chatChanged($0, $1) }
@@ -105,6 +105,7 @@ final class Store: ObservableObject {
         Task { _ = await chats.installation() } // ready before the first chat
         chats.onLimits = { [weak self] in self?.limits.receive($0, account: $1) }
         limits.start()
+        phone.onWatched = { [weak self] in self?.limits.becameActive() }
         phone.resume()
     }
 

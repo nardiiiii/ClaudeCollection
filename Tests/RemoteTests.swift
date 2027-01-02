@@ -191,6 +191,21 @@ import Testing
         #expect(session.chat?.isLoaded == true)
     }
 
+    /// The Mac reads the limits for the phones only while one is looking.
+    @Test func theMacKnowsWhenNobodyIsLooking() async throws {
+        let (server, mac) = try await makeMac("Uno")
+        defer { server.disable() }
+        var calls = 0
+        server.onWatched = { calls += 1 }
+        #expect(!server.isWatched)
+        let session = MacSession(mac)
+        session.onLost = { $0.found(at: mac.address) }
+        session.activate()
+        #expect(await eventually { server.isWatched && calls == 1 })
+        session.deactivate()
+        #expect(await eventually { !server.isWatched })
+    }
+
     // MARK: Files
 
     /// Linked to a Mac whose project is a real folder.

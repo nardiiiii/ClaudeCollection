@@ -253,7 +253,7 @@ L'utente attiva il controllo remoto di una chat e la prosegue da telefono o brow
 - **FR-017**: Le ore e i giorni attivi DEVONO essere modificabili nelle Impostazioni e partire da 08:00–24:00 tutti i giorni.
 - **FR-018**: L'app DEVE segnalare a parte un'impennata: almeno 2 punti percentuali in almeno 20 minuti, a un ritmo che esaurirebbe il limite settimanale entro 8 ore e prima dell'azzeramento.
 - **FR-019**: Gli orari stimati DEVONO essere presentati come stime e arrotondati alla mezz'ora.
-- **FR-020**: L'app DEVE aggiornare i limiti durante l'attività delle chat, all'avvio, quando torna in primo piano e ogni 5 minuti finché vi resta, e permettere un aggiornamento manuale. In secondo piano, senza chat al lavoro, NON DEVE richiederli. L'aggiornamento NON DEVE inviare messaggi a Claude né consumare i limiti.
+- **FR-020**: L'app DEVE aggiornare i limiti durante l'attività delle chat, all'avvio, quando torna in primo piano e ogni 5 minuti finché vi resta, e permettere un aggiornamento manuale. In secondo piano, senza chat al lavoro e senza un iPhone con l'app aperta, NON DEVE richiederli. L'aggiornamento NON DEVE inviare messaggi a Claude né consumare i limiti.
 - **FR-021**: L'app NON DEVE mai presentare come attuale un dato assente, più vecchio di 6 ore o relativo a una finestra già azzerata.
 - **FR-022**: Le letture usate per la previsione DEVONO restare sul Mac, separate per account, e sopravvivere al riavvio dell'app.
 - **FR-023**: Se l'accesso non prevede limiti di abbonamento, il riquadro DEVE dirlo nel dettaglio e non mostrare percentuali.

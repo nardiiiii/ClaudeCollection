@@ -33,6 +33,9 @@ final class PhoneServer: ObservableObject {
     private let content: PhoneContent
     private let actions: PhoneActions
     private var streams: [ObjectIdentifier: PhoneStream] = [:]
+    /// Someone is looking: a phone closes its stream as soon as the app is no longer in front.
+    var isWatched: Bool { !streams.isEmpty }
+    var onWatched: () -> Void = {}
     /// Changes at each launch, so that a page knows the outcomes it was waiting for are gone.
     private let boot = UUID().uuidString
     private let defaults: UserDefaults
@@ -400,6 +403,7 @@ final class PhoneServer: ObservableObject {
             if current == nil || current === c { self?.streams[id] = nil }
         })
         streams[id] = stream
+        defer { onWatched() }
         // The page says nothing more: whatever arrives, or the end, only tells that it left.
         func listen() {
             c.receive(minimumIncompleteLength: 1, maximumLength: 1024) { _, _, isComplete, error in

@@ -240,7 +240,7 @@ Negli elenchi di progetti e chat l'utente vede dove Claude lavora, dove aspetta 
 **Elenchi e limiti**
 
 - **FR-016**: Gli elenchi di progetti e chat DEVONO aggiornare da soli attività, conteggi, titoli, date e nuove voci.
-- **FR-017**: I limiti DEVONO aggiornarsi a ogni nuova lettura del Mac. Il portale NON DEVE provocare letture in più.
+- **FR-017**: I limiti DEVONO aggiornarsi a ogni nuova lettura del Mac. Mentre un iPhone ha l'app aperta il Mac li legge come quando è in primo piano, al massimo ogni 5 minuti (modificato il 2027-01-02: prima restavano fermi finché non si tornava al Mac). La lettura non consuma l'abbonamento.
 
 **Collegamento**
 
