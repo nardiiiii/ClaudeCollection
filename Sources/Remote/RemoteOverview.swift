@@ -5,6 +5,8 @@ struct RemoteOverview: Equatable, Sendable {
     struct Project: Equatable, Sendable, Identifiable {
         let id: String, name: String, path: String, location: String
         let isContainer: Bool, isFavorite: Bool
+        /// A base folder, and one that cannot be moved because it is a base folder or holds one.
+        let isRoot: Bool, isFixed: Bool
         let chats: Int, inside: Int
         let date: Date?
         let activity: RemoteActivity?
@@ -42,7 +44,7 @@ struct RemoteOverview: Equatable, Sendable {
         var all: [String: Project] = [:]
         for case let (id, p as JSONObject) in o.object("projects") ?? [:] {
             all[id] = Project(id: id, name: p.text("name") ?? "", path: p.text("path") ?? "", location: p.text("location") ?? "", isContainer: p.flag("isContainer"),
-                              isFavorite: p.flag("isFavorite"), chats: p.whole("chats") ?? 0, inside: p.whole("inside") ?? 0, date: p.date("date"),
+                              isFavorite: p.flag("isFavorite"), isRoot: p.flag("isRoot"), isFixed: p.flag("isFixed"), chats: p.whole("chats") ?? 0, inside: p.whole("inside") ?? 0, date: p.date("date"),
                               activity: p.text("activity").flatMap(RemoteActivity.init))
         }
         projects = all

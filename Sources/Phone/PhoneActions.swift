@@ -125,6 +125,7 @@ final class PhoneActions {
         guard let project = content.project(p.optional("project")) else { throw EngineError(code: "unknownProject", message: "Il progetto non è più nell'elenco del Mac.") }
         if name.hasPrefix("chat.") { return try await chat(name, p, project, device, check) }
         if name.hasPrefix("file.") { return try file(name, p, project) }
+        if name.hasPrefix("project.") { return try await self.project(name, p, project, check) }
         if name.hasPrefix("git.") { return try await git(name, p, project, check) }
         throw Self.unknown(name)
     }
@@ -214,6 +215,72 @@ final class PhoneActions {
         }
     }
 
+    private static func newName(_ p: Params) throws -> String {
+        let name = try p.string("name").trimmingCharacters(in: .whitespacesAndNewlines)
+        try FileOps.check(name: name)
+        guard !name.hasPrefix(".") else { throw EngineError(code: "notAllowed", message: "I nomi che iniziano con un punto sono nascosti: si creano solo sul Mac.") }
+        return name
+    }
+
+    private static func free(_ target: URL, for url: URL) throws {
+        // Changing only the letter case finds the element itself.
+        guard PhoneText.version(of: target).map({ $0 == PhoneText.version(of: url) }) ?? true else {
+            throw EngineError(code: "nameTaken", message: "Esiste già un elemento con questo nome.")
+        }
+    }
+
+    // MARK: Projects
+
+    /// The folder of a project, with the limits that the Mac has.
+    private func project(_ name: String, _ p: Params, _ project: Project, _ check: () throws -> Void) async throws -> JSONObject {
+        let source = content.source, url = URL(fileURLWithPath: project.path), roots = source.projects().map(\.root)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw EngineError(code: "changed", message: "La cartella non c'è più sul Mac.") }
+        /// Before what would take the folder away from where it is.
+        func movable(_ question: String) throws {
+            guard !ProjectActions.holds(url.path, any: roots) else {
+                throw EngineError(code: "notAllowed", message: "Questa cartella è tra quelle scelte nelle impostazioni del Mac, o ne contiene una: si cambia solo da lì.")
+            }
+            guard !ProjectActions.holds(url.path, any: source.openChats.map(\.projectPath)) else {
+                throw EngineError(code: "busy", message: "Ci sono chat aperte in questa cartella: chiudile, poi riprova.")
+            }
+            guard p.bool("confirmed") == true else { throw EngineError(code: "needsConfirmation", message: question) }
+        }
+        try check()
+        switch name {
+        case "project.create":
+            guard project.isContainer || project.isRoot else { throw EngineError(code: "notAllowed", message: "Un progetto si crea solo in una cartella che ne contiene altri.") }
+            let new = try ProjectActions.create(named: try Self.newName(p), in: url.path)
+            // Written as the list does: the same folder may have two paths.
+            let path = Paths.join(project.path, new.lastPathComponent)
+            source.trust(path) // only now: a folder that was there before is never trusted from a phone
+            await source.projectsChanged()
+            return ["project": PhoneContent.id(path)]
+        case "project.rename":
+            let name = try Self.newName(p), target = url.deletingLastPathComponent().appendingPathComponent(name)
+            try Self.free(target, for: url)
+            try movable(ProjectActions.renameNote)
+            source.folderMoved(url.path, try FileOps.rename(url, to: name).path)
+            await source.projectsChanged()
+            return ["project": PhoneContent.id(target.path)]
+        case "project.duplicate":
+            guard !project.isRoot else { throw EngineError(code: "notAllowed", message: "Questa cartella è tra quelle scelte nelle impostazioni del Mac: si duplica solo da lì.") }
+            // Away from the main thread: a project can hold thousands of files.
+            try await Task.detached { try FileOps.copy([url], into: url.deletingLastPathComponent()) }.value
+            await source.projectsChanged()
+            return [:]
+        case "project.trash":
+            try movable(ProjectActions.trashNote)
+            try source.trash(url)
+            await source.projectsChanged()
+            return [:]
+        case "project.favorite":
+            guard let value = p.bool("value") else { throw EngineError.invalid("value") }
+            source.setFavorite(project.path, value)
+            return [:]
+        default: throw Self.unknown(name)
+        }
+    }
+
     // MARK: Files
 
     private func file(_ name: String, _ p: Params, _ project: Project) throws -> JSONObject {
@@ -231,12 +298,6 @@ final class PhoneActions {
                 throw FileManager.default.fileExists(atPath: Paths.join(root, path)) ? refusal : EngineError(code: "changed", message: "L'elemento non c'è più: aggiorna l'elenco.")
             }
             return URL(fileURLWithPath: Paths.join(realPath(root), path))
-        }
-        func newName() throws -> String {
-            let name = try p.string("name").trimmingCharacters(in: .whitespacesAndNewlines)
-            try FileOps.check(name: name)
-            guard !name.hasPrefix(".") else { throw EngineError(code: "notAllowed", message: "I nomi che iniziano con un punto sono nascosti: si creano solo sul Mac.") }
-            return name
         }
         /// Before what cannot be done on something else than what the user saw, or while Claude works in it.
         func unchanged(_ url: URL) throws {
@@ -258,18 +319,15 @@ final class PhoneActions {
         let fm = FileManager.default
         switch name {
         case "file.create":
-            let url = FileOps.uniqueURL(for: try newName(), in: try place("folder"), suffix: "")
+            let url = FileOps.uniqueURL(for: try Self.newName(p), in: try place("folder"), suffix: "")
             if p.bool("isFolder") == true { try fm.createDirectory(at: url, withIntermediateDirectories: false) }
             else { try Data().write(to: url, options: .withoutOverwriting) }
             return done(url)
         case "file.rename":
-            let url = try element(), name = try newName()
+            let url = try element(), name = try Self.newName(p)
             try unchanged(url)
             let target = url.deletingLastPathComponent().appendingPathComponent(name)
-            // Changing only the letter case finds the file itself.
-            guard PhoneText.version(of: target).map({ $0 == PhoneText.version(of: url) }) ?? true else {
-                throw EngineError(code: "nameTaken", message: "Esiste già un elemento con questo nome.")
-            }
+            try Self.free(target, for: url)
             return done(try FileOps.rename(url, to: name))
         case "file.duplicate":
             let url = try element(), target = FileOps.uniqueURL(for: url.lastPathComponent, in: url.deletingLastPathComponent())

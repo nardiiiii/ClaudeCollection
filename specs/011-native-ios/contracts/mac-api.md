@@ -35,10 +35,13 @@ Tutte passano da `PhoneActions.perform`, con identificativo, permesso di scrittu
 | `chat.perform` | `action`: `retry` o `reopen` | ogni altra, `login` compreso, è `notAllowed`: si fa sul Mac. Se la chat non offre più quel rimedio: `changed` |
 | `project.create` | `project` (la cartella che lo conterrà), `name` | solo in una cartella base o che contiene progetti. Nome già usato: `nameTaken`, e la fiducia non cambia. Risultato `{project}`, già attendibile |
 | `project.rename` | `project`, `name`, `confirmed` | `needsConfirmation` avverte che le chat salvate non compariranno più. `busy` con chat aperte; `notAllowed` per le cartelle base e quelle che le contengono |
-| `project.duplicate` | `project` | nome libero; `notAllowed` come sopra |
+| `project.duplicate` | `project` | nome libero; `notAllowed` solo per le cartelle base, come sul Mac |
 | `project.trash` | `project`, `confirmed` | sempre nel Cestino; stessi rifiuti di `project.rename` |
 | `project.favorite` | `project`, `value` | vale anche sul Mac |
-| `git.fetch` | `project` | `GitCommand.fetch`, con i suoi divieti. `refused` con il motivo se il repository lo rende non sicuro |
+
+Il fetch su richiesta non ha un'azione sua: è "Fetch…" nei menu Git di `specs/013-git-actions` (`git.begin`, `git.perform`).
+
+In `overview` ogni progetto ha in più `isRoot` (cartella base) e `isFixed` (cartella base o che ne contiene una: non si rinomina né si cestina).
 
 ## Letture nuove
 

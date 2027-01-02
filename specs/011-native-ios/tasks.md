@@ -182,12 +182,12 @@
 
 **Progetti, file e Git**
 
-- [ ] T067 [US6] Estrarre in `Sources/Projects/ProjectActions.swift` le regole su nome, Cestino, duplicazione e creazione oggi in `Sources/App.swift` e `Sources/ProjectFiles.swift`, senza cambiare le finestre del Mac (R13)
-- [ ] T068 [US6] Aggiungere `project.create`, `project.rename`, `project.duplicate`, `project.trash`, `project.favorite` e `git.fetch` in `Sources/Phone/PhoneActions.swift`, con fiducia solo per la cartella appena creata (FR-021, FR-035, FR-036, FR-038)
-- [ ] T069 [P] [US6] Creare `iOS/Native/List/ProjectMenu.swift` con nuovo progetto, nome, duplica, Cestino e preferiti, conferme e avvisi del Mac
+- [X] T067 [US6] Estrarre in `Sources/Projects/ProjectActions.swift` le regole su nome, Cestino, duplicazione e creazione oggi in `Sources/App.swift` e `Sources/ProjectFiles.swift`, senza cambiare le finestre del Mac (R13)
+- [X] T068 [US6] Aggiungere `project.create`, `project.rename`, `project.duplicate`, `project.trash`, `project.favorite` e `git.fetch` in `Sources/Phone/PhoneActions.swift`, con fiducia solo per la cartella appena creata (FR-021, FR-035, FR-036, FR-038) — **`git.fetch` è sostituita da `specs/013-git-actions`**
+- [X] T069 [P] [US6] Creare `iOS/Native/List/ProjectMenu.swift` con nuovo progetto, nome, duplica, Cestino e preferiti, conferme e avvisi del Mac
 - [ ] T070 [US6] Aggiungere `GET /api/download` in `Sources/Phone/PhoneContent.swift` e la ricezione su file in `Sources/Link/MacConnection.swift`; anteprima, condivisione e pulizia delle copie in `iOS/Native/Files/ShareFile.swift` (FR-037)
 - [X] T071 [P] [US6] Aggiungere "Controlla il remoto" a `iOS/Native/Git/GitView.swift`, con il motivo del rifiuto — **fatto con "Fetch…" nel menu Git di `specs/013-git-actions`**
-- [ ] T072 [US6] Scrivere `Tests/PhoneUploadsTests.swift` e i casi sui progetti in `Tests/PhoneActionsTests.swift` secondo il piano, poi eseguire `swift test` una volta
+- [X] T072 [US6] Scrivere `Tests/PhoneUploadsTests.swift` e i casi sui progetti in `Tests/PhoneActionsTests.swift` secondo il piano, poi eseguire `swift test` una volta
 
 ---
 

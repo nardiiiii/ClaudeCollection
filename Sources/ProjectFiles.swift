@@ -70,7 +70,7 @@ struct ProjectFileMenu: View {
 extension Store {
     /// True for a root and for what holds one: the user chose that path in the settings.
     func holdsRoot(_ path: String) -> Bool {
-        roots.contains { Paths.same($0, path) || Paths.relative($0, to: path) != nil }
+        ProjectActions.holds(path, any: roots)
     }
 
     /// Away from the main thread: a project can hold thousands of files.
@@ -93,20 +93,19 @@ extension Store {
 
     func renameFolder(_ path: String) {
         guard hasNoOpenChats(in: path) else { return }
-        let note = "Claude Code collega le chat al percorso della cartella: quelle già salvate non compariranno più nell'elenco, finché la cartella non riprende il nome di prima."
         let url = URL(fileURLWithPath: path)
-        guard let name = askName(for: url, note: note) else { return }
+        guard let name = askName(for: url, note: ProjectActions.renameNote) else { return }
         do {
-            let target = try FileOps.rename(url, to: name).path
-            // What the app remembers by path follows the folder.
-            func moved(_ raw: String) -> String {
-                raw.split(separator: "\n").map { Paths.moved(String($0), from: path, to: target) }.joined(separator: "\n")
-            }
-            favoritesRaw = moved(favoritesRaw)
-            collapsedRaw = moved(collapsedRaw)
-            selectedPath = selectedPath.map { Paths.moved($0, from: path, to: target) }
+            folderMoved(from: path, to: try FileOps.rename(url, to: name).path)
             filesChanged()
         } catch { FileOps.fail(error) }
+    }
+
+    /// What the app remembers by path follows the folder.
+    func folderMoved(from path: String, to target: String) {
+        favoritesRaw = ProjectActions.moved(favoritesRaw, from: path, to: target)
+        collapsedRaw = ProjectActions.moved(collapsedRaw, from: path, to: target)
+        selectedPath = selectedPath.map { Paths.moved($0, from: path, to: target) }
     }
 
     func trashFolder(_ path: String) {
@@ -115,7 +114,7 @@ extension Store {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Spostare “\(url.lastPathComponent)” nel Cestino?"
-        alert.informativeText = "\((path as NSString).abbreviatingWithTildeInPath)\n\nLa cartella verrà spostata con tutto quello che contiene."
+        alert.informativeText = "\((path as NSString).abbreviatingWithTildeInPath)\n\n\(ProjectActions.trashNote)"
         // Cancel comes first, so Return does not move it.
         alert.addButton(withTitle: "Annulla")
         alert.addButton(withTitle: "Sposta nel Cestino")
@@ -131,7 +130,7 @@ extension Store {
 
     /// Claude is working in that folder: without it, its chats would break.
     private func hasNoOpenChats(in path: String) -> Bool {
-        guard chats.chats.contains(where: { Paths.same($0.projectPath, path) || Paths.relative($0.projectPath, to: path) != nil }) else { return true }
+        guard ProjectActions.holds(path, any: chats.chats.map(\.projectPath)) else { return true }
         let alert = NSAlert()
         alert.messageText = "Ci sono chat aperte in questa cartella"
         alert.informativeText = "Chiudile dalla barra laterale, poi riprova."

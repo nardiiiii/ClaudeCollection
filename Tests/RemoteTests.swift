@@ -179,7 +179,10 @@ import Testing
         for event in try fixture("turno-semplice") { world.transports[0].onEvents([event]) }
         for _ in 0..<500 where session.overview?.openChats.first?.attention == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(session.overview?.openChats.first?.attention?.kind == .finished)
-        #expect(try session.chat?.items == chat.items.map(received))
+        // The lists and the conversation are separate news: the second may come later.
+        let all = try chat.items.map(received)
+        for _ in 0..<500 where session.chat?.items != all { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(session.chat?.items == all)
         // Working again, there is nothing left to tell.
         chat.send("ancora")
         for _ in 0..<500 where session.overview?.openChats.first?.attention != nil { try await Task.sleep(for: .milliseconds(10)) }

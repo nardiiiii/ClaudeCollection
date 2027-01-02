@@ -56,6 +56,10 @@ Nel simulatore (2027-01-02): app 1.0.1 collegata a un Mac finto, poi la 2.0.0 in
 
 Nel simulatore, contro un Mac finto (2027-01-02): Clawd al lavoro con due agenti su iPhone Duo chiuso, iPhone 16 Pro Max e iPad; guardaroba in chiaro e in scuro, con un look scelto; rotazione da una a due colonne e ritorno con la chat e la bozza al loro posto; salto a File e ricerca con il cursore, chiamati dal codice. Non provati: i tasti di una tastiera vera e i menu dell'iPad, iPhone Duo aperto, finestra stretta su iPad, tocco su Clawd e pressione lunga, movimento ridotto.
 
+## Progetti (storia 6)
+
+Nel simulatore, contro un Mac finto (2027-01-02): foglio del nuovo progetto, domanda prima di rinominare, passaggio al progetto con il nuovo nome, richiesta per il Cestino. Le regole sono provate da `PhoneActionsTests`. Non provati: il menu con la pressione lunga, la creazione con un Mac vero e la chat che la segue, la copia di un progetto grande.
+
 ## Prova P: notifiche con il sideload, prima del passo 7
 
 1. Installa da AltStore con l'account a pagamento una versione di prova con l'estensione.

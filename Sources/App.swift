@@ -62,7 +62,9 @@ final class Store: ObservableObject {
         projects: { [weak self] in self?.projects ?? [] }, favorites: { [weak self] in self?.favorites ?? [] }, isFlat: { [weak self] in self?.flatSidebar ?? false },
         sort: { UserDefaults.standard.string(forKey: "sortMode").flatMap(SortMode.init) ?? .recent },
         limits: limits, manager: chats, changes: objectWillChange.map { _ in }.merge(with: limits.objectWillChange.map { _ in }).eraseToAnyPublisher(),
-        filesChanged: { [weak self] in self?.filesChanged() }, gitChanged: { [weak self] in self?.git.chatFinished(in: $0) }))
+        filesChanged: { [weak self] in self?.filesChanged() }, gitChanged: { [weak self] in self?.git.chatFinished(in: $0) },
+        setFavorite: { [weak self] in self?.setFavorite($0, $1) }, folderMoved: { [weak self] in self?.folderMoved(from: $0, to: $1) },
+        projectsChanged: { [weak self] in await self?.projectsChanged() }))
     /// Base folders, one per line. The key is singular because it used to hold a single path.
     @AppStorage("rootPath") var rootsRaw: String = ""
     /// Paths of the collapsed sidebar folders, one per line.
@@ -137,9 +139,11 @@ final class Store: ObservableObject {
 
     func isFavorite(_ p: Project) -> Bool { favorites.contains(p.path) }
 
-    func toggleFavorite(_ p: Project) {
+    func toggleFavorite(_ p: Project) { setFavorite(p.path, !isFavorite(p)) }
+
+    func setFavorite(_ path: String, _ isFavorite: Bool) {
         var f = favorites
-        if f.contains(p.path) { f.remove(p.path) } else { f.insert(p.path) }
+        if isFavorite { f.insert(path) } else { f.remove(path) }
         favoritesRaw = f.sorted().joined(separator: "\n")
         objectWillChange.send()
     }
@@ -167,6 +171,15 @@ final class Store: ObservableObject {
                 self.isStarting = false
                 self.loadChats()
             }
+        }
+    }
+
+    /// Returns once the new list is known.
+    func projectsChanged() async {
+        filesChanged()
+        while let task = reloadTask {
+            await task.value
+            if task == reloadTask { return } // otherwise a newer one has replaced it
         }
     }
 
@@ -229,17 +242,16 @@ final class Store: ObservableObject {
     }
 
     func createProject(named name: String, in root: String) -> String? {
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, !root.isEmpty else { return nil }
-        let url = URL(fileURLWithPath: root).appendingPathComponent(trimmed)
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty, !root.isEmpty else { return nil }
         do {
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-            // Without a marker the scanner would not recognize the new folder as a project.
-            try "# \(trimmed)\n".write(to: url.appendingPathComponent("CLAUDE.md"), atomically: true, encoding: .utf8)
+            let url = try ProjectActions.create(named: name, in: root)
             reload()
-            return url.standardizedFileURL.path
+            return url.path
         } catch {
-            NSAlert(error: error).runModal()
+            let alert = NSAlert()
+            alert.messageText = "Impossibile creare il progetto"
+            alert.informativeText = (error as? EngineError)?.message ?? error.localizedDescription
+            alert.runModal()
             return nil
         }
     }

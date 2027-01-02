@@ -151,6 +151,7 @@ struct ListRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu { if let project { ProjectMenu(session: session, project: project) } }
     }
 
     private func chatLine(_ chat: RemoteOverview.OpenChat) -> some View {
@@ -210,6 +211,9 @@ struct ListRow: View {
     }
 
     @ViewBuilder private var macMenu: some View {
+        if session.canChangeProjects {
+            Button("Nuovo progetto…", systemImage: "folder.badge.plus") { model.desk.creation = .init(session: session, folder: nil) }
+        }
         Button("Rinomina", systemImage: "pencil") {
             newName = session.name
             renaming = true

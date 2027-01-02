@@ -252,16 +252,7 @@ final class Engine {
     }
 
     private func createProject(_ p: Params) throws -> JSONObject {
-        let name = try p.string("name").trimmingCharacters(in: .whitespaces)
-        try FileOps.check(name: name)
-        let url = URL(fileURLWithPath: try p.string("root")).appendingPathComponent(name)
-        guard !FileManager.default.fileExists(atPath: url.path) else {
-            throw EngineError(code: "nameTaken", message: "Esiste già una cartella con questo nome.")
-        }
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-        // Without a marker the scanner would not recognize the new folder as a project.
-        try Data("# \(name)\n".utf8).writeWhole(to: url.appendingPathComponent("CLAUDE.md"))
-        return ["path": Paths.native(url.standardizedFileURL)]
+        ["path": Paths.native(try ProjectActions.create(named: try p.string("name"), in: try p.string("root")))]
     }
 
     private func listChats(_ path: String) async throws -> JSONObject {

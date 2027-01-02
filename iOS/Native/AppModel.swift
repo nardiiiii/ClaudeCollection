@@ -11,6 +11,7 @@ final class AppModel {
     private(set) var isUnreadable = false
     let lock = AppLock()
     let notices = Notices()
+    let desk = ProjectDesk()
     /// Notifications, for all the Macs and for one.
     var wantsNotices = UserDefaults.standard.object(forKey: "notificationsEnabled") as? Bool ?? true {
         didSet {
@@ -47,6 +48,7 @@ final class AppModel {
     init() {
         list = MacList()
         mutedMacs = local.mutedMacs
+        desk.model = self
         list.onOverview = { [weak self] in self?.newLists(of: $0) }
         notices.onOpen = { [weak self] place in
             guard let self, list.session(place.mac) != nil else { return }
@@ -132,6 +134,16 @@ final class AppModel {
         self.detail = Place(mac: detail.mac, view: side)
         if case .git = side { history = self.detail }
         follow()
+    }
+
+    /// The folder of a project has another name, and so another id, or is in the Trash.
+    func projectLeft(_ old: String, for new: String?, on session: MacSession) {
+        guard let detail, detail.mac == session.id, detail.view.project == old else { return }
+        if let new, front != nil { open(Place(mac: session.id, view: .project(new))) } else {
+            (self.detail, path) = (new.map { Place(mac: session.id, view: .project($0)) }, [])
+            column = .sidebar
+            follow()
+        }
     }
 
     enum Side { case chats, files, git }

@@ -50,6 +50,7 @@ struct RootView: View {
         } else {
             @Bindable var model = model
             columns.sheet(isPresented: $isAddingMac) { pairing { isAddingMac = false } }
+                .projectDesk(model.desk)
                 .sheet(isPresented: $model.isShowingSettings, onDismiss: { if isAddingNext { (isAddingNext, isAddingMac) = (false, true) } }) {
                     SettingsView { model.forgetPairingProblem(); isAddingNext = true }
                 }

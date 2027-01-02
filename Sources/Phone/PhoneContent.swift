@@ -18,6 +18,13 @@ struct PhoneSource {
     /// What the Mac shows must follow what a phone did.
     var filesChanged: () -> Void = {}
     var gitChanged: (_ root: String) -> Void = { _ in }
+    var setFavorite: (_ path: String, _ isFavorite: Bool) -> Void = { _, _ in }
+    /// What the Mac remembers by path follows a folder with a new name.
+    var folderMoved: (_ path: String, _ target: String) -> Void = { _, _ in }
+    /// A project was created, moved or deleted: returns once the lists know it.
+    var projectsChanged: () async -> Void = {}
+    /// Only for a folder that the app has just created.
+    var trust: (String) -> Void = { FolderTrust.trust($0) }
     /// Where the Mac keeps reviews, sites and issues of the repositories.
     var gitRecords: UserDefaults = .standard
     var trash: (URL) throws -> Void = { try FileOps.trash([$0]) }
@@ -108,7 +115,7 @@ final class PhoneContent {
             : SidebarNode.visible(SidebarNode.tree(others, sort: sort), collapsed: []).map { node, depth in
                 ["key": Self.id(node.id.path), "name": node.name, "depth": depth, "project": node.project.map { Self.id($0.path) } ?? NSNull()]
             }
-        let manyRoots = Set(all.map(\.root)).count > 1
+        let roots = Array(Set(all.map(\.root))), manyRoots = roots.count > 1
         var projects: JSONObject = [:]
         for p in all {
             let busy = open.filter { $0.isBusy && Paths.same($0.projectPath, p.path) }
@@ -116,6 +123,7 @@ final class PhoneContent {
                 "name": p.name, "path": p.path, "isContainer": p.isContainer, "chats": p.chats.count, "isFavorite": favorites.contains(p.path),
                 "location": [manyRoots && !p.isRoot ? p.rootName : "", p.location].filter { !$0.isEmpty }.joined(separator: "/"),
                 "inside": p.isContainer ? all.count { !$0.isContainer && $0.path.hasPrefix(p.path + "/") } : 0,
+                "isRoot": p.isRoot, "isFixed": ProjectActions.holds(p.path, any: roots),
                 "date": p.lastActivity.map(EngineMessages.date) ?? NSNull(),
                 "activity": busy.isEmpty ? NSNull() : busy.contains { $0.isWaiting } ? "waiting" : "working" as Any,
             ] as JSONObject

@@ -3,4 +3,5 @@ Nel grafo si cerca un testo e si scelgono i branch da mostrare, anche quelli rem
 Si confrontano due commit, o un commit con i file attuali, e si vede il file intero.
 Sopra il campo dei messaggi c'è Clawd, che recita quello che Claude sta facendo. Tienilo premuto per il guardaroba o per nasconderlo.
 Con una tastiera collegata si usano le scorciatoie, per esempio ⌘N per una nuova chat e ⌘F per cercare un progetto.
-Per le azioni Git serve ClaudeCollection 1.21 o successivo sul Mac; il resto funziona dalla 1.17.
+Tenendo premuto un progetto si può rinominare, duplicare, mettere nel Cestino o tra i preferiti. Si creano anche progetti nuovi.
+Per le azioni Git serve ClaudeCollection 1.21 o successivo sul Mac, per quelle sui progetti la 1.23; il resto funziona dalla 1.17.

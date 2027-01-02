@@ -219,6 +219,55 @@ import Testing
 
     // MARK: Git
 
+    // MARK: Projects
+
+    private final class Seen { var trusted: [String] = [], moved: [[String]] = [], rescans = 0 }
+
+    /// A base folder with a project in it, that the phone may act on.
+    private func base() throws -> (actions: PhoneActions, root: URL, project: URL, seen: Seen) {
+        let root = folder.appendingPathComponent("base"), project = root.appendingPathComponent("uno"), seen = Seen(), trash = trash
+        try write("base/uno/CLAUDE.md")
+        let list = [Project(name: "base", path: root.path, root: root.path, location: "", isContainer: true, chats: []),
+                    Project(name: "uno", path: project.path, root: root.path, location: "", isContainer: false, chats: [])]
+        var source = PhoneSource(projects: { list }, manager: manager, listChats: { _ in [] })
+        source.trash = { try FileManager.default.moveItem(at: $0, to: trash.appendingPathComponent($0.lastPathComponent)) }
+        source.trust = { seen.trusted.append($0) }
+        source.folderMoved = { seen.moved.append([$0, $1]) }
+        source.projectsChanged = { seen.rescans += 1 }
+        return (PhoneActions(content: PhoneContent(source: source), defaults: defaults), root, project, seen)
+    }
+
+    /// Trust lets Claude work without the question of Claude Code: a phone must not give it to a folder that was already there.
+    @Test func onlyAFolderJustCreatedIsTrusted() async throws {
+        let (actions, root, project, seen) = try base(), id = PhoneContent.id(root.path)
+        #expect(try await act("project.create", ["project": id, "name": "uno"], with: actions)["code"] as? String == "nameTaken")
+        #expect(try await act("project.create", ["project": id, "name": "../fuori"], with: actions)["code"] as? String == "invalidName")
+        #expect(try await act("project.create", ["project": PhoneContent.id(project.path), "name": "dentro"], with: actions)["code"] as? String == "notAllowed")
+        #expect(seen.trusted.isEmpty)
+        let new = root.appendingPathComponent("due"), answer = try await act("project.create", ["project": id, "name": " due "], with: actions)
+        #expect((answer["result"] as? JSONObject)?["project"] as? String == PhoneContent.id(new.path))
+        #expect(seen.trusted == [new.path] && seen.rescans == 1)
+        #expect(try String(contentsOf: new.appendingPathComponent("CLAUDE.md"), encoding: .utf8) == "# due\n")
+    }
+
+    @Test func aProjectMovesOnlyAfterTheQuestionAndWithoutOpenChats() async throws {
+        let (actions, root, project, seen) = try base(), id = PhoneContent.id(project.path)
+        let installation = ClaudeInstallation(binary: existingProgram, environment: [:], version: "2.1.358")
+        let chat = manager.open(path: project.path, session: nil, title: nil, installation: installation)
+        for name in ["project.rename", "project.trash"] {
+            #expect(try await act(name, ["project": id, "name": "due", "confirmed": true], with: actions)["code"] as? String == "busy")
+        }
+        manager.close(chat)
+        for name in ["project.rename", "project.trash"] {
+            #expect(try await act(name, ["project": id, "name": "due"], with: actions)["code"] as? String == "needsConfirmation")
+            #expect(try await act(name, ["project": PhoneContent.id(root.path), "name": "due", "confirmed": true], with: actions)["code"] as? String == "notAllowed")
+        }
+        #expect(exists("base/uno/CLAUDE.md") && seen.moved.isEmpty)
+        #expect(try await act("project.rename", ["project": id, "name": "due", "confirmed": true], with: actions)["state"] as? String == "done")
+        #expect(exists("base/due/CLAUDE.md") && !exists("base/uno"))
+        #expect(seen.moved == [[project.path, root.appendingPathComponent("due").path]])
+    }
+
     @Test func onlyTheConfirmedBranchIsPushed() async throws {
         let repo = try TemporaryRepository(), other = try TemporaryRepository()
         try other.git("config", "receive.denyCurrentBranch", "ignore")

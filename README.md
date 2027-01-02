@@ -51,6 +51,7 @@ Dal telefono si può:
 - inviare di nuovo un messaggio o riprendere la chat dopo un errore, e chiudere una chat
 - iniziare una chat o riprenderne una salvata, rinominarla, cambiare modello e modalità di consenso (quella automatica sì, l'accesso completo no)
 - creare, rinominare, duplicare, spostare e mettere nel Cestino file e cartelle del progetto
+- creare un progetto in una cartella che ne contiene altri; tenendo premuto un progetto, rinominarlo, duplicarlo, metterlo nel Cestino o tra i preferiti, con gli stessi limiti del Mac. Serve ClaudeCollection 1.23 o successivo sul Mac
 - fare push e pull, dopo una conferma
 - tenendo premuto un commit o un file della vista Git, o dal pulsante accanto al branch, fare le stesse azioni del Mac: merge, rebase, cherry-pick, reset, checkout, stash, fetch, fork, pull request e le altre; cercare nel grafo, scegliere i branch e confrontare due commit. Serve ClaudeCollection 1.21 o successivo sul Mac
 
@@ -58,9 +59,9 @@ Con il `+` accanto al messaggio si allegano foto, scatti e file del telefono, fi
 
 Sopra il campo dei messaggi c'è **Clawd**, come sul Mac: tenendolo premuto si apre il guardaroba o lo si nasconde. L'abbigliamento si sceglie su ogni dispositivo.
 
-Con una tastiera collegata: ⌘N nuova chat, ⌘1, ⌘2 e ⌘3 Chat, File e Git, ⌘F cerca un progetto, ⌘R aggiorna, ⌘. interrompe Claude, ⌘↩ invia, ⌘, apre le impostazioni.
+Con una tastiera collegata: ⌘N nuova chat, ⇧⌘N nuovo progetto, ⌘1, ⌘2 e ⌘3 Chat, File e Git, ⌘F cerca un progetto, ⌘R aggiorna, ⌘. interrompe Claude, ⌘↩ invia, ⌘, apre le impostazioni.
 
-Non ancora sul telefono: creare progetti e cambiare i tasti delle scorciatoie. Sono funzioni che mancano ancora, non scelte.
+Non ancora sul telefono: condividere o salvare i file del progetto e cambiare i tasti delle scorciatoie. Sono funzioni che mancano ancora, non scelte.
 
 Restano sul Mac di proposito: l'accesso completo, la fiducia verso una cartella (una chat in una cartella non ancora approvata si apre dal Mac), il terminale incorporato, le anteprime HTML e i file nascosti. Della vista Git: eliminare i file nuovi non tracciati, che non passerebbero dal Cestino, cambiare l'autore dei commit per tutti i repository e il rebase interattivo, che si fa nel terminale. Eliminare un file va sempre nel Cestino, anche dal telefono.
 

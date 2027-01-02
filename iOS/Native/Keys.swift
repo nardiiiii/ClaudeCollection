@@ -30,6 +30,11 @@ struct Keys: Commands {
             }
             .keyboardShortcut("n")
             .disabled(!isFree || session?.canWrite != true)
+            Button("Nuovo progetto…", systemImage: "folder.badge.plus") {
+                if let session = session ?? model.list.sessions.first { model.desk.creation = .init(session: session, folder: nil) }
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+            .disabled(!isFree || (session ?? model.list.sessions.first)?.canChangeProjects != true)
         }
         CommandMenu("Progetto") {
             side("Chat", "bubble.left.and.bubble.right", "1", .chats)
